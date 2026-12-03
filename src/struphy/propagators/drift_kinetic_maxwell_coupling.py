@@ -35,8 +35,8 @@ class DriftKineticMaxwellCoupling(Propagator):
     .. math::
 
         \lambda^2 \int_{\Omega} \frac{\partial \mathbf E}{\partial t} \cdot \mathbf F \,\textrm d \mathbf x
-        + \chi \int_{\Omega} \frac{n_0}{|B_0|^2} \frac{\partial \mathbf E_\perp}{\partial t} \cdot \mathbf F_\perp
-        \,\textrm d \mathbf x
+        + \chi \int_{\Omega} \frac{n_0}{|B_0|^2} \left( \frac{\partial \mathbf E_\perp}{\partial t} \cdot \mathbf F_\perp
+        + \alpha_\parallel \frac{\partial E_\parallel}{\partial t} F_\parallel \right) \,\textrm d \mathbf x
         &= c_1 \int_{\Omega} \tilde{\mathbf B} \cdot \nabla \times \mathbf F \,\textrm d \mathbf x
         - c_2 \int_{\Omega} \iint f^\textnormal{vol} \left( v_\parallel \frac{\mathbf B^*}{B^*_\parallel}
         + \frac{\mathbf E \times \mathbf b_0}{B^*_\parallel} \right) \cdot \mathbf F
@@ -48,7 +48,8 @@ class DriftKineticMaxwellCoupling(Propagator):
         \frac{\partial f}{\partial t} + c_3\, \frac{\mathbf B^*}{B^*_\parallel} \cdot \mathbf E\,
         \frac{\partial f}{\partial v_\parallel} &= 0\,,
 
-    with :math:`\mathbf E_\perp = \mathbf E - (\mathbf b_0 \cdot \mathbf E) \mathbf b_0`, the phase-space
+    with :math:`\mathbf E_\perp = \mathbf E - (\mathbf b_0 \cdot \mathbf E) \mathbf b_0`,
+    :math:`E_\parallel = \mathbf b_0 \cdot \mathbf E` (and likewise for :math:`\mathbf F`), the phase-space
     density :math:`f^\textnormal{vol} = B^*_\parallel f` (the marker weights) and, as in
     :class:`~struphy.propagators.push_guiding_center_parallel.PushGuidingCenterParallel`,
 
@@ -74,6 +75,16 @@ class DriftKineticMaxwellCoupling(Propagator):
     :math:`\lambda = 0` (flute modes), and with only the displacement current the shear Alfvén wave travels at the
     speed of light.
 
+    The parallel polarization :math:`\alpha_\parallel \geq 0` (option ``alpha_par``, default 0) has no counterpart in
+    the physical response: the parallel response of a magnetized plasma has no frequency-independent part besides the
+    vacuum displacement current. It is a regularization of the quasi-neutral limit :math:`\lambda = 0`, in which
+    :math:`E_\parallel` otherwise has no evolution equation (a constraint, see below). With
+    :math:`\alpha_\parallel > 0` it adds a parallel oscillation at :math:`\omega^2 = c_2 c_3 \bar n / (\chi
+    \alpha_\parallel)` (in physical units :math:`\omega^2 = \Omega_{ce} \Omega_{ci} / \alpha_\parallel` for drift-kinetic
+    ions and electrons) and changes the parallel response at frequency :math:`\omega` by the relative amount
+    :math:`\alpha_\parallel \omega^2 \chi / (c_2 c_3 \bar n)`. The choice :math:`\alpha_\parallel = 1` makes the
+    polarization isotropic, :math:`\frac{n_0}{|B_0|^2} \partial_t \mathbf E`.
+
     With the FE coefficients :math:`\mathbf e \in \mathbb R^{N_1}` of :math:`\mathbf E \in V^1_h` and
     :math:`\mathbf b \in \mathbb R^{N_2}` of :math:`\tilde{\mathbf B} \in V^2_h`, and :math:`N` markers with logical
     positions :math:`\boldsymbol \eta_p` (fixed), parallel velocities :math:`v_{\parallel,p}` and weights :math:`w_p`,
@@ -88,8 +99,13 @@ class DriftKineticMaxwellCoupling(Propagator):
         \qquad
         \dot v_{\parallel,p} = c_3\, \mathbf a_p \cdot \mathbf \Lambda^1_p \mathbf e\,,
 
-    with :math:`\mathbb M_E = \lambda^2\, \mathbb M_1 + \chi\, \mathbb M_1^\perp` (:math:`\mathbb M_1^\perp` =
-    :attr:`~struphy.feec.mass.WeightedMassOperators.M1gyro`), :math:`\mathbf a_p =
+    with :math:`\mathbb M_E = \lambda^2\, \mathbb M_1 + \chi\, (\mathbb M_1^\perp + \alpha_\parallel\,
+    \mathbb M^1_\parallel)`, where :math:`\mathbb M_1^\perp` =
+    :attr:`~struphy.feec.mass.WeightedMassOperators.M1gyro` (weight :math:`\frac{n_0}{|B_0|^2}(G^{-1} - b_0
+    b_0^\top)`) and :math:`\mathbb M^1_\parallel` = :attr:`~struphy.feec.mass.WeightedMassOperators.M1para_MHDeq`
+    (weight :math:`\frac{n_0}{|B_0|^2} b_0 b_0^\top`). For :math:`\alpha_\parallel = 1` their sum is the single matrix
+    :math:`\mathbb M^1_{n_0/|B_0|^2}` = :attr:`~struphy.feec.mass.WeightedMassOperators.M1_MHDeq`, which is used
+    directly (one matrix-vector product instead of two). :math:`\mathbf a_p =
     \hat{\mathbf B}^{*2} / \hat B^{*3}_\parallel (\boldsymbol \eta_p)`, :math:`\mathbf \Lambda^1_p` the basis of
     :math:`V^1_h` at :math:`\boldsymbol \eta_p`, and
 
@@ -140,7 +156,12 @@ class DriftKineticMaxwellCoupling(Propagator):
     with the velocity update by
     :func:`~struphy.pic.pushing.kernels.push_vpar_with_efield.push_vpar_with_efield_kernels.push_vpar_with_efield`.
 
-    **Quasi-neutral limit** :math:`\lambda = 0`. The parallel part of :math:`\mathbf e` is then determined by
+    **Quasi-neutral limit** :math:`\lambda = 0` **with** :math:`\alpha_\parallel > 0`. :math:`\mathbb M_E` is regular,
+    so :math:`\mathbf e` has an evolution equation in all directions; the Schur operator stays well conditioned as
+    :math:`\Delta t \to 0`, and no projection of the initial state is needed.
+
+    **Quasi-neutral limit** :math:`\lambda = 0`, :math:`\alpha_\parallel = 0`. The parallel part of :math:`\mathbf e`
+    is then determined by
     :math:`\mathbb A_\parallel` alone (which needs positive weights, i.e. full-f, and markers everywhere), the
     perpendicular part by :math:`\chi\, \mathbb M_1^\perp` and the curl-curl operator. The perpendicular field
     still carries the energy :math:`\frac 12 \mathbf e^\top \mathbb M_E \mathbf e`, so the Crank-Nicolson update is
@@ -231,6 +252,13 @@ class DriftKineticMaxwellCoupling(Propagator):
             (:attr:`~struphy.feec.mass.WeightedMassOperators.M1gyro`), not of the kinetic background: choose them
             consistently.
 
+        alpha_par : float, default=0.0
+            Coefficient :math:`\alpha_\parallel \geq 0` of the parallel polarization
+            :math:`\chi \alpha_\parallel \frac{n_0}{|B_0|^2} \partial_t E_\parallel`, a regularization of the
+            quasi-neutral limit ``lam=0`` (see the class docstring). ``alpha_par=1`` gives the isotropic polarization
+            with the single mass matrix :attr:`~struphy.feec.mass.WeightedMassOperators.M1_MHDeq`. Needs ``chi > 0``
+            to have an effect.
+
         c1 : float, default=1.0
             Coefficient :math:`c_1 > 0` of :math:`\nabla \times \tilde{\mathbf B}` in Ampère's law.
 
@@ -276,7 +304,7 @@ class DriftKineticMaxwellCoupling(Propagator):
             of assembling them. Needs 7 auxiliary marker columns.
 
         initial_projection : bool, default=True
-            Only for ``lam=0``: in the setup (first :meth:`prepare_time_step`), replace
+            Only for ``lam=0`` and ``alpha_par=0``: in the setup (first :meth:`prepare_time_step`), replace
             :math:`(\mathbf b, \mathbf V)` by the mid-point state of one step, which satisfies the constraint of the
             quasi-neutral limit exactly. Not applied to a restored (restart) state.
         """
@@ -286,6 +314,7 @@ class DriftKineticMaxwellCoupling(Propagator):
 
         lam: float = None
         chi: float = None
+        alpha_par: float = 0.0
         c1: float = 1.0
         c2: float = None
         c3: float = None
@@ -310,6 +339,7 @@ class DriftKineticMaxwellCoupling(Propagator):
                     "lam**2 + chi must be > 0: without displacement and polarization current, the perpendicular "
                     "electric field is undetermined."
                 )
+            assert self.alpha_par >= 0.0, f"alpha_par must be >= 0, got {self.alpha_par}."
             assert self.c1 > 0.0, f"c1 must be > 0, got {self.c1}."
             if self.c2 is not None and self.c3 is not None:
                 assert self.c2 * self.c3 > 0.0, f"c2 * c3 must be > 0, got c2={self.c2}, c3={self.c3}."
@@ -358,12 +388,16 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._exb = self.options.exb_current
         assert self._c2 * self._c3 > 0.0, f"c2 * c3 must be > 0, got c2={self._c2}, c3={self._c3}."
         assert self._lam2 + self._chi > 0.0, f"lam**2 + chi must be > 0, got lam**2={self._lam2}, chi={self._chi}."
+        # parallel polarization (regularization of lam = 0); without chi it has no effect
+        self._alpha_par = self.options.alpha_par if self._chi > 0.0 else 0.0
+        # M_E regular: e has an evolution equation in all directions (no constraint for lam = 0)
+        self._regular = self._lam2 > 0.0 or self._alpha_par > 0.0
 
         particles = self.variables.ions.particles
         if particles.control_variate:
-            assert self._lam2 > 0.0, (
-                "The quasi-neutral limit lam=0 needs full-f weights: with the control variate the accumulated "
-                "matrix is indefinite and the Schur system is not well-posed."
+            assert self._regular, (
+                "The quasi-neutral limit lam=0 (with alpha_par=0) needs full-f weights: with the control variate the "
+                "accumulated matrix is indefinite and the Schur system is not well-posed."
             )
             logger.warning(
                 "DriftKineticMaxwellCoupling with control variate: the energy is not conserved exactly "
@@ -461,12 +495,19 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._M2 = self.mass_ops.M2
         self._curl = self.derham.curl
         self._curl_curl = self._curl.T @ self._M2 @ self._curl
+        # polarization chi (M1gyro + alpha_par M1para_MHDeq); for alpha_par = 1 the single matrix M1_MHDeq
+        if self._alpha_par == 0.0:
+            M_pol = self.mass_ops.M1gyro
+        elif self._alpha_par == 1.0:
+            M_pol = self.mass_ops.M1_MHDeq
+        else:
+            M_pol = self.mass_ops.M1_MHDeq + (self._alpha_par - 1.0) * self.mass_ops.M1para_MHDeq
         if self._lam2 > 0.0 and self._chi > 0.0:
-            self._ME = self._lam2 * self._M1 + self._chi * self.mass_ops.M1gyro
+            self._ME = self._lam2 * self._M1 + self._chi * M_pol
         elif self._lam2 > 0.0:
             self._ME = self._lam2 * self._M1
         else:
-            self._ME = self._chi * self.mass_ops.M1gyro
+            self._ME = self._chi * M_pol
 
         # reference density for the stiffness preconditioner: density average of the parallel particle matrix
         if self.options.n_ref is None:
@@ -597,8 +638,9 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._solver = inverse(schur, self.options.solver, **kwargs)
         self._schur_dt = dt
 
-        # lam = 0: consistent initial state, once (in the setup, before the initial data are saved)
-        if self._lam2 == 0.0 and self.options.initial_projection and not self._projected:
+        # lam = 0 and alpha_par = 0 (singular M_E): consistent initial state, once (in the setup, before the initial
+        # data are saved)
+        if not self._regular and self.options.initial_projection and not self._projected:
             self._project_onto_constraint(dt)
             self._projected = True
 
@@ -694,7 +736,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         b_new *= -dt
         b_new += bn
 
-        # new e coeffs: Crank-Nicolson (M_E = lam^2 M1 + chi M1gyro is nonzero, so e carries energy also for lam = 0)
+        # new e coeffs: Crank-Nicolson (M_E = lam^2 M1 + chi M_pol is nonzero, so e carries energy also for lam = 0)
         e_new = e_mid.copy(out=self._e_new)
         e_new *= 2.0
         e_new -= en

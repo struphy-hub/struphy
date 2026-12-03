@@ -257,6 +257,8 @@ def test_invalid_options():
         # no displacement and no polarization current: the perpendicular field is undetermined
         Options(lam=0.0, chi=0.0)
     with pytest.raises(AssertionError):
+        Options(alpha_par=-1.0)
+    with pytest.raises(AssertionError):
         Options(c1=0.0)
     with pytest.raises(AssertionError):
         Options(c2=1.0, c3=-1.0)
@@ -267,9 +269,60 @@ def test_invalid_options():
 
 
 def test_control_variate_needs_lam():
-    """lam=0 needs full-f weights (the particle matrix is indefinite with the control variate)."""
+    """lam=0 needs full-f weights (the particle matrix is indefinite with the control variate), unless the parallel
+    polarization alpha_par > 0 makes M_E regular."""
     with pytest.raises(AssertionError):
         _model(lam=0.0, control_variate=True)
+    _model(lam=0.0, alpha_par=1.0, control_variate=True)
+
+
+@pytest.mark.parametrize("alpha_par", [1.0, 2.0])
+def test_alpha_par_mass(alpha_par):
+    """With the parallel polarization, M_E = chi (M1gyro + alpha_par M1para_MHDeq) (lam=0); for alpha_par=1 the single
+    matrix M1_MHDeq is used."""
+    model = _model(lam=0.0, alpha_par=alpha_par)
+    prop = model.propagators.coupling
+    mass_ops = prop.mass_ops
+    x = _random_v1(prop.derham, seed=7)
+    expected = (mass_ops.M1gyro.dot(x) + mass_ops.M1para_MHDeq.dot(x) * alpha_par) * prop._chi
+    assert _norm(prop._ME.dot(x) - expected) < 1e-12 * _norm(expected)
+    if alpha_par == 1.0:
+        assert prop._ME.dot(x).inner(x) > 0.0
+
+
+@pytest.mark.parametrize("exb_current", [True, False])
+def test_alpha_par_quasi_neutral(exb_current):
+    """lam=0 with alpha_par=1: M_E is regular, so there is no constraint. The step conserves its energy and satisfies
+    the Crank-Nicolson equations without the initial projection, which is skipped. (The initial state, a parallel
+    flow with E = 0, excites the parallel oscillation of the regularization, omega^2 = c2 c3 n / (chi alpha_par).)"""
+    dt = 0.5
+    solver = {} if exb_current else {"solver": "pcg"}
+    model = _model(lam=0.0, alpha_par=1.0, exb_current=exb_current, **solver)
+    prop = model.propagators.coupling
+    assert prop._regular and not prop._projected
+    b = model.em_fields.b_field.spline.vector
+    energy_0 = prop.energy()
+    energy_b_0 = 0.5 * b.inner(prop._M2.dot(b))
+    e0, b0, _ = _state(model)
+    prop._accumulate()
+    j0 = prop._accum.vectors[0].copy()
+    series = []
+    for n in range(6):
+        prop(dt)
+        series.append(0.5 * b.inner(prop._M2.dot(b)))
+        if n == 0 and not exb_current:
+            # Ampère's law of the first step (as in test_discrete_equations)
+            e1, b1, _ = _state(model)
+            prop._accumulate()
+            j_mid = (j0 + prop._accum.vectors[0]) * 0.5
+            curl_b = prop._curl.T.dot(prop._M2.dot((b0 + b1) * 0.5)) * prop._c1
+            current = j_mid * prop._c2
+            residual = curl_b - current - prop._ME.dot(e1 - e0) * (1 / dt)
+            assert _norm(residual) < 1e-8 * (_norm(curl_b) + _norm(current))
+    series = xp.array(series)
+    exchanged = float(xp.max(xp.abs(series - energy_b_0)))
+    assert exchanged > 0.01 * energy_b_0
+    assert abs(prop.energy() - energy_0) < 1e-10 * max(exchanged, 1e-3 * energy_b_0)
 
 
 def _cold_model(push_para_e_field=False):

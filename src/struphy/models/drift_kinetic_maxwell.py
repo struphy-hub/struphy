@@ -198,6 +198,11 @@ class DriftKineticMaxwell(GuidingCenter):
         (option ``c2``) can be changed in
         :class:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling`. Without the
         polarization current the quasi-neutral limit would be singular for flute modes (:math:`k_\parallel = 0`).
+        In the quasi-neutral limit :math:`E_\parallel` has no evolution equation (it is fixed by a constraint); the
+        option ``alpha_par`` of the coupling adds the parallel polarization current
+        :math:`\varepsilon^2 \kappa^2 \alpha_\parallel \frac{n_0}{|\mathbf B_0|^2} \frac{\partial E_\parallel}{\partial t}
+        \mathbf b_0` to the left-hand side of Ampère's law, a regularization that gives :math:`E_\parallel` an
+        evolution equation (:math:`\alpha_\parallel = 1`: isotropic polarization).
         """
 
     @classmethod
