@@ -321,7 +321,8 @@ class DriftKineticMaxwell(GuidingCenter):
         - electromagnetic drift-kinetic simulations with time steps above the plasma period
         - shear (inertial) Alfvén waves with kinetic parallel dynamics
         - the quasi-neutral limit (``lam=0.0``) with full-f weights
-        - the regularized quasi-neutral limit (``lam=0.0``, ``alpha_par > 0``), also with control-variate weights"""
+        - the regularized quasi-neutral limit (``lam=0.0``, ``alpha_par > 0``), also with control-variate weights and
+          with explicit time stepping of the coupling (``algo="explicit"``)"""
 
     @classmethod
     def doc_cannot_be_used_for(cls):

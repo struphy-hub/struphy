@@ -156,6 +156,40 @@ class DriftKineticMaxwellCoupling(Propagator):
 
     with the velocity update by
     :func:`~struphy.pic.pushing.kernels.push_vpar_with_efield.push_vpar_with_efield_kernels.push_vpar_with_efield`.
+    This is ``algo="implicit"`` (default).
+
+    ``algo="explicit"``: Störmer-Verlet (kick-drift-kick), with :math:`\mathbf a_p` and :math:`\mathbb S` evaluated at
+    the beginning of the step; it needs a regular :math:`\mathbb M_E` (:math:`\lambda > 0` or
+    :math:`\alpha_\parallel > 0`). With :math:`\mathbf r(\mathbf b, \mathbf V) = c_1\, \mathbb C^\top \mathbb M_2
+    \mathbf b - c_2\, \mathbf j(\mathbf V)`,
+
+    .. math::
+
+        \left( \mathbb M_E + \frac{\Delta t}{4}\, c_2\, \mathbb S \right) \mathbf e^{n+1/2}
+        &= \left( \mathbb M_E - \frac{\Delta t}{4}\, c_2\, \mathbb S \right) \mathbf e^n
+        + \frac{\Delta t}{2}\, \mathbf r(\mathbf b^n, \mathbf V^n)\,,
+        \\[2mm]
+        \mathbf b^{n+1} = \mathbf b^n - \Delta t\, \mathbb C \mathbf e^{n+1/2}\,,
+        \qquad
+        v_{\parallel,p}^{n+1} &= v_{\parallel,p}^n + \Delta t\, c_3\, \mathbf a_p \cdot \mathbf \Lambda^1_p
+        \mathbf e^{n+1/2}\,,
+        \\[2mm]
+        \left( \mathbb M_E + \frac{\Delta t}{4}\, c_2\, \mathbb S \right) \mathbf e^{n+1}
+        &= \left( \mathbb M_E - \frac{\Delta t}{4}\, c_2\, \mathbb S \right) \mathbf e^{n+1/2}
+        + \frac{\Delta t}{2}\, \mathbf r(\mathbf b^{n+1}, \mathbf V^{n+1})\,,
+
+    with :math:`\mathbf j(\mathbf V^{n+1}) = \mathbf j(\mathbf V^n) + \Delta t\, c_3\, \mathbb A_\parallel
+    \mathbf e^{n+1/2}` (exact for fixed positions and :math:`\mathbf a_p`, no second accumulation). Each step solves
+    two systems with :math:`\mathbb M_E` (plus the small skew part), well conditioned for every :math:`\Delta t`
+    (``pcg``, or ``pbicgstab`` with the :math:`E \times B` current, preconditioned with the mass matrix of
+    :math:`\mathbb M_E`), instead of the Schur system. It is second order, symplectic for the frozen linear system
+    (the energy :math:`H` oscillates with amplitude :math:`O(\Delta t^2)` instead of being conserved exactly) and
+    stable for :math:`\Delta t\, \omega_\textnormal{max} < 2`, with :math:`\omega_\textnormal{max}` the largest
+    frequency of the discrete system: the regularization mode
+    :math:`\omega^2 \approx (c_2 c_3 \bar n + c_1 k_\perp^2) / (\chi \alpha_\parallel)` or the largest
+    curl-curl frequency :math:`\sqrt{c_1 k_\textnormal{max}^2 / \chi}` of the grid. With the :math:`E \times B` current
+    it needs ``matrix_free=True`` (the assembled accumulation merges :math:`\mathbb A_\parallel` and
+    :math:`\mathbb S`).
 
     **Quasi-neutral limit** :math:`\lambda = 0` **with** :math:`\alpha_\parallel > 0`. :math:`\mathbb M_E` is regular,
     so :math:`\mathbf e` has an evolution equation in all directions; the Schur operator stays well conditioned as
@@ -308,10 +342,20 @@ class DriftKineticMaxwellCoupling(Propagator):
             Only for ``lam=0`` and ``alpha_par=0``: in the setup (first :meth:`prepare_time_step`), replace
             :math:`(\mathbf b, \mathbf V)` by the mid-point state of one step, which satisfies the constraint of the
             quasi-neutral limit exactly. Not applied to a restored (restart) state.
+
+        algo : OptsAlgo, default="implicit"
+            Time discretization (see the class docstring): ``"implicit"`` (Crank-Nicolson, Schur system, conserves
+            the energy exactly, unconditionally stable) or ``"explicit"`` (Störmer-Verlet, two well-conditioned
+            :math:`\mathbb M_E` solves per step, stable for :math:`\Delta t\, \omega_\textnormal{max} < 2`; needs
+            ``lam > 0`` or ``alpha_par > 0``, and ``matrix_free=True`` with the :math:`E \times B` current). For
+            ``"explicit"``, ``solver`` and ``precond`` are not used: the :math:`\mathbb M_E` systems are solved with
+            ``pcg`` (``pbicgstab`` with the :math:`E \times B` current) and a mass-matrix preconditioner, with the
+            tolerances of ``solver_params``.
         """
 
         # specific literals
         OptsSolver = Literal["pbicgstab", "bicgstab", "gmres", "pcg", "cg"]
+        OptsAlgo = Literal["implicit", "explicit"]
 
         lam: float = None
         chi: float = None
@@ -326,10 +370,20 @@ class DriftKineticMaxwellCoupling(Propagator):
         n_ref: float = None
         matrix_free: bool = False
         initial_projection: bool = True
+        algo: OptsAlgo = "implicit"
 
         def __post_init__(self):
             # checks
             check_option(self.solver, self.OptsSolver)
+            check_option(self.algo, self.OptsAlgo)
+            if self.algo == "explicit":
+                assert self.matrix_free or not self.exb_current, (
+                    'algo="explicit" with the E x B current needs matrix_free=True (A_par and S separately).'
+                )
+                if self.lam is not None and self.lam == 0.0:
+                    assert self.alpha_par > 0.0, (
+                        'algo="explicit" needs a regular M_E: lam > 0 or alpha_par > 0 (with chi > 0).'
+                    )
             check_option(self.precond, LiteralOptions.OptsMaxwellPrecond)
             if self.lam is not None:
                 assert self.lam >= 0.0, f"lam must be >= 0, got {self.lam}."
@@ -395,6 +449,12 @@ class DriftKineticMaxwellCoupling(Propagator):
             logger.warning("DriftKineticMaxwellCoupling: alpha_par has no effect without polarization (chi=0).")
         # M_E regular: e has an evolution equation in all directions (no constraint for lam = 0)
         self._regular = self._lam2 > 0.0 or self._alpha_par > 0.0
+        self._algo = self.options.algo
+        if self._algo == "explicit":
+            assert self._regular, (
+                'algo="explicit" needs a regular M_E: lam > 0 or alpha_par > 0 (with chi > 0), got '
+                f"lam**2={self._lam2}, chi={self._chi}, alpha_par={self.options.alpha_par}."
+            )
 
         particles = self.variables.ions.particles
         if particles.control_variate:
@@ -539,6 +599,15 @@ class DriftKineticMaxwellCoupling(Propagator):
             pc_class = getattr(preconditioner, self._precond)
             self._mass_pc = pc_class(self._M1)
 
+        # explicit scheme: preconditioner of the M_E solves (mass matrix of the polarization, or M1)
+        if self._algo == "explicit":
+            if self.derham.polar_splines:
+                self._kick_pc = preconditioner.PolarMassMatrixPreconditioner(self._M1)
+            elif self._chi > 0.0 and self._alpha_par > 0.0:
+                self._kick_pc = preconditioner.MassMatrixPreconditioner(self.mass_ops.M1_MHDeq)
+            else:
+                self._kick_pc = preconditioner.MassMatrixPreconditioner(self._M1)
+
         # solver kwargs (the Schur operator and its solver are built in prepare_time_step)
         kwargs = self.options.solver_params.__dict__.copy()
         kwargs.pop("info")
@@ -556,6 +625,9 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._e_tmp = e_space.zeros()
         self._b_new = b_space.zeros()
         self._b_tmp = b_space.zeros()
+        if self._algo == "explicit":
+            self._j_new = e_space.zeros()
+            self._e_tmp2 = e_space.zeros()
 
         # the mid-point field on the tensor-product space, read by the pusher kernel: E1^T e_mid (e_mid itself
         # without polar splines)
@@ -611,6 +683,21 @@ class DriftKineticMaxwellCoupling(Propagator):
         the markers), so they are updated by the accumulation in every step. For ``lam=0`` (and
         ``initial_projection``), the first call also projects the state onto the constraint."""
         if dt == self._schur_dt:
+            return
+
+        if self._algo == "explicit":
+            # kick operator M_E + dt/4 c2 S (with the E x B current: matrix-free S) and its right-hand-side counterpart
+            kwargs = dict(self._solver_kwargs)
+            if self._exb:
+                self._kick_op = self._ME + (dt * self._c2 / 4) * self._S
+                self._kick_rhs_op = self._ME - (dt * self._c2 / 4) * self._S
+                self._solver = inverse(self._kick_op, "pbicgstab", pc=self._kick_pc, **kwargs)
+            else:
+                self._kick_op = self._ME
+                self._kick_rhs_op = self._ME
+                self._solver = inverse(self._ME, "pcg", pc=self._kick_pc, **kwargs)
+            self._skew = 0.0  # A_lam = A_par (assembled, without the E x B current)
+            self._schur_dt = dt
             return
 
         schur = self._ME + (dt**2 * self._c1 / 4) * self._curl_curl
@@ -723,13 +810,78 @@ class DriftKineticMaxwellCoupling(Propagator):
         self.update_feec_variables(b=b_new)
         logger.info("DriftKineticMaxwellCoupling: projected the initial state onto the constraint (lam = 0).")
 
+    def _kick(self, dt: float, e_in, b, j, out):
+        """Half kick of the explicit scheme: (M_E + dt/4 c2 S) out = (M_E - dt/4 c2 S) e_in + dt/2 (c1 C^T M2 b - c2 j)."""
+        rhs = self._curl.T.dot(self._M2.dot(b, out=self._b_tmp), out=self._e_rhs)
+        rhs *= self._c1
+        cj = j.copy(out=self._e_tmp2)
+        cj *= self._c2
+        rhs -= cj
+        rhs *= dt / 2
+        rhs += self._kick_rhs_op.dot(e_in, out=self._e_tmp)
+        out = self._solver.dot(rhs, out=out)
+        out.update_ghost_regions()
+        return out, dict(self._solver._info)
+
+    def _explicit_step(self, dt: float):
+        """Stormer-Verlet step (algo="explicit"), with a_p and S frozen at the beginning of the step."""
+        en = self.variables.e.spline.vector
+        bn = self.variables.b.spline.vector
+
+        # B*_parallel with b^n, then A_par (and S, matrix-free) and j(V^n)
+        self._update_b_star()
+        self._accumulate()
+        j = self._accum.vectors[0]
+
+        # half kick: e^{n+1/2} (into e_mid, read by the pusher kernel)
+        e_half, info_1 = self._kick(dt, en, bn, j, out=self._e_mid)
+        if self._e_mid_tp is not e_half:
+            self._E1T.dot(e_half, out=self._e_mid_tp)
+            self._e_mid_tp.update_ghost_regions()
+
+        # drift of b: b^{n+1} = b^n - dt C e^{n+1/2}
+        b_new = self._curl.dot(e_half, out=self._b_new)
+        b_new *= -dt
+        b_new += bn
+
+        # j(V^{n+1}) = j(V^n) + dt c3 A_par e^{n+1/2} (fixed positions and a_p): the current after the velocity drift,
+        # without pushing yet
+        A_par = self._A_par if self._matrix_free else self._A_lam
+        j_new = A_par.dot(e_half, out=self._j_new)
+        j_new *= dt * self._c3
+        j_new += j
+
+        # half kick: e^{n+1} (before the push: the pusher overwrites the auxiliary marker columns that hold the
+        # matrix-free fillings of A_par and S)
+        e_new, info_2 = self._kick(dt, e_half, b_new, j_new, out=self._e_new)
+
+        # drift of the velocities: v^{n+1} = v^n + dt c3 a_p . Lambda^1 e^{n+1/2} (e^{n+1/2} is still in e_mid)
+        self._pusher(dt)
+        info = dict(info_2)
+        info["niter"] = info_1["niter"] + info_2["niter"]
+        info["success"] = info_1["success"] and info_2["success"]
+        return e_new, b_new, info
+
     @profile
     def __call__(self, dt):
         en = self.variables.e.spline.vector
         bn = self.variables.b.spline.vector
 
-        # Schur operator for the current time step (no-op unless dt changed since the setup)
+        # Schur operator (or the kick solver) for the current time step (no-op unless dt changed since the setup)
         self.prepare_time_step(dt)
+
+        if self._algo == "explicit":
+            e_new, b_new, info = self._explicit_step(dt)
+            if self.variables.ions.species.weights_params.control_variate:
+                self.variables.ions.particles.update_weights()
+            diffs = self.update_feec_variables(e=e_new, b=b_new)
+            if self._info and MPI.COMM_WORLD.Get_rank() == 0:
+                logger.info(f"Status     for DriftKineticMaxwellCoupling: {info['success']}")
+                logger.info(f"Iterations for DriftKineticMaxwellCoupling: {info['niter']}")
+                logger.info(f"Maxdiff e  for DriftKineticMaxwellCoupling: {diffs['e']}")
+                logger.info(f"Maxdiff b  for DriftKineticMaxwellCoupling: {diffs['b']}")
+                logger.info("")
+            return
 
         # mid-point field
         e_mid, info = self._mid_point_field(dt)

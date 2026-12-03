@@ -259,6 +259,16 @@ def test_invalid_options():
     with pytest.raises(AssertionError):
         Options(alpha_par=-1.0)
     with pytest.raises(AssertionError):
+        Options(algo="leapfrog")
+    with pytest.raises(AssertionError):
+        # explicit needs a regular M_E
+        Options(algo="explicit", lam=0.0, exb_current=False)
+    with pytest.raises(AssertionError):
+        # explicit with the E x B current needs A_par and S separately (matrix-free)
+        Options(algo="explicit", alpha_par=1.0)
+    Options(algo="explicit", lam=0.0, alpha_par=1.0, exb_current=False)
+    Options(algo="explicit", lam=0.0, alpha_par=1.0, matrix_free=True)
+    with pytest.raises(AssertionError):
         Options(c1=0.0)
     with pytest.raises(AssertionError):
         Options(c2=1.0, c3=-1.0)
@@ -323,6 +333,51 @@ def test_alpha_par_quasi_neutral(exb_current):
     exchanged = float(xp.max(xp.abs(series - energy_b_0)))
     assert exchanged > 0.01 * energy_b_0
     assert abs(prop.energy() - energy_0) < 1e-10 * max(exchanged, 1e-3 * energy_b_0)
+
+
+def _run_coupling(algo, dt, t_end, **options):
+    """Coupling steps only (positions fixed) for lam=0, alpha_par=1 up to t_end. Returns the local arrays of e, b and
+    v_par, the relative energy change and the communicator."""
+    model = _model(lam=0.0, alpha_par=1.0, algo=algo, **options)
+    prop = model.propagators.coupling
+    energy_0 = prop.energy()
+    for _ in range(int(round(t_end / dt))):
+        prop(dt)
+    e, b, v = _state(model)
+    return (e.toarray(), b.toarray(), v), abs(prop.energy() / energy_0 - 1.0), prop.derham.comm
+
+
+def _rel_diff(state, ref, comm):
+    """Sum over e, b, v_par of the relative differences (norms summed over all MPI ranks; a collective operation)."""
+    sq = xp.array([float(xp.sum((x - y) ** 2)) for x, y in zip(state, ref)] + [float(xp.sum(y**2)) for y in ref])
+    if comm is not None and comm.Get_size() > 1:
+        from maybempi import MPI
+
+        comm.Allreduce(MPI.IN_PLACE, sq, op=MPI.SUM)
+    n = len(ref)
+    return float(sum(xp.sqrt(sq[i] / sq[n + i]) for i in range(n)))
+
+
+@pytest.mark.parametrize("exb_current", [False, True])
+def test_explicit(exb_current):
+    """algo="explicit" (Stormer-Verlet) for lam=0, alpha_par=1: the energy error is O(dt^2) (symplectic, not exact),
+    the solution converges to a fine implicit reference, and it is as accurate as the implicit scheme at the same dt
+    (both freeze a_p and S at the beginning of each step, which limits the observed order to about 1.6)."""
+    options = {"matrix_free": True} if exb_current else {"exb_current": False, "solver": "pcg"}
+    t_end = 0.4
+    ref, _, comm = _run_coupling("implicit", t_end / 64, t_end, **options)
+    errors, energy_errors = [], []
+    for dt in (0.1, 0.05):
+        state, energy_error, _ = _run_coupling("explicit", dt, t_end, **options)
+        errors.append(_rel_diff(state, ref, comm))
+        energy_errors.append(energy_error)
+    # convergence (order > 1.3) and energy error O(dt^2)
+    assert errors[0] / errors[1] > 2.5, errors
+    assert 3.0 < energy_errors[0] / energy_errors[1] < 5.0, energy_errors
+    assert energy_errors[1] < 1e-4
+    # as accurate as the implicit scheme at the same dt
+    state_imp, _, _ = _run_coupling("implicit", 0.05, t_end, **options)
+    assert errors[1] < 1.5 * _rel_diff(state_imp, ref, comm), errors
 
 
 def _cold_model(push_para_e_field=False):

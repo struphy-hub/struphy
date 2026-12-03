@@ -60,7 +60,7 @@ def _dispersion_roots(lam, exb_current, alpha_par=0.0):
     return np.sort(roots[(abs(roots.imag) < 1e-8) & (roots.real > 1e-8)].real)
 
 
-def _alfven_signal(lam, exb_current, dt, n_steps, alpha_par=0.0):
+def _alfven_signal(lam, exb_current, dt, n_steps, alpha_par=0.0, algo="implicit"):
     """Time series s(t) = b(t)^T M2 b(0) / |b(0)|^2 of the shear Alfvén wave, excited by a B_y perturbation, and the
     relative change of the energy."""
     from struphy import (
@@ -91,6 +91,7 @@ def _alfven_signal(lam, exb_current, dt, n_steps, alpha_par=0.0):
     prop.options = prop.Options(
         lam=lam,
         alpha_par=alpha_par,
+        algo=algo,
         exb_current=exb_current,
         solver_params=SolverParameters(tol=1e-12, maxiter=3000),
         **solver,
@@ -151,19 +152,23 @@ def test_shear_alfven_wave(lam, exb_current, dt, n_steps):
     assert abs(energy_change) < 1e-7
 
 
-def test_shear_alfven_wave_regularized():
+@pytest.mark.parametrize("algo", ["implicit", "explicit"])
+def test_shear_alfven_wave_regularized(algo):
     """Quasi-neutral limit lam = 0 with the parallel polarization alpha_par = 1: the shear Alfvén frequency is that of
     the unregularized model up to a small shift, and the regularization adds the parallel oscillation near
     omega^2 = (P + c1 k_x^2) / (chi alpha_par), both found in the signal at the roots of the regularized dispersion
-    relation."""
+    relation. With the explicit (Stormer-Verlet) coupling step the energy is conserved up to O(dt^2)."""
     roots = _dispersion_roots(0.0, False, alpha_par=1.0)
     roots_0 = _dispersion_roots(0.0, False)
     # the regularization changes the physical (shear) branch only slightly
     assert abs(roots[0] / roots_0[0] - 1.0) < 1e-2, (roots, roots_0)
-    t, s, energy_change = _alfven_signal(0.0, False, 0.1, 400, alpha_par=1.0)
+    t, s, energy_change = _alfven_signal(0.0, False, 0.1, 400, alpha_par=1.0, algo=algo)
     omegas = _fit(t, s, (roots[0], roots[-1]))
     assert abs(omegas[0] / roots[0] - 1.0) < 0.02, (omegas, roots)
     # the regularization mode is dominated by the curl-curl term c1 k_x^2 (8 cubic elements per x-wavelength: discrete
-    # k_x^2 about 3 % low) and has a Crank-Nicolson phase error of 0.7 % at omega dt = 0.29: 2 % below the root in total
+    # k_x^2 about 3 % low) and has a phase error of about 0.5 % at omega dt = 0.29 (Crank-Nicolson: slower, Stormer-Verlet:
+    # faster): at most 2 % below the root in total
     assert abs(omegas[1] / roots[-1] - 1.0) < 0.03, (omegas, roots)
-    assert abs(energy_change) < 1e-7
+    # Stormer-Verlet conserves a modified energy, O((dt omega)^2) away from H (dt omega ~ 0.3 for the regularization
+    # mode, up to ~ 1.3 for the largest frequencies of the grid): 4e-3 after 400 steps
+    assert abs(energy_change) < (1e-7 if algo == "implicit" else 1e-2)
