@@ -169,8 +169,8 @@ class DriftKineticMaxwellCoupling(Propagator):
         &= \left( \mathbb M_E - \frac{\Delta t}{4}\, c_2\, \mathbb S \right) \mathbf e^n
         + \frac{\Delta t}{2}\, \mathbf r(\mathbf b^n, \mathbf V^n)\,,
         \\[2mm]
-        \mathbf b^{n+1} = \mathbf b^n - \Delta t\, \mathbb C \mathbf e^{n+1/2}\,,
-        \qquad
+        \mathbf b^{n+1} &= \mathbf b^n - \Delta t\, \mathbb C \mathbf e^{n+1/2}\,,
+        \\[2mm]
         v_{\parallel,p}^{n+1} &= v_{\parallel,p}^n + \Delta t\, c_3\, \mathbf a_p \cdot \mathbf \Lambda^1_p
         \mathbf e^{n+1/2}\,,
         \\[2mm]

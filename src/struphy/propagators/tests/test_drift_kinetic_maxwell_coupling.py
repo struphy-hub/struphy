@@ -380,6 +380,21 @@ def test_explicit(exb_current):
     assert errors[1] < 1.5 * _rel_diff(state_imp, ref, comm), errors
 
 
+@pytest.mark.parametrize("exb_current", [False, True])
+def test_explicit_polar(exb_current):
+    """algo="explicit" with polar splines (polar mass-matrix preconditioner, E1^T for the pusher field): the kick
+    solves converge in a few iterations, and the energy error of a few steps is small (O(dt^2))."""
+    options = {"matrix_free": True} if exb_current else {"exb_current": False}
+    model = _model(lam=0.0, alpha_par=1.0, algo="explicit", polar=True, **options)
+    prop = model.propagators.coupling
+    energy_0 = prop.energy()
+    for _ in range(4):
+        prop(0.05)
+        assert prop._solver._info["success"]
+        assert prop._solver._info["niter"] < 20
+    assert abs(prop.energy() / energy_0 - 1.0) < 1e-4
+
+
 def _cold_model(push_para_e_field=False):
     """DriftKineticMaxwell with cold guiding centers (mu ~ 0), uniform B0 and no B perturbation (no mirror force), and
     a large electric field with a parallel component. Optionally pushes with the electric field also in push_parallel
