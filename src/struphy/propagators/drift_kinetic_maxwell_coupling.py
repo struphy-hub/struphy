@@ -79,9 +79,10 @@ class DriftKineticMaxwellCoupling(Propagator):
     the physical response: the parallel response of a magnetized plasma has no frequency-independent part besides the
     vacuum displacement current. It is a regularization of the quasi-neutral limit :math:`\lambda = 0`, in which
     :math:`E_\parallel` otherwise has no evolution equation (a constraint, see below). With
-    :math:`\alpha_\parallel > 0` it adds a parallel oscillation at :math:`\omega^2 = c_2 c_3 \bar n / (\chi
-    \alpha_\parallel)` (in physical units :math:`\omega^2 = \Omega_{ce} \Omega_{ci} / \alpha_\parallel` for drift-kinetic
-    ions and electrons) and changes the parallel response at frequency :math:`\omega` by the relative amount
+    :math:`\alpha_\parallel > 0` it adds a parallel oscillation, in a uniform cold plasma at
+    :math:`\omega^2 \approx (c_2 c_3 \bar n + c_1 k_\perp^2) / (\chi \alpha_\parallel)` (in physical units, for
+    :math:`k_\perp \to 0`, :math:`\omega^2 = \Omega_{ce} \Omega_{ci} / \alpha_\parallel` with drift-kinetic ions and
+    electrons), and changes the parallel response at frequency :math:`\omega` by the relative amount
     :math:`\alpha_\parallel \omega^2 \chi / (c_2 c_3 \bar n)`. The choice :math:`\alpha_\parallel = 1` makes the
     polarization isotropic, :math:`\frac{n_0}{|B_0|^2} \partial_t \mathbf E`.
 
@@ -390,6 +391,8 @@ class DriftKineticMaxwellCoupling(Propagator):
         assert self._lam2 + self._chi > 0.0, f"lam**2 + chi must be > 0, got lam**2={self._lam2}, chi={self._chi}."
         # parallel polarization (regularization of lam = 0); without chi it has no effect
         self._alpha_par = self.options.alpha_par if self._chi > 0.0 else 0.0
+        if self.options.alpha_par > 0.0 and self._chi == 0.0:
+            logger.warning("DriftKineticMaxwellCoupling: alpha_par has no effect without polarization (chi=0).")
         # M_E regular: e has an evolution equation in all directions (no constraint for lam = 0)
         self._regular = self._lam2 > 0.0 or self._alpha_par > 0.0
 

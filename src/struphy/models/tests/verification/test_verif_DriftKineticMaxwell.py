@@ -13,8 +13,8 @@ thermal normalization: :math:`\\chi = (\\varepsilon\\kappa_\\textrm{s})^2`, :mat
 :math:`\\alpha_\\parallel` the option ``alpha_par`` (parallel polarization, a regularization of :math:`\\lambda = 0`).
 For :math:`\\lambda = 0`, :math:`\\alpha_\\parallel = 0` and :math:`H = 0` the shear branch is the inertial Alfvén wave
 :math:`\\omega^2 = (c_1/\\chi)\\, k_z^2 / (1 + k_x^2 c_1/P)`. With :math:`\\alpha_\\parallel > 0` the regularization adds
-a parallel oscillation near :math:`\\omega^2 = P/(\\chi \\alpha_\\parallel)` and leaves the shear branch almost
-unchanged. The energy is conserved exactly by the splitting (cold plasma, uniform B0).
+a parallel oscillation near :math:`\\omega^2 = (P + c_1 k_x^2)/(\\chi \\alpha_\\parallel)` and leaves the shear branch
+almost unchanged. The energy is conserved exactly by the splitting (cold plasma, uniform B0).
 
 Run it on several processes with::
 
@@ -154,7 +154,8 @@ def test_shear_alfven_wave(lam, exb_current, dt, n_steps):
 def test_shear_alfven_wave_regularized():
     """Quasi-neutral limit lam = 0 with the parallel polarization alpha_par = 1: the shear Alfvén frequency is that of
     the unregularized model up to a small shift, and the regularization adds the parallel oscillation near
-    omega^2 = P / (chi alpha_par), both found in the signal at the roots of the regularized dispersion relation."""
+    omega^2 = (P + c1 k_x^2) / (chi alpha_par), both found in the signal at the roots of the regularized dispersion
+    relation."""
     roots = _dispersion_roots(0.0, False, alpha_par=1.0)
     roots_0 = _dispersion_roots(0.0, False)
     # the regularization changes the physical (shear) branch only slightly
