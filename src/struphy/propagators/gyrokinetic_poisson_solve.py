@@ -38,11 +38,20 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
 
     .. math::
 
-        \left( \frac{1}{Z\epsilon^2}\,\mathbb M^0_{\textnormal{ad},T} (\mathbb I - \mathbb A) + \mathbb G^\top \mathbb M^1_\textnormal{gyro} \mathbb G \right)\, \boldsymbol\phi^{n+1} = \frac{1}{\epsilon} \sum_i c_i (\Lambda^0, \rho_i  )_{L^2}\,,
+        \left( \frac{1}{Z\epsilon^2}\,\mathbb M^0_{\textnormal{ad},T} (\mathbb I - \mathbb A) + \mathbb G^\top \left( \mathbb M^1_\textnormal{gyro} + \alpha_\parallel \mathbb M^1_\parallel \right) \mathbb G \right)\, \boldsymbol\phi^{n+1} = \frac{1}{\epsilon} \sum_i c_i (\Lambda^0, \rho_i  )_{L^2}\,,
 
     where :math:`\mathbb M^0_{\textnormal{ad},T}` is the mass matrix weighted with :math:`n_0/T_0` (``stab_mat``,
     default ``"M0ad_withT"``), :math:`\mathbb A` the weighted average projection and
-    :math:`\mathbb M^1_\textnormal{gyro}` the gyrokinetic mass matrix (``diffusion_mat``).
+    :math:`\mathbb M^1_\textnormal{gyro}` the gyrokinetic mass matrix (``diffusion_mat``), with the weight
+    :math:`\frac{n_0}{|B_0|^2} (G^{-1} - \mathbf b_0 \mathbf b_0^\top)`. The parallel polarization
+    :math:`\alpha_\parallel \geq 0` (option ``alpha_par``, default 0) adds :math:`\mathbb M^1_\parallel`
+    (:attr:`~struphy.feec.mass.WeightedMassOperators.M1para_MHDeq`, weight
+    :math:`\frac{n_0}{|B_0|^2} \mathbf b_0 \mathbf b_0^\top`), i.e. :math:`\alpha_\parallel
+    \frac{n_0}{|B_0|^2} \nabla_\parallel \psi \nabla_\parallel \phi` in the weak form. It regularizes the
+    operator, which is degenerate along :math:`\mathbf b_0` (singular for potentials that vary only along
+    :math:`\mathbf b_0`, e.g. without the adiabatic term); for :math:`\alpha_\parallel = 1` it is the isotropic
+    :attr:`~struphy.feec.mass.WeightedMassOperators.M1_MHDeq`. The change of the physics is of the order
+    :math:`\alpha_\parallel k_\parallel^2 \rho_s^2` (fourth order in the drift-kinetic ordering).
 
     Parameters
     ----------
@@ -116,6 +125,11 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
         diffusion_mat : {"M1", "M1perp", "M1gyro"}, default="M1gyro"
             Diffusion matrix.
 
+        alpha_par : float, default=0.0
+            Parallel polarization :math:`\alpha_\parallel \geq 0`: the diffusion matrix becomes
+            ``M1gyro + alpha_par * M1para_MHDeq`` (``M1_MHDeq`` for ``alpha_par=1``), see the class docstring.
+            Needs ``diffusion_mat="M1gyro"``.
+
         x0 : StencilVector, default=None
             Initial guess for the iterative linear solver.
 
@@ -160,6 +174,7 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
         # propagator options
         stab_mat: OptsStabMat = "M0ad_withT"
         diffusion_mat: OptsDiffusionMat = "M1gyro"
+        alpha_par: float = 0.0
         which_geometry: OptsGeometry = "cylindrical"
         x0: StencilVector = None
         solver: LiteralOptions.OptsSymmSolver = "pcg"
@@ -178,6 +193,11 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsDiffusionPrecond)
             check_option(self.which_geometry, self.OptsGeometry)
+            assert self.alpha_par >= 0.0, f"alpha_par must be >= 0, got {self.alpha_par}."
+            if self.alpha_par > 0.0:
+                assert self.diffusion_mat == "M1gyro", (
+                    f'alpha_par > 0 needs diffusion_mat="M1gyro", got {self.diffusion_mat!r}.'
+                )
             if self.precond is not None:
                 assert self.solver in ("pcg", "pcg_sr"), f"precond={self.precond!r} requires solver='pcg' or 'pcg_sr'."
 
@@ -203,6 +223,21 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
         self.options.divide_by_dt = False
         # the stabilization stab_mat @ (I - A) (A from stab_average) is built in ImplicitDiffusion
         super().allocate()
+
+    def _diffusion_matrix(self):
+        """``M1gyro + alpha_par M1para_MHDeq`` (``M1_MHDeq`` for ``alpha_par=1``), or ``diffusion_mat``."""
+        alpha_par = self.options.alpha_par
+        if alpha_par == 0.0:
+            return super()._diffusion_matrix()
+        if alpha_par == 1.0:
+            return self.mass_ops.M1_MHDeq
+        return self.mass_ops.M1_MHDeq + (alpha_par - 1.0) * self.mass_ops.M1para_MHDeq
+
+    def _stiffness_mid(self):
+        """The diffusion matrix with the parallel polarization (the name ``diffusion_mat`` for ``alpha_par=0``)."""
+        if self.options.alpha_par == 0.0:
+            return super()._stiffness_mid()
+        return self._diffusion_mat
 
     @property
     def options(self) -> Options:
