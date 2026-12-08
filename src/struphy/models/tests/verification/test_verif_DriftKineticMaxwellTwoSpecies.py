@@ -1,0 +1,171 @@
+"""Verification of DriftKineticMaxwellTwoSpecies: the shear (inertial) Alfvén wave of a cold ion-electron
+guiding-center plasma in a slab with uniform B0 = e_z, against the roots of the dispersion relation
+
+.. math::
+
+    \\omega^2 (\\lambda^2 \\mathbf E + \\chi \\mathbf E_\\perp + \\chi \\alpha_\\parallel E_z \\mathbf e_z)
+    = c_1 (k^2 \\mathbf E - \\mathbf k\\, \\mathbf k \\cdot \\mathbf E)
+    + P E_z \\mathbf e_z - \\mathrm i \\omega H\\, \\mathbf E \\times \\mathbf e_z\\,,
+
+with the sums over the species :math:`\\chi = \\sum_s (\\varepsilon_s \\kappa_s)^2`, :math:`P = \\sum_s c_{2,s}
+c_{3,s} n_0` (parallel response, dominated by the electrons) and :math:`H = \\sum_s c_{2,s} n_0`, which vanishes for
+the quasi-neutral plasma (:math:`c_{2,s} \\propto q_s n_s`): the E x B currents of ions and electrons cancel. The
+electron parameters are those of a mass ratio :math:`M`: :math:`\\varepsilon_e = -\\varepsilon_i/M`,
+:math:`\\kappa_e = \\sqrt M \\kappa_i`, so :math:`c_{2,e} = -c_{2,i}`, :math:`c_{3,e} = -M c_{3,i}`,
+:math:`\\chi_e = \\chi_i/M`, and :math:`P = (1 + M)\\, c_{2,i} c_{3,i}`. The ions alone would give
+:math:`P = c_{2,i} c_{3,i}`, :math:`H = c_{2,i}` and the shear frequency 0.264 instead of 0.503 here.
+
+Run it on several processes with::
+
+    mpirun -n 4 pytest -p no:xdist --with-mpi src/struphy/models/tests/verification/test_verif_DriftKineticMaxwellTwoSpecies.py
+"""
+
+import logging
+
+import numpy as np
+import pytest
+
+from struphy import set_logging_level
+from struphy.models.tests.verification.test_verif_DriftKineticMaxwell import _fit
+
+set_logging_level(logging.WARNING)
+
+# ion parameters (thermal normalization of the model): chi_i = (EPSILON KAPPA)^2 = 9, c2_i = 18, c3_i = 2
+EPSILON, LAM, KAPPA = 0.5, 2.0, 6.0
+MASS_RATIO = 25.0
+LX, LZ = 1.0, 4.0
+VTH = 1e-6  # cold
+
+
+def _coefficients(with_electrons=True):
+    """chi, P and H of the cold two-species slab (or of the ions alone)."""
+    c2_i, c3_i, chi_i = KAPPA**2 * EPSILON, 1.0 / EPSILON, (EPSILON * KAPPA) ** 2
+    if not with_electrons:
+        return chi_i, c2_i * c3_i, c2_i
+    eps_e, kappa_e = -EPSILON / MASS_RATIO, KAPPA * MASS_RATIO**0.5
+    c2_e, c3_e, chi_e = kappa_e**2 * eps_e, 1.0 / eps_e, (eps_e * kappa_e) ** 2
+    return chi_i + chi_e, c2_i * c3_i + c2_e * c3_e, c2_i + c2_e
+
+
+def _dispersion_roots(alpha_par=0.0, with_electrons=True):
+    """Positive real roots omega of the determinant of the cold-slab dispersion matrix for lam = 0 (polynomial of
+    degree 6, interpolated exactly from 7 values)."""
+    c1 = 1.0
+    chi, P, H = _coefficients(with_electrons)
+    k = np.array([2 * np.pi / LX, 0.0, 2 * np.pi / LZ])
+    proj_pol = np.diag([1.0, 1.0, alpha_par])
+    cross_z = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 0.0]])  # E -> E x e_z
+
+    def det(w):
+        mat = (
+            w**2 * chi * proj_pol
+            - c1 * (k @ k * np.eye(3) - np.outer(k, k))
+            - P * np.diag([0.0, 0.0, 1.0])
+            + 1j * w * H * cross_z
+        )
+        return np.linalg.det(mat)
+
+    scale = max(1.0, (P / chi) ** 0.5)
+    nodes = np.linspace(-1.0, 1.0, 7) * scale
+    coeffs = np.polyfit(nodes, [det(w).real for w in nodes], 6)
+    roots = np.roots(coeffs)
+    return np.sort(roots[(abs(roots.imag) < 1e-8 * scale) & (roots.real > 1e-8)].real)
+
+
+def _alfven_signal(dt, n_steps, alpha_par=0.0, algo="implicit"):
+    """Time series s(t) = b(t)^T M2 b(0) / |b(0)|^2 of the shear Alfvén wave (lam = 0, with the E x B current),
+    excited by a B_y perturbation, and the relative change of the energy."""
+    from struphy import (
+        DerhamOptions,
+        LoadingParameters,
+        Simulation,
+        domains,
+        equils,
+        grids,
+        maxwellians,
+        models,
+        perturbations,
+    )
+    from struphy.linear_algebra.solver import SolverParameters
+
+    model = models.DriftKineticMaxwellTwoSpecies(
+        epsilon=EPSILON,
+        lam=LAM,
+        kappa=KAPPA,
+        mass_number_e=1.0 / MASS_RATIO,
+        epsilon_e=-EPSILON / MASS_RATIO,
+        lam_e=-LAM * MASS_RATIO,
+        kappa_e=KAPPA * MASS_RATIO**0.5,
+    )
+    cold = dict(n=(1.0, None), vth_para=(VTH, None), vth_perp=(VTH, None), B0=1.0)
+    for species, seed in ((model.kinetic_ions, 1234), (model.kinetic_electrons, 4321)):
+        species.set_markers(loading_params=LoadingParameters(ppc=20, seed=seed, moments=(0.0, 0.0, VTH, VTH), B0=1.0))
+        species.var.add_background(maxwellians.GyroMaxwellian2D(**cold))
+        species.var.add_initial_condition(maxwellians.GyroMaxwellian2D(**cold))
+    model.em_fields.b_field.add_perturbation(
+        perturbations.ModesSin(ls=(1,), ns=(1,), given_in_basis="2", comp=1, amps=(1e-2,))
+    )
+    prop = model.propagators.coupling
+    prop.options = prop.Options(
+        lam=0.0,
+        alpha_par=alpha_par,
+        algo=algo,
+        matrix_free=True,
+        solver_params=SolverParameters(tol=1e-12, maxiter=3000),
+    )
+    Simulation(
+        model=model,
+        domain=domains.Cuboid(r1=LX, r2=1.0, r3=LZ),
+        equil=equils.HomogenSlab(B0z=1.0),
+        grid=grids.TensorProductGrid(num_elements=(8, 1, 8)),
+        derham_opts=DerhamOptions(degree=(3, 1, 3)),
+    ).allocate()
+
+    # the coefficients of the coupling are those of the dispersion relation
+    chi, P, H = _coefficients()
+    assert np.isclose(prop._chi, chi, rtol=1e-12)
+    assert np.isclose(sum(c2 * c3 for c2, c3 in zip(prop._c2s, prop._c3s)), P, rtol=1e-12)
+    assert abs(sum(prop._c2s)) < 1e-12 * prop._c2s[0]
+
+    props = model.propagators
+    prop.prepare_time_step(dt)  # the initial projection for alpha_par = 0
+    energy_0 = prop.energy()
+    b = model.em_fields.b_field.spline.vector
+    m2_b_init = prop._M2.dot(b.copy())
+    signal = [b.inner(m2_b_init)]
+    for _ in range(n_steps):
+        props.coupling(dt)
+        props.push_parallel(dt)
+        props.push_parallel_e(dt)
+        props.push_bxe(dt)
+        props.push_bxe_e(dt)
+        signal.append(b.inner(m2_b_init))
+    return dt * np.arange(n_steps + 1), np.array(signal) / signal[0], prop.energy() / energy_0 - 1.0
+
+
+def test_shear_alfven_wave():
+    """Quasi-neutral limit lam = 0 (constraint, implicit): the shear Alfvén frequency of the ion-electron plasma, which
+    differs clearly from that with the ions alone."""
+    roots = _dispersion_roots()
+    roots_ions = _dispersion_roots(with_electrons=False)
+    assert roots[0] / roots_ions[0] > 1.5, (roots, roots_ions)
+    t, s, energy_change = _alfven_signal(0.25, 160)
+    omegas = _fit(t, s, (roots[0],))
+    assert abs(omegas[0] / roots[0] - 1.0) < 0.02, (omegas, roots)
+    assert abs(energy_change) < 1e-7
+
+
+@pytest.mark.parametrize("algo", ["implicit", "explicit"])
+def test_shear_alfven_wave_regularized(algo):
+    """lam = 0 with alpha_par = 1: the shear frequency changes only slightly; the regularization mode near
+    omega^2 = (P + c1 k_x^2) / (chi alpha_par), dominated by the electron response P, is excited by the projection-free
+    initial state. Both are found at the roots; the explicit scheme conserves the energy up to O(dt^2)."""
+    roots = _dispersion_roots(alpha_par=1.0)
+    roots_0 = _dispersion_roots()
+    assert abs(roots[0] / roots_0[0] - 1.0) < 1e-3, (roots, roots_0)
+    # dt omega_reg = 0.5 (Crank-Nicolson / Stormer-Verlet phase error about 2 %), two shear periods
+    t, s, energy_change = _alfven_signal(0.05, 500, alpha_par=1.0, algo=algo)
+    omegas = _fit(t, s, (roots[0], roots[-1]))
+    assert abs(omegas[0] / roots[0] - 1.0) < 0.02, (omegas, roots)
+    assert abs(omegas[1] / roots[-1] - 1.0) < 0.04, (omegas, roots)
+    assert abs(energy_change) < (1e-7 if algo == "implicit" else 1e-2)
