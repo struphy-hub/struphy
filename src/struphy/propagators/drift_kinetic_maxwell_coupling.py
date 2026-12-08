@@ -30,7 +30,8 @@ logger = logging.getLogger("struphy")
 class DriftKineticMaxwellCoupling(Propagator):
     r"""PIC-FEEC discretization of the following equations:
     find :math:`\mathbf E \in H(\textnormal{curl})`, :math:`\tilde{\mathbf B} \in H(\textnormal{div})` and the
-    guiding-center distribution :math:`f(\mathbf X, v_\parallel, \mu)` (positions fixed in this step) such that
+    guiding-center distributions :math:`f_s(\mathbf X, v_\parallel, \mu)` of the species :math:`s` (positions fixed in
+    this step) such that
 
     .. math::
 
@@ -39,68 +40,75 @@ class DriftKineticMaxwellCoupling(Propagator):
         + \alpha_\parallel \frac{\partial E_\parallel}{\partial t} F_\parallel \right) \textrm d \mathbf x
         \\
         & \qquad = c_1 \int_{\Omega} \tilde{\mathbf B} \cdot \nabla \times \mathbf F \,\textrm d \mathbf x
-        - c_2 \int_{\Omega} \iint f^\textnormal{vol} \left( v_\parallel \frac{\mathbf B^*}{B^*_\parallel}
-        + \frac{\mathbf E \times \mathbf b_0}{B^*_\parallel} \right) \cdot \mathbf F
-        \,\textrm d v_\parallel \textrm d \mu \,\textrm d \mathbf x
+        - \sum_s c_{2,s} \int_{\Omega} \iint f_s^\textnormal{vol} \left( v_\parallel
+        \frac{\mathbf B^*_s}{B^*_{\parallel,s}} + \frac{\mathbf E \times \mathbf b_0}{B^*_{\parallel,s}} \right) \cdot
+        \mathbf F \,\textrm d v_\parallel \textrm d \mu \,\textrm d \mathbf x
         \qquad \forall \, \mathbf F \in H(\textnormal{curl})\,,
         \\[2mm]
         & \frac{\partial \tilde{\mathbf B}}{\partial t} + \nabla\times\mathbf E = 0\,,
         \\[2mm]
-        & \frac{\partial f}{\partial t} + c_3\, \frac{\mathbf B^*}{B^*_\parallel} \cdot \mathbf E\,
-        \frac{\partial f}{\partial v_\parallel} = 0\,,
+        & \frac{\partial f_s}{\partial t} + c_{3,s}\, \frac{\mathbf B^*_s}{B^*_{\parallel,s}} \cdot \mathbf E\,
+        \frac{\partial f_s}{\partial v_\parallel} = 0\,,
 
     with :math:`\mathbf E_\perp = \mathbf E - (\mathbf b_0 \cdot \mathbf E) \mathbf b_0`,
     :math:`E_\parallel = \mathbf b_0 \cdot \mathbf E` (and likewise for :math:`\mathbf F`), the phase-space
-    density :math:`f^\textnormal{vol} = B^*_\parallel f` (the marker weights) and, as in
+    densities :math:`f_s^\textnormal{vol} = B^*_{\parallel,s} f_s` (the marker weights) and, as in
     :class:`~struphy.propagators.push_guiding_center_parallel.PushGuidingCenterParallel`,
 
     .. math::
 
-        \mathbf B^* &= \mathbf B_0 + \tilde{\mathbf B} + \varepsilon v_\parallel \nabla \times \mathbf b_0\,,
+        \mathbf B^*_s &= \mathbf B_0 + \tilde{\mathbf B} + \varepsilon_s v_\parallel \nabla \times \mathbf b_0\,,
         \\[2mm]
-        B^*_\parallel &= \mathbf b_0 \cdot \mathbf B^*\,,
+        B^*_{\parallel,s} &= \mathbf b_0 \cdot \mathbf B^*_s\,,
 
     with the total magnetic field in the first term (parallel streaming along the perturbed field lines) and the
     curvature term of the equilibrium.
 
-    The current is the guiding-center current :math:`\iint f^\textnormal{vol} \dot{\mathbf X}` without the
+    **Species.** The first species (variable ``ions``) is always present; the second one (variable ``electrons``,
+    e.g. kinetic electrons) is optional. With one species all sums over :math:`s` have one term. Each species has its
+    own markers, accumulation, pusher and coefficients :math:`c_{2,s}`, :math:`c_{3,s}`.
+
+    The current is the guiding-center current :math:`\iint f_s^\textnormal{vol} \dot{\mathbf X}` without the
     magnetic drifts (which move the positions): parallel streaming, including the curvature drift in
-    :math:`\mathbf B^*`, and (option ``exb_current``) the :math:`E \times B` drift. The coefficients are
+    :math:`\mathbf B^*_s`, and (option ``exb_current``) the :math:`E \times B` drift. The coefficients are
     :math:`\lambda \geq 0`, :math:`\chi \geq 0` with :math:`\lambda^2 + \chi > 0`, :math:`c_1 > 0` and
-    :math:`c_2 c_3 > 0`. The defaults are the coefficients of the species' :ref:`equation parameters <equation_params>`,
-    :math:`\lambda = \varepsilon \lambda_\textrm{s}`, :math:`\chi = (\varepsilon \kappa_\textrm{s})^2`,
-    :math:`c_1 = 1`, :math:`c_2 = \kappa_\textrm{s}^2 \varepsilon`, :math:`c_3 = 1/\varepsilon`, i.e. for the thermal
-    velocity scale of :class:`~struphy.models.drift_kinetic_maxwell.DriftKineticMaxwell`
+    :math:`c_{2,s} c_{3,s} > 0`. The defaults are the coefficients of the species' :ref:`equation parameters
+    <equation_params>`, :math:`\lambda = \varepsilon_i \lambda_i` (of the first species; :math:`\varepsilon_s
+    \lambda_s = \hat v/c` is the same for all species), :math:`\chi = \sum_s (\varepsilon_s \kappa_s)^2`,
+    :math:`c_1 = 1`, :math:`c_{2,s} = \kappa_s^2 \varepsilon_s`, :math:`c_{3,s} = 1/\varepsilon_s`
+    (:math:`\varepsilon_s` has the sign of the charge, so :math:`c_{2,s} c_{3,s} = \kappa_s^2 > 0`), i.e. for the
+    thermal velocity scale of :class:`~struphy.models.drift_kinetic_maxwell.DriftKineticMaxwell`
     :math:`\lambda = \hat v_\textrm{th}/c`, :math:`\chi = \hat v_\textrm{th}^2/\hat v_A^2`. The :math:`\chi` term is the
     (linearized, long-wavelength) polarization current of the guiding centers, which the drift-kinetic ordering
     removes from :math:`\dot{\mathbf X}`: without it, the perpendicular electrostatic field is undetermined for
     :math:`\lambda = 0` (flute modes), and with only the displacement current the shear Alfvén wave travels at the
-    speed of light.
+    speed of light. With two species, the options ``c2`` and ``c3`` must be ``None``.
 
     The parallel polarization :math:`\alpha_\parallel \geq 0` (option ``alpha_par``, default 0) has no counterpart in
     the physical response: the parallel response of a magnetized plasma has no frequency-independent part besides the
     vacuum displacement current. It is a regularization of the quasi-neutral limit :math:`\lambda = 0`, in which
     :math:`E_\parallel` otherwise has no evolution equation (a constraint, see below). With
     :math:`\alpha_\parallel > 0` it adds a parallel oscillation, in a uniform cold plasma at
-    :math:`\omega^2 \approx (c_2 c_3 \bar n + c_1 k_\perp^2) / (\chi \alpha_\parallel)` (in physical units, for
-    :math:`k_\perp \to 0`, :math:`\omega^2 = \Omega_{ce} \Omega_{ci} / \alpha_\parallel` with drift-kinetic ions and
-    electrons), and changes the parallel response at frequency :math:`\omega` by the relative amount
-    :math:`\alpha_\parallel \omega^2 \chi / (c_2 c_3 \bar n)`. The choice :math:`\alpha_\parallel = 1` makes the
-    polarization isotropic, :math:`\frac{n_0}{|B_0|^2} \partial_t \mathbf E`.
+    :math:`\omega^2 \approx (P + c_1 k_\perp^2) / (\chi \alpha_\parallel)` with the parallel response
+    :math:`P = \sum_s c_{2,s} c_{3,s} \bar n_s` (in physical units, for :math:`k_\perp \to 0`,
+    :math:`\omega^2 = \Omega_{ce} \Omega_{ci} / \alpha_\parallel` with drift-kinetic ions and electrons), and changes
+    the parallel response at frequency :math:`\omega` by the relative amount :math:`\alpha_\parallel \omega^2 \chi / P`.
+    The choice :math:`\alpha_\parallel = 1` makes the polarization isotropic, :math:`\frac{n_0}{|B_0|^2} \partial_t
+    \mathbf E`.
 
     With the FE coefficients :math:`\mathbf e \in \mathbb R^{N_1}` of :math:`\mathbf E \in V^1_h` and
-    :math:`\mathbf b \in \mathbb R^{N_2}` of :math:`\tilde{\mathbf B} \in V^2_h`, and :math:`N` markers with logical
-    positions :math:`\boldsymbol \eta_p` (fixed), parallel velocities :math:`v_{\parallel,p}` and weights :math:`w_p`,
-    the semi-discrete system reads
+    :math:`\mathbf b \in \mathbb R^{N_2}` of :math:`\tilde{\mathbf B} \in V^2_h`, and for each species :math:`N_s`
+    markers :math:`p \in s` with logical positions :math:`\boldsymbol \eta_p` (fixed), parallel velocities
+    :math:`v_{\parallel,p}` (:math:`\mathbf V_s`) and weights :math:`w_p`, the semi-discrete system reads
 
     .. math::
 
         \mathbb M_E \dot{\mathbf e} &= c_1\, \mathbb C^\top \mathbb M_2 \mathbf b
-        - c_2 \left( \mathbf j(\mathbf V) + \mathbb S\, \mathbf e \right) \,,
+        - \sum_s c_{2,s} \left( \mathbf j_s(\mathbf V_s) + \mathbb S_s\, \mathbf e \right) \,,
         \\[2mm]
         \dot{\mathbf b} &= - \mathbb C \mathbf e\,,
         \\[2mm]
-        \dot v_{\parallel,p} &= c_3\, \mathbf a_p \cdot \mathbf \Lambda^1_p \mathbf e\,,
+        \dot v_{\parallel,p} &= c_{3,s}\, \mathbf a_p \cdot \mathbf \Lambda^1_p \mathbf e\,,\qquad p \in s\,,
 
     with :math:`\mathbb M_E = \lambda^2\, \mathbb M_1 + \chi\, (\mathbb M_1^\perp + \alpha_\parallel\,
     \mathbb M^1_\parallel)`, where :math:`\mathbb M_1^\perp` =
@@ -109,47 +117,49 @@ class DriftKineticMaxwellCoupling(Propagator):
     (weight :math:`\frac{n_0}{|B_0|^2} b_0 b_0^\top`). For :math:`\alpha_\parallel = 1` their sum is the single matrix
     :math:`\mathbb M^1_{n_0/|B_0|^2}` = :attr:`~struphy.feec.mass.WeightedMassOperators.M1_MHDeq`, which is used
     directly (one matrix-vector product instead of two). :math:`\mathbf a_p =
-    \hat{\mathbf B}^{*2} / \hat B^{*3}_\parallel (\boldsymbol \eta_p)`, :math:`\mathbf \Lambda^1_p` the basis of
-    :math:`V^1_h` at :math:`\boldsymbol \eta_p`, and
+    \hat{\mathbf B}^{*2}_s / \hat B^{*3}_{\parallel,s} (\boldsymbol \eta_p)` for :math:`p \in s`,
+    :math:`\mathbf \Lambda^1_p` the basis of :math:`V^1_h` at :math:`\boldsymbol \eta_p`, and
 
     .. math::
 
-        \mathbf j(\mathbf V) &= \sum_p w_p v_{\parallel,p}\, (\mathbf \Lambda^1_p)^\top \mathbf a_p\,,
+        \mathbf j_s(\mathbf V_s) &= \sum_{p \in s} w_p v_{\parallel,p}\, (\mathbf \Lambda^1_p)^\top \mathbf a_p\,,
         \\[2mm]
-        \mathbf f^\top \mathbb S\, \mathbf e &= \sum_p \frac{w_p}{\hat B^{*3}_\parallel(\boldsymbol \eta_p)}\,
-        (\mathbf \Lambda^1_p \mathbf f) \cdot \big( (\mathbf \Lambda^1_p \mathbf e) \times \hat{\mathbf b}^1_0
-        (\boldsymbol \eta_p) \big)\,.
+        \mathbf f^\top \mathbb S_s\, \mathbf e &= \sum_{p \in s} \frac{w_p}{\hat B^{*3}_{\parallel,s}(\boldsymbol
+        \eta_p)}\, (\mathbf \Lambda^1_p \mathbf f) \cdot \big( (\mathbf \Lambda^1_p \mathbf e) \times
+        \hat{\mathbf b}^1_0 (\boldsymbol \eta_p) \big)\,.
 
-    :math:`\mathbb S` is antisymmetric (the :math:`E \times B` current does no work). The system conserves the energy
+    :math:`\mathbb S_s` is antisymmetric (the :math:`E \times B` current does no work). The system conserves the energy
     (computed by :meth:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling.energy`)
 
     .. math::
 
         H &= \frac{1}{2}\, \mathbf e^\top \mathbb M_E \mathbf e + \frac{c_1}{2}\, \mathbf b^\top \mathbb M_2 \mathbf b
         \\
-        & \quad + \frac{c_2}{c_3} \sum_p w_p \left( \frac{v_{\parallel,p}^2}{2} + \mu_p |B_0|(\boldsymbol \eta_p)
-        \right)\,.
+        & \quad + \sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_p \left( \frac{v_{\parallel,p}^2}{2}
+        + \mu_p |B_0|(\boldsymbol \eta_p) \right)\,.
 
-    :ref:`time_discret`: Crank-Nicolson (implicit mid-point), with :math:`\mathbf a_p` and :math:`\mathbb S`
+    :ref:`time_discret`: Crank-Nicolson (implicit mid-point), with :math:`\mathbf a_p` and :math:`\mathbb S_s`
     evaluated at the beginning of the step, which conserves :math:`H` exactly (up to the solver tolerance; for
-    constant weights). Eliminating :math:`\mathbf b^\textnormal{mid}` and :math:`\mathbf V^\textnormal{mid}` gives the
-    Schur system for the mid-point field
+    constant weights). Eliminating :math:`\mathbf b^\textnormal{mid}` and :math:`\mathbf V_s^\textnormal{mid}` gives
+    the Schur system for the mid-point field
 
     .. math::
 
         & \left( \mathbb M_E + \frac{\Delta t^2}{4} \left( c_1\, \mathbb C^\top \mathbb M_2 \mathbb C
-        + c_2 c_3\, \mathbb A_\parallel \right) + \frac{\Delta t}{2}\, c_2\, \mathbb S \right) \mathbf e^\textnormal{mid}
+        + \sum_s c_{2,s} c_{3,s}\, \mathbb A_{\parallel,s} \right) + \frac{\Delta t}{2} \sum_s c_{2,s}\, \mathbb S_s
+        \right) \mathbf e^\textnormal{mid}
         \\
         & \qquad = \mathbb M_E \mathbf e^n + \frac{\Delta t}{2} \left( c_1\, \mathbb C^\top \mathbb M_2 \mathbf b^n
-        - c_2\, \mathbf j(\mathbf V^n) \right)\,,
+        - \sum_s c_{2,s}\, \mathbf j_s(\mathbf V_s^n) \right)\,,
 
-    where the parallel response of the markers is the symmetric positive semi-definite matrix
+    where the parallel response of the markers of species :math:`s` is the symmetric positive semi-definite matrix
 
     .. math::
 
-        \mathbb A_\parallel = \sum_p w_p\, (\mathbf \Lambda^1_p)^\top \mathbf a_p \mathbf a_p^\top \mathbf \Lambda^1_p\,.
+        \mathbb A_{\parallel,s} = \sum_{p \in s} w_p\, (\mathbf \Lambda^1_p)^\top \mathbf a_p \mathbf a_p^\top
+        \mathbf \Lambda^1_p\,.
 
-    :math:`\mathbb A_\parallel`, :math:`\mathbb S` and :math:`\mathbf j` are accumulated by
+    :math:`\mathbb A_{\parallel,s}`, :math:`\mathbb S_s` and :math:`\mathbf j_s` are accumulated by
     :func:`~struphy.pic.accumulation.kernels.dk_maxwell.dk_maxwell_kernels.dk_maxwell` (or matrix-free), and the
     Schur system is solved with ``solver`` and ``precond`` (non-symmetric with the :math:`E \times B` current).
     Then
@@ -158,8 +168,8 @@ class DriftKineticMaxwellCoupling(Propagator):
 
         \mathbf b^{n+1} &= \mathbf b^n - \Delta t\, \mathbb C \mathbf e^\textnormal{mid}\,,
         \\[2mm]
-        v_{\parallel,p}^{n+1} &= v_{\parallel,p}^n + \Delta t\, c_3\, \mathbf a_p \cdot \mathbf \Lambda^1_p
-        \mathbf e^\textnormal{mid}\,,
+        v_{\parallel,p}^{n+1} &= v_{\parallel,p}^n + \Delta t\, c_{3,s}\, \mathbf a_p \cdot \mathbf \Lambda^1_p
+        \mathbf e^\textnormal{mid}\,,\qquad p \in s\,,
         \\[2mm]
         \mathbf e^{n+1} &= 2 \mathbf e^\textnormal{mid} - \mathbf e^n\,,
 
@@ -167,72 +177,62 @@ class DriftKineticMaxwellCoupling(Propagator):
     :func:`~struphy.pic.pushing.kernels.push_vpar_with_efield.push_vpar_with_efield_kernels.push_vpar_with_efield`.
     This is ``algo="implicit"`` (default).
 
-    ``algo="explicit"``: Störmer-Verlet (kick-drift-kick), with :math:`\mathbf a_p` and :math:`\mathbb S` evaluated at
-    the beginning of the step; it needs a regular :math:`\mathbb M_E` (:math:`\lambda > 0` or
+    ``algo="explicit"``: Störmer-Verlet (kick-drift-kick), with :math:`\mathbf a_p` and :math:`\mathbb S_s` evaluated
+    at the beginning of the step; it needs a regular :math:`\mathbb M_E` (:math:`\lambda > 0` or
     :math:`\alpha_\parallel > 0`). With :math:`\mathbf r(\mathbf b, \mathbf V) = c_1\, \mathbb C^\top \mathbb M_2
-    \mathbf b - c_2\, \mathbf j(\mathbf V)`,
+    \mathbf b - \sum_s c_{2,s}\, \mathbf j_s(\mathbf V_s)` and :math:`\mathbb S = \sum_s c_{2,s} \mathbb S_s`,
 
     .. math::
 
-        \left( \mathbb M_E + \frac{\Delta t}{4}\, c_2\, \mathbb S \right) \mathbf e^{n+1/2}
-        &= \left( \mathbb M_E - \frac{\Delta t}{4}\, c_2\, \mathbb S \right) \mathbf e^n
+        \left( \mathbb M_E + \frac{\Delta t}{4}\, \mathbb S \right) \mathbf e^{n+1/2}
+        &= \left( \mathbb M_E - \frac{\Delta t}{4}\, \mathbb S \right) \mathbf e^n
         + \frac{\Delta t}{2}\, \mathbf r(\mathbf b^n, \mathbf V^n)\,,
         \\[2mm]
         \mathbf b^{n+1} &= \mathbf b^n - \Delta t\, \mathbb C \mathbf e^{n+1/2}\,,
         \\[2mm]
-        v_{\parallel,p}^{n+1} &= v_{\parallel,p}^n + \Delta t\, c_3\, \mathbf a_p \cdot \mathbf \Lambda^1_p
-        \mathbf e^{n+1/2}\,,
+        v_{\parallel,p}^{n+1} &= v_{\parallel,p}^n + \Delta t\, c_{3,s}\, \mathbf a_p \cdot \mathbf \Lambda^1_p
+        \mathbf e^{n+1/2}\,,\qquad p \in s\,,
         \\[2mm]
-        \left( \mathbb M_E + \frac{\Delta t}{4}\, c_2\, \mathbb S \right) \mathbf e^{n+1}
-        &= \left( \mathbb M_E - \frac{\Delta t}{4}\, c_2\, \mathbb S \right) \mathbf e^{n+1/2}
+        \left( \mathbb M_E + \frac{\Delta t}{4}\, \mathbb S \right) \mathbf e^{n+1}
+        &= \left( \mathbb M_E - \frac{\Delta t}{4}\, \mathbb S \right) \mathbf e^{n+1/2}
         + \frac{\Delta t}{2}\, \mathbf r(\mathbf b^{n+1}, \mathbf V^{n+1})\,,
 
-    with :math:`\mathbf j(\mathbf V^{n+1}) = \mathbf j(\mathbf V^n) + \Delta t\, c_3\, \mathbb A_\parallel
-    \mathbf e^{n+1/2}` (exact for fixed positions and :math:`\mathbf a_p`, no second accumulation). Each step solves
-    two systems with :math:`\mathbb M_E` (plus the small skew part), well conditioned for every :math:`\Delta t`
-    (``pcg``, or ``pbicgstab`` with the :math:`E \times B` current, preconditioned with the mass matrix of
-    :math:`\mathbb M_E`), instead of the Schur system. It is second order, symplectic for the frozen linear system
-    (the energy :math:`H` oscillates with amplitude :math:`O(\Delta t^2)` instead of being conserved exactly) and
-    stable for :math:`\Delta t\, \omega_\textnormal{max} < 2`, with :math:`\omega_\textnormal{max}` the largest
-    frequency of the discrete system: the regularization mode
-    :math:`\omega^2 \approx (c_2 c_3 \bar n + c_1 k_\perp^2) / (\chi \alpha_\parallel)` or the largest
-    curl-curl frequency :math:`\sqrt{c_1 k_\textnormal{max}^2 / \chi}` of the grid. With the :math:`E \times B` current
-    it needs ``matrix_free=True`` (the assembled accumulation merges :math:`\mathbb A_\parallel` and
-    :math:`\mathbb S`).
+    with :math:`\mathbf j_s(\mathbf V_s^{n+1}) = \mathbf j_s(\mathbf V_s^n) + \Delta t\, c_{3,s}\,
+    \mathbb A_{\parallel,s} \mathbf e^{n+1/2}` (exact for fixed positions and :math:`\mathbf a_p`, no second
+    accumulation). Each step solves two systems with :math:`\mathbb M_E` (plus the small skew part), well conditioned
+    for every :math:`\Delta t` (``pcg``, or ``pbicgstab`` with the :math:`E \times B` current, preconditioned with the
+    mass matrix of :math:`\mathbb M_E`), instead of the Schur system. It is second order, symplectic for the frozen
+    linear system (the energy :math:`H` oscillates with amplitude :math:`O(\Delta t^2)` instead of being conserved
+    exactly) and stable for :math:`\Delta t\, \omega_\textnormal{max} < 2`, with :math:`\omega_\textnormal{max}` the
+    largest frequency of the discrete system: the regularization mode
+    :math:`\omega^2 \approx (P + c_1 k_\perp^2) / (\chi \alpha_\parallel)` or the largest curl-curl frequency
+    :math:`\sqrt{c_1 k_\textnormal{max}^2 / \chi}` of the grid. With the :math:`E \times B` current it needs
+    ``matrix_free=True`` (the assembled accumulation merges :math:`\mathbb A_{\parallel,s}` and :math:`\mathbb S_s`).
 
     **Quasi-neutral limit** :math:`\lambda = 0` **with** :math:`\alpha_\parallel > 0`. :math:`\mathbb M_E` is regular,
     so :math:`\mathbf e` has an evolution equation in all directions; the Schur operator stays well conditioned as
     :math:`\Delta t \to 0`, and no projection of the initial state is needed.
 
     **Quasi-neutral limit** :math:`\lambda = 0`, :math:`\alpha_\parallel = 0`. The parallel part of :math:`\mathbf e`
-    is then determined by
-    :math:`\mathbb A_\parallel` alone (which needs positive weights, i.e. full-f, and markers everywhere), the
-    perpendicular part by :math:`\chi\, \mathbb M_1^\perp` and the curl-curl operator. The perpendicular field
-    still carries the energy :math:`\frac 12 \mathbf e^\top \mathbb M_E \mathbf e`, so the Crank-Nicolson update is
-    kept (storing :math:`\mathbf e^\textnormal{mid}` would dissipate it). The parallel part of the stored
-    :math:`\mathbf e^{n+1}` is not determined by the scheme and may oscillate from step to step; it does not feed
-    back, since the steps see :math:`\mathbf e^n` only through :math:`\mathbb M_E \mathbf e^n` and the
-    :math:`E \times B` push only through :math:`\mathbf E_\perp`. With ``initial_projection``
+    is then determined by :math:`\sum_s c_{2,s} c_{3,s} \mathbb A_{\parallel,s}` alone (which needs positive weights,
+    i.e. full-f, and markers everywhere), the perpendicular part by :math:`\chi\, \mathbb M_1^\perp` and the
+    curl-curl operator. The perpendicular field still carries the energy :math:`\frac 12 \mathbf e^\top \mathbb M_E
+    \mathbf e`, so the Crank-Nicolson update is kept (storing :math:`\mathbf e^\textnormal{mid}` would dissipate it).
+    The parallel part of the stored :math:`\mathbf e^{n+1}` is not determined by the scheme and may oscillate from
+    step to step; it does not feed back, since the steps see :math:`\mathbf e^n` only through :math:`\mathbb M_E
+    \mathbf e^n` and the :math:`E \times B` push only through :math:`\mathbf E_\perp`. With ``initial_projection``
     (default), the setup replaces :math:`(\mathbf b^0, \mathbf V^0)` by the mid-point state of one step, which
     removes the undamped period-2 oscillation of the constraint residual.
 
-    **Two species** (variable ``electrons`` set, e.g. kinetic electrons next to the ions). Each species
-    :math:`s` has its own markers, accumulation and coefficients :math:`c_{2,s} = \kappa_s^2 \varepsilon_s`,
-    :math:`c_{3,s} = 1/\varepsilon_s` (:math:`\varepsilon_s` carries the sign of the charge, so
-    :math:`c_{2,s} c_{3,s} = \kappa_s^2 > 0`). The current, the particle matrices and the particle energy are sums over
-    the species: :math:`c_2 \mathbf j \to \sum_s c_{2,s} \mathbf j_s`, :math:`c_2 c_3 \mathbb A_\parallel \to \sum_s
-    c_{2,s} c_{3,s} \mathbb A_{\parallel,s}`, :math:`c_2 \mathbb S \to \sum_s c_{2,s} \mathbb S_s`, and
-    :math:`\frac{c_2}{c_3} \sum_p \to \sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s}`. The velocities of species
-    :math:`s` are updated with :math:`c_{3,s}`. The default polarization coefficient is
-    :math:`\chi = \sum_s (\varepsilon_s \kappa_s)^2` (the mass densities of both species); the displacement
-    coefficient :math:`\lambda` does not depend on the species.
-
-    **Preconditioner.** With :math:`\mathbb A_\parallel \approx \bar n\, \mathbb M_1^\parallel`
+    **Preconditioner.** With :math:`\mathbb A_{\parallel,s} \approx \bar n_s\, \mathbb M_1^\parallel`
     (:attr:`~struphy.feec.mass.WeightedMassOperators.M1para`), the symmetric part of the Schur operator is
     approximately :math:`\mathbb C^\top \left(\frac{\Delta t^2 c_1}{4} \mathbb M_2\right) \mathbb C + \mathbb M_E
-    + \frac{\Delta t^2 c_2 c_3 \bar n}{4} \mathbb M_1^\parallel`, preconditioned (default) by
+    + \frac{\Delta t^2}{4} \sum_s c_{2,s} c_{3,s} \bar n_s\, \mathbb M_1^\parallel`, preconditioned (default) by
     :class:`~struphy.feec.preconditioner.StiffnessPreconditioner`, built for the current time step
     (:meth:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling.prepare_time_step`).
+    For a large parallel response (e.g. electrons with the real mass ratio,
+    :math:`\Delta t^2 c_{2,e} c_{3,e} / 4 \gg \chi`) the noisy particle matrix dominates and the Krylov iterations grow
+    with :math:`\Delta t`.
     """
 
     class Variables:
