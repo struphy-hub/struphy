@@ -34,19 +34,20 @@ class DriftKineticMaxwellCoupling(Propagator):
 
     .. math::
 
-        \lambda^2 \int_{\Omega} \frac{\partial \mathbf E}{\partial t} \cdot \mathbf F \,\textrm d \mathbf x
+        & \lambda^2 \int_{\Omega} \frac{\partial \mathbf E}{\partial t} \cdot \mathbf F \,\textrm d \mathbf x
         + \chi \int_{\Omega} \frac{n_0}{|B_0|^2} \left( \frac{\partial \mathbf E_\perp}{\partial t} \cdot \mathbf F_\perp
-        + \alpha_\parallel \frac{\partial E_\parallel}{\partial t} F_\parallel \right) \,\textrm d \mathbf x
-        &= c_1 \int_{\Omega} \tilde{\mathbf B} \cdot \nabla \times \mathbf F \,\textrm d \mathbf x
+        + \alpha_\parallel \frac{\partial E_\parallel}{\partial t} F_\parallel \right) \textrm d \mathbf x
+        \\
+        & \qquad = c_1 \int_{\Omega} \tilde{\mathbf B} \cdot \nabla \times \mathbf F \,\textrm d \mathbf x
         - c_2 \int_{\Omega} \iint f^\textnormal{vol} \left( v_\parallel \frac{\mathbf B^*}{B^*_\parallel}
         + \frac{\mathbf E \times \mathbf b_0}{B^*_\parallel} \right) \cdot \mathbf F
         \,\textrm d v_\parallel \textrm d \mu \,\textrm d \mathbf x
         \qquad \forall \, \mathbf F \in H(\textnormal{curl})\,,
         \\[2mm]
-        \frac{\partial \tilde{\mathbf B}}{\partial t} + \nabla\times\mathbf E &= 0\,,
+        & \frac{\partial \tilde{\mathbf B}}{\partial t} + \nabla\times\mathbf E = 0\,,
         \\[2mm]
-        \frac{\partial f}{\partial t} + c_3\, \frac{\mathbf B^*}{B^*_\parallel} \cdot \mathbf E\,
-        \frac{\partial f}{\partial v_\parallel} &= 0\,,
+        & \frac{\partial f}{\partial t} + c_3\, \frac{\mathbf B^*}{B^*_\parallel} \cdot \mathbf E\,
+        \frac{\partial f}{\partial v_\parallel} = 0\,,
 
     with :math:`\mathbf E_\perp = \mathbf E - (\mathbf b_0 \cdot \mathbf E) \mathbf b_0`,
     :math:`E_\parallel = \mathbf b_0 \cdot \mathbf E` (and likewise for :math:`\mathbf F`), the phase-space
@@ -55,8 +56,9 @@ class DriftKineticMaxwellCoupling(Propagator):
 
     .. math::
 
-        \mathbf B^* = \mathbf B_0 + \tilde{\mathbf B} + \varepsilon v_\parallel \nabla \times \mathbf b_0\,,\qquad
-        B^*_\parallel = \mathbf b_0 \cdot \mathbf B^*\,,
+        \mathbf B^* &= \mathbf B_0 + \tilde{\mathbf B} + \varepsilon v_\parallel \nabla \times \mathbf b_0\,,
+        \\[2mm]
+        B^*_\parallel &= \mathbf b_0 \cdot \mathbf B^*\,,
 
     with the total magnetic field in the first term (parallel streaming along the perturbed field lines) and the
     curvature term of the equilibrium.
@@ -93,12 +95,12 @@ class DriftKineticMaxwellCoupling(Propagator):
 
     .. math::
 
-        \mathbb M_E \dot{\mathbf e} = c_1\, \mathbb C^\top \mathbb M_2 \mathbf b
+        \mathbb M_E \dot{\mathbf e} &= c_1\, \mathbb C^\top \mathbb M_2 \mathbf b
         - c_2 \left( \mathbf j(\mathbf V) + \mathbb S\, \mathbf e \right) \,,
-        \qquad
-        \dot{\mathbf b} = - \mathbb C \mathbf e\,,
-        \qquad
-        \dot v_{\parallel,p} = c_3\, \mathbf a_p \cdot \mathbf \Lambda^1_p \mathbf e\,,
+        \\[2mm]
+        \dot{\mathbf b} &= - \mathbb C \mathbf e\,,
+        \\[2mm]
+        \dot v_{\parallel,p} &= c_3\, \mathbf a_p \cdot \mathbf \Lambda^1_p \mathbf e\,,
 
     with :math:`\mathbb M_E = \lambda^2\, \mathbb M_1 + \chi\, (\mathbb M_1^\perp + \alpha_\parallel\,
     \mathbb M^1_\parallel)`, where :math:`\mathbb M_1^\perp` =
@@ -112,22 +114,21 @@ class DriftKineticMaxwellCoupling(Propagator):
 
     .. math::
 
-        \mathbf j(\mathbf V) = \sum_p w_p v_{\parallel,p}\, (\mathbf \Lambda^1_p)^\top \mathbf a_p\,,
-        \qquad
-        \mathbb A_\parallel = \sum_p w_p\, (\mathbf \Lambda^1_p)^\top \mathbf a_p \mathbf a_p^\top \mathbf \Lambda^1_p\,,
-        \qquad
-        \mathbf f^\top \mathbb S\, \mathbf e = \sum_p \frac{w_p}{\hat B^{*3}_\parallel(\boldsymbol \eta_p)}\,
+        \mathbf j(\mathbf V) &= \sum_p w_p v_{\parallel,p}\, (\mathbf \Lambda^1_p)^\top \mathbf a_p\,,
+        \\[2mm]
+        \mathbf f^\top \mathbb S\, \mathbf e &= \sum_p \frac{w_p}{\hat B^{*3}_\parallel(\boldsymbol \eta_p)}\,
         (\mathbf \Lambda^1_p \mathbf f) \cdot \big( (\mathbf \Lambda^1_p \mathbf e) \times \hat{\mathbf b}^1_0
         (\boldsymbol \eta_p) \big)\,.
 
-    :math:`\mathbb A_\parallel` is symmetric positive semi-definite (the parallel response), :math:`\mathbb S` is
-    antisymmetric (the :math:`E \times B` current does no work). The system conserves the energy
+    :math:`\mathbb S` is antisymmetric (the :math:`E \times B` current does no work). The system conserves the energy
+    (computed by :meth:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling.energy`)
 
     .. math::
 
-        H = \frac{1}{2}\, \mathbf e^\top \mathbb M_E \mathbf e + \frac{c_1}{2}\, \mathbf b^\top \mathbb M_2 \mathbf b
-        + \frac{c_2}{c_3} \sum_p w_p \left( \frac{v_{\parallel,p}^2}{2} + \mu_p |B_0|(\boldsymbol \eta_p) \right)
-        \qquad (:meth:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling.energy`)\,.
+        H &= \frac{1}{2}\, \mathbf e^\top \mathbb M_E \mathbf e + \frac{c_1}{2}\, \mathbf b^\top \mathbb M_2 \mathbf b
+        \\
+        & \quad + \frac{c_2}{c_3} \sum_p w_p \left( \frac{v_{\parallel,p}^2}{2} + \mu_p |B_0|(\boldsymbol \eta_p)
+        \right)\,.
 
     :ref:`time_discret`: Crank-Nicolson (implicit mid-point), with :math:`\mathbf a_p` and :math:`\mathbb S`
     evaluated at the beginning of the step, which conserves :math:`H` exactly (up to the solver tolerance; for
@@ -136,23 +137,31 @@ class DriftKineticMaxwellCoupling(Propagator):
 
     .. math::
 
-        \left( \mathbb M_E + \frac{\Delta t^2}{4} \left( c_1\, \mathbb C^\top \mathbb M_2 \mathbb C
+        & \left( \mathbb M_E + \frac{\Delta t^2}{4} \left( c_1\, \mathbb C^\top \mathbb M_2 \mathbb C
         + c_2 c_3\, \mathbb A_\parallel \right) + \frac{\Delta t}{2}\, c_2\, \mathbb S \right) \mathbf e^\textnormal{mid}
-        = \mathbb M_E \mathbf e^n + \frac{\Delta t}{2} \left( c_1\, \mathbb C^\top \mathbb M_2 \mathbf b^n
+        \\
+        & \qquad = \mathbb M_E \mathbf e^n + \frac{\Delta t}{2} \left( c_1\, \mathbb C^\top \mathbb M_2 \mathbf b^n
         - c_2\, \mathbf j(\mathbf V^n) \right)\,,
 
-    accumulated by :func:`~struphy.pic.accumulation.kernels.dk_maxwell.dk_maxwell_kernels.dk_maxwell` (or
-    matrix-free) and solved with ``solver`` and ``precond`` (non-symmetric with the :math:`E \times B` current).
+    where the parallel response of the markers is the symmetric positive semi-definite matrix
+
+    .. math::
+
+        \mathbb A_\parallel = \sum_p w_p\, (\mathbf \Lambda^1_p)^\top \mathbf a_p \mathbf a_p^\top \mathbf \Lambda^1_p\,.
+
+    :math:`\mathbb A_\parallel`, :math:`\mathbb S` and :math:`\mathbf j` are accumulated by
+    :func:`~struphy.pic.accumulation.kernels.dk_maxwell.dk_maxwell_kernels.dk_maxwell` (or matrix-free), and the
+    Schur system is solved with ``solver`` and ``precond`` (non-symmetric with the :math:`E \times B` current).
     Then
 
     .. math::
 
-        \mathbf b^{n+1} = \mathbf b^n - \Delta t\, \mathbb C \mathbf e^\textnormal{mid}\,,
-        \qquad
-        v_{\parallel,p}^{n+1} = v_{\parallel,p}^n + \Delta t\, c_3\, \mathbf a_p \cdot \mathbf \Lambda^1_p
+        \mathbf b^{n+1} &= \mathbf b^n - \Delta t\, \mathbb C \mathbf e^\textnormal{mid}\,,
+        \\[2mm]
+        v_{\parallel,p}^{n+1} &= v_{\parallel,p}^n + \Delta t\, c_3\, \mathbf a_p \cdot \mathbf \Lambda^1_p
         \mathbf e^\textnormal{mid}\,,
-        \qquad
-        \mathbf e^{n+1} = 2 \mathbf e^\textnormal{mid} - \mathbf e^n\,,
+        \\[2mm]
+        \mathbf e^{n+1} &= 2 \mathbf e^\textnormal{mid} - \mathbf e^n\,,
 
     with the velocity update by
     :func:`~struphy.pic.pushing.kernels.push_vpar_with_efield.push_vpar_with_efield_kernels.push_vpar_with_efield`.
