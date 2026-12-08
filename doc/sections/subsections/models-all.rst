@@ -70,13 +70,15 @@ new terms of the equations and inherits its species, propagators and scalars (se
 Guiding-Center Family
 ---------------------
 
-Models for the guiding-center (drift-kinetic) equation of one kinetic species in 5D phase space. Each model extends its
+Models for the guiding-center (drift-kinetic) equation of one or two kinetic species in 5D phase space. Each model extends its
 parent by new terms of the equations and inherits its species, propagators and scalars (see :ref:`model_anatomy`).
 
 * :class:`~struphy.models.GuidingCenter`
 
   * :class:`~struphy.models.DriftKineticElectrostaticAdiabatic`
   * :class:`~struphy.models.DriftKineticMaxwell`
+
+    * :class:`~struphy.models.DriftKineticMaxwellTwoSpecies`
 
 .. autoclass:: struphy.models.GuidingCenter
     :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
@@ -89,6 +91,11 @@ parent by new terms of the equations and inherits its species, propagators and s
     :show-inheritance:
 
 .. autoclass:: struphy.models.DriftKineticMaxwell
+    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: struphy.models.DriftKineticMaxwellTwoSpecies
     :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
     :undoc-members:
     :show-inheritance:
