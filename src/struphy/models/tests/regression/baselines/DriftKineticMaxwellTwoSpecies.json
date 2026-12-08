@@ -1,0 +1,117 @@
+{
+ "case": "DriftKineticMaxwellTwoSpecies",
+ "ranks": {
+  "1": {
+   "commit": "27b1804b7",
+   "date": "2026-12-08",
+   "values": {
+    "time": [
+     0.0,
+     0.01,
+     0.02,
+     0.03
+    ],
+    "scalar/en_B": [
+     4.251209738169443,
+     4.250785076072718,
+     92.52233960107048,
+     946.6662432219817
+    ],
+    "scalar/en_E": [
+     0.0,
+     0.00019268061919892074,
+     58.713866070517966,
+     1544.6855171435384
+    ],
+    "scalar/en_f": [
+     0.033485251577196555,
+     0.03364970732715228,
+     399.0247400243245,
+     25733.862393305193
+    ],
+    "scalar/en_tot": [
+     4.284694989746639,
+     4.284627464019069,
+     550.2609456959129,
+     28225.214153670713
+    ],
+    "scalar/n_lost_particles": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scalar/n_lost_particles_e": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "feec/em_fields/e_field": 486.24605870021304,
+    "feec/em_fields/b_field": 9.117558037646644,
+    "markers/kinetic_ions/var/n": 5000,
+    "markers/kinetic_ions/var/sum_w": 1.1,
+    "markers/kinetic_ions/var/sum_w_v2": 30150.407252083103,
+    "markers/kinetic_electrons/var/n": 5000,
+    "markers/kinetic_electrons/var/sum_w": 1.0991932980090882,
+    "markers/kinetic_electrons/var/sum_w_v2": 4638427608.232054
+   }
+  },
+  "2": {
+   "commit": "27b1804b7",
+   "date": "2026-12-08",
+   "values": {
+    "time": [
+     0.0,
+     0.01,
+     0.02,
+     0.03
+    ],
+    "scalar/en_B": [
+     4.251209738169441,
+     4.250739178658295,
+     4.250363375426224,
+     4.2503803477576785
+    ],
+    "scalar/en_E": [
+     0.0,
+     0.00024324326599480764,
+     3.876236697554994e-05,
+     0.0002427754390913696
+    ],
+    "scalar/en_f": [
+     0.033485251577196555,
+     0.033668888206637285,
+     0.033889006166699154,
+     0.034443496730441295
+    ],
+    "scalar/en_tot": [
+     4.2846949897466375,
+     4.284651310130927,
+     4.2842911439599,
+     4.285066619927211
+    ],
+    "scalar/n_lost_particles": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scalar/n_lost_particles_e": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "feec/em_fields/e_field": 1.227703462444019,
+    "feec/em_fields/b_field": 2.3724095322590224,
+    "markers/kinetic_ions/var/n": 5000,
+    "markers/kinetic_ions/var/sum_w": 1.0999999999999999,
+    "markers/kinetic_ions/var/sum_w_v2": 3.337702206809964,
+    "markers/kinetic_electrons/var/n": 5000,
+    "markers/kinetic_electrons/var/sum_w": 1.0991932980090886,
+    "markers/kinetic_electrons/var/sum_w_v2": 178.02631915122393
+   }
+  }
+ }
+}

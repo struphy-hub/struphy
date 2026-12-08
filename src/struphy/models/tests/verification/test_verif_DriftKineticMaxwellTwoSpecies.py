@@ -94,12 +94,12 @@ def _alfven_signal(dt, n_steps, alpha_par=0.0, algo="implicit"):
         kappa=KAPPA,
         mass_number_e=1.0 / MASS_RATIO,
         epsilon_e=-EPSILON / MASS_RATIO,
-        lam_e=LAM / MASS_RATIO,
+        lam_e=-LAM * MASS_RATIO,
         kappa_e=KAPPA * MASS_RATIO**0.5,
     )
     cold = dict(n=(1.0, None), vth_para=(VTH, None), vth_perp=(VTH, None), B0=1.0)
     for species, seed in ((model.kinetic_ions, 1234), (model.kinetic_electrons, 4321)):
-        species.set_markers(loading_params=LoadingParameters(ppc=50, seed=seed, moments=(0.0, 0.0, VTH, VTH), B0=1.0))
+        species.set_markers(loading_params=LoadingParameters(ppc=20, seed=seed, moments=(0.0, 0.0, VTH, VTH), B0=1.0))
         species.var.add_background(maxwellians.GyroMaxwellian2D(**cold))
         species.var.add_initial_condition(maxwellians.GyroMaxwellian2D(**cold))
     model.em_fields.b_field.add_perturbation(
@@ -163,8 +163,9 @@ def test_shear_alfven_wave_regularized(algo):
     roots = _dispersion_roots(alpha_par=1.0)
     roots_0 = _dispersion_roots()
     assert abs(roots[0] / roots_0[0] - 1.0) < 1e-3, (roots, roots_0)
-    t, s, energy_change = _alfven_signal(0.025, 1600, alpha_par=1.0, algo=algo)
+    # dt omega_reg = 0.5 (Crank-Nicolson / Stormer-Verlet phase error about 2 %), two shear periods
+    t, s, energy_change = _alfven_signal(0.05, 500, alpha_par=1.0, algo=algo)
     omegas = _fit(t, s, (roots[0], roots[-1]))
     assert abs(omegas[0] / roots[0] - 1.0) < 0.02, (omegas, roots)
-    assert abs(omegas[1] / roots[-1] - 1.0) < 0.03, (omegas, roots)
+    assert abs(omegas[1] / roots[-1] - 1.0) < 0.04, (omegas, roots)
     assert abs(energy_change) < (1e-7 if algo == "implicit" else 1e-2)

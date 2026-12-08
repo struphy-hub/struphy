@@ -39,7 +39,9 @@ class DriftKineticMaxwellTwoSpecies(DriftKineticMaxwell):
         :math:`1/1836.15`). A larger value gives a reduced mass ratio.
     epsilon_e, lam_e, kappa_e: float, optional
         Equation parameters of the second species (as ``epsilon``, ``lam``, ``kappa`` of the ions; ``epsilon_e`` with
-        the sign of the charge). If None, computed from units and charge/mass numbers.
+        the sign of the charge). If None, computed from units and charge/mass numbers. ``lam_e`` is not used: the
+        displacement current has the coefficient :math:`\\varepsilon \\lambda = \\hat v/c` of the ions (the same for
+        both species, :math:`\\lambda_e = -M \\lambda` for the mass ratio :math:`M`).
     """
 
     ## additional species

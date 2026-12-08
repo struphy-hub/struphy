@@ -71,7 +71,7 @@ def _two_species_model(control_variate=False, **options):
         mass_number=1.0,
         mass_number_e=1.0 / MASS_RATIO,
         epsilon_e=-0.5 / MASS_RATIO,
-        lam_e=2.0 / MASS_RATIO,
+        lam_e=-2.0 * MASS_RATIO,
         kappa_e=2.0 * MASS_RATIO**0.5,
     )
     _loading(model.kinetic_ions, 1.0, 1.0, seed=1234, control_variate=control_variate)

@@ -367,7 +367,8 @@ class DriftKineticMaxwellCoupling(Propagator):
         n_ref : float, default=None
             Reference density :math:`\bar n` in the stiffness preconditioner. If ``None``, the Rayleigh quotient
             :math:`\mathbf 1^\top \mathbb A_\parallel \mathbf 1 / \mathbf 1^\top \mathbb M_1^\parallel \mathbf 1` at
-            the setup (a density average).
+            the setup (a density average). With two species, one value per species (the given ``n_ref`` for both),
+            entering as :math:`\sum_s c_{2,s} c_{3,s} \bar n_s` in the preconditioner.
 
         matrix_free : bool, default=False
             Apply the particle matrices :math:`\mathbb A_\parallel` and :math:`\mathbb S` matrix-free, with their

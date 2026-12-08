@@ -117,7 +117,7 @@ model = DriftKineticMaxwellTwoSpecies(
     kappa=KAPPA,
     mass_number_e=1.0 / MASS_RATIO,
     epsilon_e=-EPSILON / MASS_RATIO,
-    lam_e=LAM / MASS_RATIO,
+    lam_e=-LAM * MASS_RATIO,
     kappa_e=KAPPA * MASS_RATIO**0.5,
 )
 
