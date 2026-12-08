@@ -15,6 +15,7 @@ _LAZY_IMPORTS = {
     "CurlCurl": "struphy.models.curl_curl",
     "DeterministicParticleDiffusion": "struphy.models.deterministic_particle_diffusion",
     "DriftKineticElectrostaticAdiabatic": "struphy.models.drift_kinetic_electrostatic_adiabatic",
+    "DriftKineticElectrostaticTwoSpecies": "struphy.models.drift_kinetic_electrostatic_two_species",
     "DriftKineticMaxwell": "struphy.models.drift_kinetic_maxwell",
     "DriftKineticMaxwellTwoSpecies": "struphy.models.drift_kinetic_maxwell_two_species",
     "EulerSPH": "struphy.models.euler_sph",
@@ -70,6 +71,7 @@ if TYPE_CHECKING:  # static analysis and IDEs see the eager imports
     from struphy.models.curl_curl import CurlCurl
     from struphy.models.deterministic_particle_diffusion import DeterministicParticleDiffusion
     from struphy.models.drift_kinetic_electrostatic_adiabatic import DriftKineticElectrostaticAdiabatic
+    from struphy.models.drift_kinetic_electrostatic_two_species import DriftKineticElectrostaticTwoSpecies
     from struphy.models.drift_kinetic_maxwell import DriftKineticMaxwell
     from struphy.models.drift_kinetic_maxwell_two_species import DriftKineticMaxwellTwoSpecies
     from struphy.models.euler_sph import EulerSPH
@@ -124,6 +126,7 @@ __all__ = [
     "CurlCurl",
     "DeterministicParticleDiffusion",
     "DriftKineticElectrostaticAdiabatic",
+    "DriftKineticElectrostaticTwoSpecies",
     "DriftKineticMaxwell",
     "DriftKineticMaxwellTwoSpecies",
     "EulerSPH",

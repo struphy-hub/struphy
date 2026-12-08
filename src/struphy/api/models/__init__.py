@@ -8,6 +8,7 @@ from struphy.models.deterministic_particle_diffusion import (
 from struphy.models.drift_kinetic_electrostatic_adiabatic import (
     DriftKineticElectrostaticAdiabatic,
 )
+from struphy.models.drift_kinetic_electrostatic_two_species import DriftKineticElectrostaticTwoSpecies
 from struphy.models.drift_kinetic_maxwell import DriftKineticMaxwell
 from struphy.models.drift_kinetic_maxwell_two_species import DriftKineticMaxwellTwoSpecies
 from struphy.models.euler_sph import EulerSPH
@@ -66,6 +67,7 @@ __all__ = [
     "CurlCurl",
     "DeterministicParticleDiffusion",
     "DriftKineticElectrostaticAdiabatic",
+    "DriftKineticElectrostaticTwoSpecies",
     "DriftKineticMaxwell",
     "DriftKineticMaxwellTwoSpecies",
     "EulerSPH",
