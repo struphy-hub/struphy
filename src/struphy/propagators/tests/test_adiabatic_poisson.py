@@ -285,13 +285,16 @@ if __name__ == "__main__":
     test_invalid_options()
 
 
+@pytest.mark.parametrize("adiabatic_electrons", [True, False])
 @pytest.mark.parametrize("precond", [None, "StiffnessPreconditioner"])
 @pytest.mark.parametrize("alpha_par", [0.0, 1.0, 2.5])
-def test_gyrokinetic_poisson_alpha_par(alpha_par, precond):
+def test_gyrokinetic_poisson_alpha_par(alpha_par, precond, adiabatic_electrons):
     """GyrokineticPoissonSolve with the parallel polarization alpha_par, for B0 = e_z and a solution varying along
     x and z (without average):
     (1/(Z eps^2)) n0/T0 phi - div(n0/|B0|^2 (grad_perp phi + alpha_par grad_par phi)) = rho / eps,
-    i.e. the factor kx^2 + alpha_par kz^2 of the polarization term."""
+    i.e. the factor kx^2 + alpha_par kz^2 of the polarization term; without the adiabatic term for
+    adiabatic_electrons=False (kinetic electrons: the operator is singular on the constants, the solution has zero
+    mean)."""
     domain, phi = _setup([16, 1, 16], [3, 1, 3])
     epsilon, Z = 0.5, 1
     kx, kz = 2 * xp.pi / Lx, 2 * xp.pi / Lz
@@ -301,10 +304,12 @@ def test_gyrokinetic_poisson_alpha_par(alpha_par, precond):
         return xp.sin(kx * x) * xp.cos(kz * z)
 
     def rho_xyz(x, y, z):
-        adiabatic = N0_OVER_T0 / (Z * epsilon**2)
+        adiabatic = N0_OVER_T0 / (Z * epsilon**2) if adiabatic_electrons else 0.0
         return epsilon * (adiabatic + n0_over_B2 * (kx**2 + alpha_par * kz**2)) * sol_xyz(x, y, z)
 
-    solver = GyrokineticPoissonSolve(rho=_pulled(domain, rho_xyz), epsilon=epsilon, Z=Z)
+    solver = GyrokineticPoissonSolve(
+        rho=_pulled(domain, rho_xyz), epsilon=epsilon, Z=Z, adiabatic_electrons=adiabatic_electrons
+    )
     solver.variables.phi = phi
     solver.options = solver.Options(
         which_geometry=None, alpha_par=alpha_par, precond=precond, solver_params=SOLVER_PARAMS

@@ -34,6 +34,11 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
     :math:`\rho_i` automatically (see :class:`~struphy.propagators.implicit_diffusion.ImplicitDiffusion`).
     Boundary terms from integration by parts are assumed to vanish.
 
+    With ``adiabatic_electrons=False`` (constructor argument, for models with kinetic electrons) the adiabatic term is
+    left out: the charge of all species is in the sources :math:`\rho_i`, and the operator is singular on the
+    constants (the right-hand side is made compatible). For :math:`\alpha_\parallel = 0` it is also singular, or
+    near-singular on the grid, for potentials varying only along :math:`\mathbf b_0`.
+
     The equation is discretized as
 
     .. math::
@@ -81,6 +86,7 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
         epsilon: float = 1.0,
         Z: int = 1,
         diagnostic: FEECVariable | None = None,
+        adiabatic_electrons: bool = True,
     ):
         """
         Parameters
@@ -92,10 +98,16 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
 
         Z : int
             Charge number for ions, appears in gyrokinetic Poisson equation
+
+        adiabatic_electrons : bool
+            Include the adiabatic electron term (default). ``False`` for models with kinetic electrons, whose charge
+            is a source in ``rho``: the equation is then the quasi-neutrality equation with the polarization alone
+            (fixed by the model, therefore a constructor argument).
         """
         super().__init__(rho=rho, rho_coeffs=rho_coeffs, diagnostic=diagnostic)
         self.epsilon = epsilon
         self.Z = Z
+        self.adiabatic_electrons = adiabatic_electrons
 
     @dataclass
     class Options:
@@ -217,7 +229,14 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
     def allocate(self):
         epsilon = self.epsilon
         Z = self.Z
-        self.options.sigma_1 = 1 / epsilon**2 / self.Z
+        if self.adiabatic_electrons:
+            self.options.sigma_1 = 1 / epsilon**2 / self.Z
+        else:
+            # kinetic electrons: no adiabatic term (ImplicitDiffusion stabilizes with 1e-14 stab_mat); the operator is
+            # singular on the constants (and, for alpha_par = 0, near-singular for potentials varying only along
+            # b0): the right-hand side is made compatible
+            self.options.sigma_1 = 0.0
+            self.options.enforce_compatibility = True
         self.options.sigma_2 = 0.0
         self.options.sigma_3 = 1 / epsilon
         self.options.divide_by_dt = False
