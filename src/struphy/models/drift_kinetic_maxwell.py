@@ -179,7 +179,8 @@ class DriftKineticMaxwell(GuidingCenter):
         .. math::
 
             \varepsilon^2 \lambda^2 \frac{\partial \mathbf E}{\partial t}
-            + \varepsilon^2 \kappa^2 \frac{n_0}{|\mathbf B_0|^2} \frac{\partial \mathbf E_\perp}{\partial t}
+            + \varepsilon^2 \kappa^2 \frac{n_0}{|\mathbf B_0|^2} \left( \frac{\partial \mathbf E_\perp}{\partial t}
+            + \alpha_\parallel \frac{\partial E_\parallel}{\partial t} \mathbf b_0 \right)
             = \nabla \times \tilde{\mathbf B} - \varepsilon \kappa^2 \iint f B^*_\parallel
             \left( v_\parallel \frac{\mathbf B^*}{B^*_\parallel} + \frac{\mathbf E \times \mathbf b_0}{B^*_\parallel}
             \right) \textrm d v_\parallel \textrm d \mu\,,
@@ -191,13 +192,30 @@ class DriftKineticMaxwell(GuidingCenter):
             \frac{\partial \tilde{\mathbf B}}{\partial t} + \nabla \times \mathbf E = 0\,.
 
         :math:`\mathbf B_0` is a static equilibrium field, :math:`n_0` the equilibrium density, and
-        :math:`\mathbf E_\perp = \mathbf E - (\mathbf b_0 \cdot \mathbf E) \mathbf b_0`. The current in Ampère's law is
+        :math:`\mathbf E_\perp = \mathbf E - (\mathbf b_0 \cdot \mathbf E) \mathbf b_0`,
+        :math:`E_\parallel = \mathbf b_0 \cdot \mathbf E`. The current in Ampère's law is
         the guiding-center current without the magnetic (grad-:math:`B`) drift, whose work on :math:`\mathbf E` is
         therefore missing where :math:`\nabla |B| \neq 0`. The coefficients :math:`\varepsilon\lambda` (option ``lam``,
         0 is the quasi-neutral limit), :math:`(\varepsilon\kappa)^2` (option ``chi``) and :math:`\varepsilon\kappa^2`
         (option ``c2``) can be changed in
         :class:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling`. Without the
         polarization current the quasi-neutral limit would be singular for flute modes (:math:`k_\parallel = 0`).
+        The parallel polarization :math:`\alpha_\parallel \geq 0` (option ``alpha_par``, default 0) is not physical: the
+        parallel response of a magnetized plasma has no frequency-independent part besides the displacement current.
+        It regularizes the quasi-neutral limit, in which :math:`E_\parallel` otherwise has no evolution equation (it is
+        fixed by a constraint); :math:`\alpha_\parallel = 1` makes the polarization isotropic.
+
+        **Conserved quantities** (for :math:`\nabla |B_0| = 0` and either :math:`\mu = 0` or
+        :math:`\mathbf b_0 \cdot \tilde{\mathbf B} = 0`, periodic or perfectly conducting boundaries): the energy
+
+        .. math::
+
+            \frac{\varepsilon^2 \lambda^2}{2} \int |\mathbf E|^2 \,\textrm d \mathbf x
+            + \frac{\varepsilon^2 \kappa^2}{2} \int \frac{n_0}{|\mathbf B_0|^2} \left( |\mathbf E_\perp|^2
+            + \alpha_\parallel E_\parallel^2 \right) \textrm d \mathbf x
+            + \frac{1}{2} \int |\tilde{\mathbf B}|^2 \,\textrm d \mathbf x
+            + \varepsilon^2 \kappa^2 \iiint f B^*_\parallel \left( \frac{v_\parallel^2}{2} + \mu |B_0| \right)
+            \textrm d v_\parallel \textrm d \mu \,\textrm d \mathbf x\,.
         """
 
     @classmethod
@@ -243,7 +261,8 @@ class DriftKineticMaxwell(GuidingCenter):
 
         - Electric field energy (displacement and polarization)
           :math:`\frac{\varepsilon^2 \lambda^2}{2} \| \mathbf E \|^2 + \frac{\varepsilon^2 \kappa^2}{2}
-          \| \mathbf E_\perp \|^2_{n_0/|B_0|^2}`: ``en_E``
+          \left( \| \mathbf E_\perp \|^2_{n_0/|B_0|^2} + \alpha_\parallel \| E_\parallel \|^2_{n_0/|B_0|^2}
+          \right)`: ``en_E``
         - Magnetic field energy :math:`\frac{1}{2} \| \tilde{\mathbf B} \|^2`: ``en_B``
         - Particle energy :math:`\varepsilon^2 \kappa^2 \sum_p w_p (v_{\parallel,p}^2/2 + \mu_p |B_0|)`: ``en_f``;
           unlike in :class:`~struphy.models.GuidingCenter` it contains the magnetic-moment energy (there is no
@@ -301,12 +320,15 @@ class DriftKineticMaxwell(GuidingCenter):
 
         - electromagnetic drift-kinetic simulations with time steps above the plasma period
         - shear (inertial) Alfvén waves with kinetic parallel dynamics
-        - the quasi-neutral limit (``lam=0.0``) with full-f weights"""
+        - the quasi-neutral limit (``lam=0.0``) with full-f weights
+        - the regularized quasi-neutral limit (``lam=0.0``, ``alpha_par > 0``), also with control-variate weights and
+          with explicit time stepping of the coupling (``algo="explicit"``)"""
 
     @classmethod
     def doc_cannot_be_used_for(cls):
         r"""This model is not suitable for:
 
-        - the quasi-neutral limit with control-variate (delta-f) weights or with vacuum regions
+        - the unregularized quasi-neutral limit (``alpha_par=0``) with control-variate (delta-f) weights, and the
+          quasi-neutral limit with vacuum regions
         - finite Larmor radius effects beyond the linearized long-wavelength polarization
         - exact energy conservation in inhomogeneous :math:`|B_0|` (the grad-:math:`B` drift current is missing)"""
