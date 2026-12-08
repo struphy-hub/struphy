@@ -137,7 +137,8 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
     @property
     def polarization_factor(self) -> float:
         r"""Polarization of both species over that of the ions, :math:`1 + \frac{m_e n_e}{m_i n_i}` with the
-        quasi-neutral equilibrium :math:`n_e = Z_i n_i / |Z_e|`."""
+        quasi-neutral equilibrium :math:`n_e = Z_i n_i / |Z_e|` and the masses of ``mass_number`` and
+        ``mass_number_e`` (independent of ``epsilon_e`` and of the electron background density)."""
         Z_i, Z_e = self.params["charge_number"], self.params["charge_number_e"]
         return 1.0 + self.mass_ratio * Z_i / abs(Z_e)
 
@@ -211,9 +212,13 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
     _pushers = ("push_bxe", "push_bxe_e", "push_parallel", "push_parallel_e")
 
     def generate_default_parameter_file(self, path=None, prompt=True):
-        """The thermal velocity scale needs the thermal energy unit: ``BaseUnits(kBT=1.0)``. The quasi-neutrality
+        r"""The thermal velocity scale needs the thermal energy unit: ``BaseUnits(kBT=1.0)``. The quasi-neutrality
         solve is regularized (``alpha_par=1.0``, no flux-surface average): with ``alpha_par=0`` the operator is
-        singular for the default magnetic field along the periodic direction ``eta3``. The pushers evaluate the
+        singular for a magnetic field along a periodic direction with several elements (the default grid has one
+        element along ``B0``, so only :math:`k_\parallel = 0` is resolved there). With the real mass ratio the
+        explicit pushers are stable only for :math:`\Delta t\, \omega_\textnormal{max} \lesssim 1`,
+        :math:`\omega_\textnormal{max}^2 = (1 + m_i/m_e) / (\varepsilon_i^2 P \alpha_\parallel)`, once
+        :math:`k_\parallel \neq 0` is resolved: choose dt accordingly. The pushers evaluate the
         electric field (``evaluate_e_field=True``, explicit), as in the examples of
         :class:`~struphy.models.DriftKineticElectrostaticAdiabatic`.
 
@@ -275,7 +280,8 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
 
         where :math:`n_0` is the equilibrium (ion) density, :math:`\varepsilon_s = 1/(\hat\Omega_{cs} \hat t)` has the
         sign of the charge, and :math:`\nabla_\parallel \phi = \mathbf b_0 (\mathbf b_0 \cdot \nabla \phi)`. The
-        parallel polarization :math:`\alpha_\parallel \geq 0` (option ``alpha_par`` of ``gc_poisson``, default 0) is
+        parallel polarization :math:`\alpha_\parallel \geq 0` (option ``alpha_par`` of ``gc_poisson``; 0 in its
+        ``Options()``, 1 in the default parameter file of the model) is
         a regularization: for :math:`\alpha_\parallel = 0` the operator is degenerate along :math:`\mathbf b_0`,
         which makes the :math:`\omega_H` mode unbounded as :math:`k_\perp \to 0`; for :math:`\alpha_\parallel > 0` it
         is bounded by :math:`\omega_\textnormal{LH}/\sqrt{\alpha_\parallel}`.

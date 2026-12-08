@@ -36,13 +36,13 @@ VTH = 1e-6  # cold
 AMP = 1e-2
 
 
-def _omega(alpha_par):
+def _omega(alpha_par, mass_ratio=MASS_RATIO):
     kx, kz = 2 * np.pi / LX, 2 * np.pi / LZ
-    pol = 1.0 + 1.0 / MASS_RATIO
-    return (kz**2 * (1.0 + MASS_RATIO) / (EPSILON**2 * pol * (kx**2 + alpha_par * kz**2))) ** 0.5
+    pol = 1.0 + 1.0 / mass_ratio
+    return (kz**2 * (1.0 + mass_ratio) / (EPSILON**2 * pol * (kx**2 + alpha_par * kz**2))) ** 0.5
 
 
-def _phi_signal(alpha_par, dt, n_steps):
+def _phi_signal(alpha_par, dt, n_steps, mass_ratio=MASS_RATIO):
     """Time series of en_phi / en_phi(0) and of the total energy."""
     from struphy import (
         DerhamOptions,
@@ -58,7 +58,7 @@ def _phi_signal(alpha_par, dt, n_steps):
     from struphy.linear_algebra.solver import SolverParameters
 
     model = models.DriftKineticElectrostaticTwoSpecies(
-        epsilon=EPSILON, mass_number=1.0, mass_number_e=1.0 / MASS_RATIO, epsilon_e=-EPSILON / MASS_RATIO
+        epsilon=EPSILON, mass_number=1.0, mass_number_e=1.0 / mass_ratio, epsilon_e=-EPSILON / mass_ratio
     )
     cold = dict(vth_para=(VTH, None), vth_perp=(VTH, None), B0=1.0)
     for species in (model.kinetic_ions, model.kinetic_electrons):
@@ -98,8 +98,12 @@ def _phi_signal(alpha_par, dt, n_steps):
     return dt * np.arange(n_steps + 1), np.array(signal)
 
 
-@pytest.mark.parametrize("alpha_par", [4.0, 16.0])
-def test_omega_h_mode(alpha_par):
+@pytest.mark.parametrize(
+    "alpha_par, mass_ratio, n_steps",
+    # mass ratio 4: polarization factor P = 1.25 (an 11 % change of omega), longer run for the lower frequency
+    [(4.0, MASS_RATIO, 300), (16.0, MASS_RATIO, 300), (4.0, 4.0, 600)],
+)
+def test_omega_h_mode(alpha_par, mass_ratio, n_steps):
     """The frequency of the potential (en_phi ~ cos^2(omega t)) matches the regularized omega_H mode to 3 %.
 
     The explicit pushers (Lie splitting with the quasi-neutrality solve, potential frozen in each push) are stable
@@ -107,8 +111,8 @@ def test_omega_h_mode(alpha_par):
     kx on the grid (here kx = 0): omega^2 = (1 + M) / (epsilon_i^2 P alpha_par), i.e. 10 for alpha_par = 1 and
     unbounded for alpha_par = 0. With dt = 0.02 the runs with alpha_par = 1 and 0 grow from the noise in these modes;
     alpha_par = 4 and 16 are stable."""
-    omega = _omega(alpha_par)
-    t, s = _phi_signal(alpha_par, dt=0.02, n_steps=300)
+    omega = _omega(alpha_par, mass_ratio)
+    t, s = _phi_signal(alpha_par, dt=0.02, n_steps=n_steps, mass_ratio=mass_ratio)
     # en_phi ~ cos^2(omega t) = (1 + cos(2 omega t)) / 2
     omegas = _fit(t, s, (2 * omega,)) / 2
     assert abs(omegas[0] / omega - 1.0) < 0.03, (omegas, omega)

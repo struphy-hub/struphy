@@ -278,13 +278,6 @@ def test_invalid_options():
     AdiabaticPoissonSolve.Options(polarization=True, which_geometry="cylindrical", precond="StiffnessPreconditioner")
 
 
-if __name__ == "__main__":
-    test_implicit_diffusion_without_diffusion_term()
-    test_adiabatic_poisson_with_vacuum_term("cylindrical")
-    test_adiabatic_poisson_quasi_neutral()
-    test_invalid_options()
-
-
 @pytest.mark.parametrize("adiabatic_electrons", [True, False])
 @pytest.mark.parametrize("precond", [None, "StiffnessPreconditioner"])
 @pytest.mark.parametrize("alpha_par", [0.0, 1.0, 2.5])
@@ -330,3 +323,10 @@ def test_gyrokinetic_poisson_alpha_par_options():
     with pytest.raises(AssertionError):
         GyrokineticPoissonSolve.Options(alpha_par=1.0, diffusion_mat="M1")
     GyrokineticPoissonSolve.Options(alpha_par=1.0)
+
+
+if __name__ == "__main__":
+    test_implicit_diffusion_without_diffusion_term()
+    test_adiabatic_poisson_with_vacuum_term("cylindrical")
+    test_adiabatic_poisson_quasi_neutral()
+    test_invalid_options()
