@@ -5,6 +5,7 @@ from struphy.models.curl_curl import CurlCurl
 from struphy.models.deterministic_particle_diffusion import (
     DeterministicParticleDiffusion,
 )
+from struphy.models.drift_kinetic_electromagnetic_two_species import DriftKineticElectromagneticTwoSpecies
 from struphy.models.drift_kinetic_electrostatic_adiabatic import (
     DriftKineticElectrostaticAdiabatic,
 )
@@ -66,6 +67,7 @@ __all__ = [
     "ColdPlasmaVlasov",
     "CurlCurl",
     "DeterministicParticleDiffusion",
+    "DriftKineticElectromagneticTwoSpecies",
     "DriftKineticElectrostaticAdiabatic",
     "DriftKineticElectrostaticTwoSpecies",
     "DriftKineticMaxwell",

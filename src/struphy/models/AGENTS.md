@@ -36,6 +36,8 @@ and **ask whether to add it to that family** as a child, before writing code. Th
   `VlasovMaxwellQuasiNeutral`; `Vlasov` → `LinearVlasovAmpereOneSpecies` → `LinearVlasovMaxwellOneSpecies`.
 - **Guiding-center family**: `GuidingCenter` → `DriftKineticElectrostaticAdiabatic`; `GuidingCenter` →
   `DriftKineticElectrostaticTwoSpecies` (kinetic electrons); `GuidingCenter` →
+  `DriftKineticElectromagneticTwoSpecies` (kinetic electrons, potentials phi and A_par, one RK4 propagator);
+  `GuidingCenter` →
   `DriftKineticMaxwell` → `DriftKineticMaxwellTwoSpecies` (kinetic electrons).
 - **LinearEuler family** (zero-flow equilibrium): `LinearEuler` → `LinearMHD` → `LinearMHDVlasovCC`,
   `LinearMHDVlasovPC`, `LinearMHDDriftkineticCC` (hybrid models with energetic ions).
