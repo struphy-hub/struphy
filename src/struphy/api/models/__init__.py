@@ -9,6 +9,7 @@ from struphy.models.drift_kinetic_electrostatic_adiabatic import (
     DriftKineticElectrostaticAdiabatic,
 )
 from struphy.models.drift_kinetic_maxwell import DriftKineticMaxwell
+from struphy.models.drift_kinetic_maxwell_two_species import DriftKineticMaxwellTwoSpecies
 from struphy.models.euler_sph import EulerSPH
 from struphy.models.guiding_center import GuidingCenter
 from struphy.models.gyrokinetic_poisson import GyrokineticPoisson
@@ -66,6 +67,7 @@ __all__ = [
     "DeterministicParticleDiffusion",
     "DriftKineticElectrostaticAdiabatic",
     "DriftKineticMaxwell",
+    "DriftKineticMaxwellTwoSpecies",
     "EulerSPH",
     "GuidingCenter",
     "GyrokineticPoisson",

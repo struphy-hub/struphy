@@ -216,6 +216,17 @@ class DriftKineticMaxwellCoupling(Propagator):
     (default), the setup replaces :math:`(\mathbf b^0, \mathbf V^0)` by the mid-point state of one step, which
     removes the undamped period-2 oscillation of the constraint residual.
 
+    **Two species** (variable ``electrons`` set, e.g. kinetic electrons next to the ions). Each species
+    :math:`s` has its own markers, accumulation and coefficients :math:`c_{2,s} = \kappa_s^2 \varepsilon_s`,
+    :math:`c_{3,s} = 1/\varepsilon_s` (:math:`\varepsilon_s` carries the sign of the charge, so
+    :math:`c_{2,s} c_{3,s} = \kappa_s^2 > 0`). The current, the particle matrices and the particle energy are sums over
+    the species: :math:`c_2 \mathbf j \to \sum_s c_{2,s} \mathbf j_s`, :math:`c_2 c_3 \mathbb A_\parallel \to \sum_s
+    c_{2,s} c_{3,s} \mathbb A_{\parallel,s}`, :math:`c_2 \mathbb S \to \sum_s c_{2,s} \mathbb S_s`, and
+    :math:`\frac{c_2}{c_3} \sum_p \to \sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s}`. The velocities of species
+    :math:`s` are updated with :math:`c_{3,s}`. The default polarization coefficient is
+    :math:`\chi = \sum_s (\varepsilon_s \kappa_s)^2` (the mass densities of both species); the displacement
+    coefficient :math:`\lambda` does not depend on the species.
+
     **Preconditioner.** With :math:`\mathbb A_\parallel \approx \bar n\, \mathbb M_1^\parallel`
     (:attr:`~struphy.feec.mass.WeightedMassOperators.M1para`), the symmetric part of the Schur operator is
     approximately :math:`\mathbb C^\top \left(\frac{\Delta t^2 c_1}{4} \mathbb M_2\right) \mathbb C + \mathbb M_E
@@ -235,12 +246,17 @@ class DriftKineticMaxwellCoupling(Propagator):
             Magnetic-field perturbation in ``"Hdiv"`` space.
         ions : PICVariable
             Guiding-center particle variable in ``"Particles5D"`` space.
+        electrons : PICVariable
+            Optional second guiding-center species in ``"Particles5D"`` space (e.g. kinetic electrons). If set, the
+            currents, particle matrices and particle energies are summed over both species (see the class
+            docstring).
         """
 
         def __init__(self):
             self._e: FEECVariable = None
             self._b: FEECVariable = None
             self._ions: PICVariable = None
+            self._electrons: PICVariable = None
 
         @property
         def e(self) -> FEECVariable:
@@ -271,6 +287,16 @@ class DriftKineticMaxwellCoupling(Propagator):
             assert isinstance(new, PICVariable)
             assert new.space == "Particles5D"
             self._ions = new
+
+        @property
+        def electrons(self) -> PICVariable:
+            return self._electrons
+
+        @electrons.setter
+        def electrons(self, new):
+            assert isinstance(new, PICVariable)
+            assert new.space == "Particles5D"
+            self._electrons = new
 
     def __init__(self):
         self.variables = self.Variables()
@@ -312,7 +338,8 @@ class DriftKineticMaxwellCoupling(Propagator):
 
         c3 : float, default=None
             Coefficient of the parallel electric force (:math:`c_2 c_3 > 0`). If ``None``, :math:`1/\varepsilon` of
-            the species.
+            the species. With two species, ``c2`` and ``c3`` must be ``None`` (the values of each species
+            are used).
 
         exb_current : bool, default=True
             Include the :math:`E \times B` current (antisymmetric operator :math:`\mathbb S`). The Schur system is then
@@ -438,19 +465,44 @@ class DriftKineticMaxwellCoupling(Propagator):
 
     @profile
     def allocate(self):
+        # species: the ions (whose equation parameters give the defaults of lam), and optionally a second species
+        species_vars = [self.variables.ions]
+        if self.variables.electrons is not None:
+            species_vars.append(self.variables.electrons)
+        self._species_vars = species_vars
+        if len(species_vars) > 1:
+            assert self.options.c2 is None and self.options.c3 is None, (
+                "DriftKineticMaxwellCoupling with two species: c2 and c3 are taken from the equation parameters of "
+                "each species (options c2 and c3 must be None)."
+            )
+
         # coefficients
         equation_params = self.variables.ions.species.equation_params
         epsilon = equation_params.epsilon
         self._epsilon = epsilon
-        # lam^2 = (epsilon lam_s)^2, chi = (epsilon kappa_s)^2, c2 = kappa_s^2 epsilon, c3 = 1 / epsilon
-        # (see the equation parameters)
+        # lam^2 = (epsilon lam_s)^2, chi = sum_s (epsilon_s kappa_s)^2, c2_s = kappa_s^2 epsilon_s, c3_s = 1 / epsilon_s
+        # (see the equation parameters; epsilon_s carries the sign of the charge, c2_s c3_s = kappa_s^2 > 0)
         self._lam2 = (epsilon * equation_params.lam) ** 2 if self.options.lam is None else self.options.lam**2
-        self._chi = (epsilon * equation_params.kappa) ** 2 if self.options.chi is None else self.options.chi
+        if self.options.chi is None:
+            self._chi = sum(
+                (var.species.equation_params.epsilon * var.species.equation_params.kappa) ** 2 for var in species_vars
+            )
+        else:
+            self._chi = self.options.chi
         self._c1 = self.options.c1
-        self._c2 = equation_params.kappa**2 * epsilon if self.options.c2 is None else self.options.c2
-        self._c3 = 1.0 / epsilon if self.options.c3 is None else self.options.c3
+        self._c2s = []
+        self._c3s = []
+        for var in species_vars:
+            eq_params = var.species.equation_params
+            c2 = eq_params.kappa**2 * eq_params.epsilon if self.options.c2 is None else self.options.c2
+            c3 = 1.0 / eq_params.epsilon if self.options.c3 is None else self.options.c3
+            assert c2 * c3 > 0.0, f"c2 * c3 must be > 0, got c2={c2}, c3={c3}."
+            self._c2s.append(c2)
+            self._c3s.append(c3)
+        # the coefficients of the first species (ions)
+        self._c2 = self._c2s[0]
+        self._c3 = self._c3s[0]
         self._exb = self.options.exb_current
-        assert self._c2 * self._c3 > 0.0, f"c2 * c3 must be > 0, got c2={self._c2}, c3={self._c3}."
         assert self._lam2 + self._chi > 0.0, f"lam**2 + chi must be > 0, got lam**2={self._lam2}, chi={self._chi}."
         # parallel polarization (regularization of lam = 0); without chi it has no effect
         self._alpha_par = self.options.alpha_par if self._chi > 0.0 else 0.0
@@ -465,17 +517,17 @@ class DriftKineticMaxwellCoupling(Propagator):
                 f"lam**2={self._lam2}, chi={self._chi}, alpha_par={self.options.alpha_par}."
             )
 
-        particles = self.variables.ions.particles
-        if particles.control_variate:
-            assert self._regular, (
-                "The quasi-neutral limit lam=0 (with alpha_par=0) needs full-f weights: with the control variate the "
-                "accumulated matrix is indefinite and the Schur system is not well-posed."
-            )
-            logger.warning(
-                "DriftKineticMaxwellCoupling with control variate: the energy is not conserved exactly "
-                "(the weights change), and the response of the background f0 (parallel response and E x B current) "
-                "is missing in the particle matrices."
-            )
+        for var in species_vars:
+            if var.particles.control_variate:
+                assert self._regular, (
+                    "The quasi-neutral limit lam=0 (with alpha_par=0) needs full-f weights: with the control variate "
+                    "the accumulated matrix is indefinite and the Schur system is not well-posed."
+                )
+                logger.warning(
+                    "DriftKineticMaxwellCoupling with control variate: the energy is not conserved exactly "
+                    "(the weights change), and the response of the background f0 (parallel response and E x B "
+                    "current) is missing in the particle matrices."
+                )
 
         self._info = self.options.solver_params.info
 
@@ -512,55 +564,79 @@ class DriftKineticMaxwellCoupling(Propagator):
             self._curl_unit_b_dot_b0._data,
         )
 
-        # accumulation of A_par and S (assembled, or matrix-free) and the vector j
+        # accumulation of A_par and S (assembled, or matrix-free) and the vector j, per species
         assert xp.get_backend() != "cupy", "DriftKineticMaxwellCoupling has no CUDA kernels yet."
         self._matrix_free = self.options.matrix_free
+        self._accums = []
+        self._A_pars = []
+        self._Ss = []
+        self._A_lams = []
+        self._args_accum_pres = []
+        self._args_accum_posts = []
+        for var in species_vars:
+            particles = var.particles
+            eps_s = var.species.equation_params.epsilon
+            if self._matrix_free:
+                # the vector, and the fillings of the matrices per marker (in the first free columns of the markers)
+                column = particles.args_markers.first_free_idx
+                assert particles.n_cols_aux >= 7, "matrix_free needs 7 free (auxiliary) marker columns."
+                self._args_accum_pres.append((eps_s,))
+                self._args_accum_posts.append(args_fields + args_unit_b + args_b_par + (column,))
+                self._accums.append(
+                    AccumulatorVector(
+                        particles,
+                        "Hcurl",
+                        dk_maxwell_mf,
+                        self.mass_ops,
+                        self.domain.args_domain,
+                    )
+                )
+                self._A_pars.append(
+                    MarkerOperator(
+                        particles,
+                        "Hcurl",
+                        marker_operator_rank1_dot,
+                        self.mass_ops,
+                        self.domain.args_domain,
+                        (1, column),
+                        symmetry="symm",
+                    )
+                )
+                self._Ss.append(
+                    MarkerOperator(
+                        particles,
+                        "Hcurl",
+                        marker_operator_asym_dot,
+                        self.mass_ops,
+                        self.domain.args_domain,
+                        (1, column + 4),
+                        symmetry="asym",
+                    )
+                )
+            else:
+                # one matrix A_par + skew * S, skew = 2 / (dt * c3) (set in prepare_time_step)
+                self._args_accum_pres.append((eps_s,))
+                self._args_accum_posts.append(args_fields + args_unit_b + args_b_par)
+                accum = Accumulator(
+                    particles,
+                    "Hcurl",
+                    dk_maxwell,
+                    self.mass_ops,
+                    self.domain.args_domain,
+                    add_vector=True,
+                    symmetry=None,
+                )
+                self._accums.append(accum)
+                self._A_lams.append(accum.operators[0])
+        self._skews = [0.0] * len(species_vars)
+        # the accumulation objects of the first species (ions)
+        self._accum = self._accums[0]
         if self._matrix_free:
-            # the vector, and the fillings of the matrices per marker (in the first free columns of the marker array)
-            column = particles.args_markers.first_free_idx
-            assert particles.n_cols_aux >= 7, "matrix_free needs 7 free (auxiliary) marker columns."
-            self._args_accum_pre = (epsilon,)
-            self._args_accum_post = args_fields + args_unit_b + args_b_par + (column,)
-            self._accum = AccumulatorVector(
-                particles,
-                "Hcurl",
-                dk_maxwell_mf,
-                self.mass_ops,
-                self.domain.args_domain,
-            )
-            self._A_par = MarkerOperator(
-                particles,
-                "Hcurl",
-                marker_operator_rank1_dot,
-                self.mass_ops,
-                self.domain.args_domain,
-                (1, column),
-                symmetry="symm",
-            )
-            self._S = MarkerOperator(
-                particles,
-                "Hcurl",
-                marker_operator_asym_dot,
-                self.mass_ops,
-                self.domain.args_domain,
-                (1, column + 4),
-                symmetry="asym",
-            )
+            self._A_par = self._A_pars[0]
+            self._S = self._Ss[0]
         else:
-            # one matrix A_par + skew * S, skew = 2 / (dt * c3) (set in prepare_time_step)
-            self._args_accum_pre = (epsilon,)
-            self._args_accum_post = args_fields + args_unit_b + args_b_par
-            self._accum = Accumulator(
-                particles,
-                "Hcurl",
-                dk_maxwell,
-                self.mass_ops,
-                self.domain.args_domain,
-                add_vector=True,
-                symmetry=None,
-            )
-            self._A_lam = self._accum.operators[0]
-        self._skew = 0.0
+            self._A_lam = self._A_lams[0]
+            self._A_pars = self._A_lams
 
         # operators
         self._M1 = self.mass_ops.M1
@@ -581,22 +657,25 @@ class DriftKineticMaxwellCoupling(Propagator):
         else:
             self._ME = self._chi * M_pol
 
-        # reference density for the stiffness preconditioner: density average of the parallel particle matrix
+        # reference density for the stiffness preconditioner, per species: density average of the parallel particle
+        # matrix
         if self.options.n_ref is None:
             self._accumulate()
             ones = extracted_ones(self.derham, "1")
-            A_par = self._A_par if self._matrix_free else self._A_lam
-            ones_A = ones.inner(A_par.dot(ones))
             ones_M = ones.inner(self.mass_ops.M1para.dot(ones))
-            if ones_A > 0.0 and ones_M > 0.0:
-                self._n_ref = ones_A / ones_M
-            else:
-                self._n_ref = 1.0
-                logger.warning(
-                    "DriftKineticMaxwellCoupling: no positive density average of the markers, using n_ref=1."
-                )
+            self._n_refs = []
+            for A_par in self._A_pars:
+                ones_A = ones.inner(A_par.dot(ones))
+                if ones_A > 0.0 and ones_M > 0.0:
+                    self._n_refs.append(ones_A / ones_M)
+                else:
+                    self._n_refs.append(1.0)
+                    logger.warning(
+                        "DriftKineticMaxwellCoupling: no positive density average of the markers, using n_ref=1."
+                    )
         else:
-            self._n_ref = self.options.n_ref
+            self._n_refs = [self.options.n_ref] * len(species_vars)
+        self._n_ref = self._n_refs[0]
 
         # preconditioner (the stiffness preconditioner depends on dt and is built in prepare_time_step)
         self._precond = self.options.precond
@@ -635,7 +714,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._b_new = b_space.zeros()
         self._b_tmp = b_space.zeros()
         if self._algo == "explicit":
-            self._j_new = e_space.zeros()
+            self._j_news = [e_space.zeros() for _ in species_vars]
             self._e_tmp2 = e_space.zeros()
 
         # the mid-point field on the tensor-product space, read by the pusher kernel: E1^T e_mid (e_mid itself
@@ -643,28 +722,32 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._E1T = self.derham.extraction_ops["1"].transpose()
         self._e_mid_tp = self.derham.V1.zeros() if self.derham.polar_splines else self._e_mid
 
-        # particle pusher: v^{n+1} = v^n + dt * c3 * a_p . Lambda^1 e_mid
-        args_kernel = (
-            (
-                self.derham.args_derham,
-                epsilon,
-                self._e_mid_tp.blocks[0]._data,
-                self._e_mid_tp.blocks[1]._data,
-                self._e_mid_tp.blocks[2]._data,
+        # particle pushers: v^{n+1} = v^n + dt * c3_s * a_p . Lambda^1 e_mid, per species
+        self._pushers = []
+        for var, c3 in zip(species_vars, self._c3s):
+            args_kernel = (
+                (
+                    self.derham.args_derham,
+                    var.species.equation_params.epsilon,
+                    self._e_mid_tp.blocks[0]._data,
+                    self._e_mid_tp.blocks[1]._data,
+                    self._e_mid_tp.blocks[2]._data,
+                )
+                + args_fields
+                + args_b_par
+                + (c3,)
             )
-            + args_fields
-            + args_b_par
-            + (self._c3,)
-        )
-
-        self._pusher = Pusher(
-            particles,
-            push_vpar_with_efield,
-            args_kernel,
-            self.domain.args_domain,
-            alpha_in_kernel=1.0,
-            pushes_eta=False,
-        )
+            self._pushers.append(
+                Pusher(
+                    var.particles,
+                    push_vpar_with_efield,
+                    args_kernel,
+                    self.domain.args_domain,
+                    alpha_in_kernel=1.0,
+                    pushes_eta=False,
+                )
+            )
+        self._pusher = self._pushers[0]
 
     def _update_b_star(self):
         """Total magnetic field B0 + b (2-form, in B*) and parallel field b0 . (B0 + b) (0-form, in B*_parallel) in the
@@ -680,11 +763,13 @@ class DriftKineticMaxwellCoupling(Propagator):
         B_dot_b.update_ghost_regions()
 
     def _accumulate(self):
-        """Accumulate the particle matrices (or their fillings per marker) and the vector j at the current markers."""
-        if self._matrix_free:
-            self._accum(*self._args_accum_pre, *self._args_accum_post)
-        else:
-            self._accum(*self._args_accum_pre, self._skew, *self._args_accum_post)
+        """Accumulate the particle matrices (or their fillings per marker) and the vectors j of all species at the
+        current markers."""
+        for accum, pre, post, skew in zip(self._accums, self._args_accum_pres, self._args_accum_posts, self._skews):
+            if self._matrix_free:
+                accum(*pre, *post)
+            else:
+                accum(*pre, skew, *post)
 
     def prepare_time_step(self, dt: float):
         """Schur operator, its preconditioner and solver for the time step ``dt``: built in the setup, rebuilt when dt
@@ -695,32 +780,39 @@ class DriftKineticMaxwellCoupling(Propagator):
             return
 
         if self._algo == "explicit":
-            # kick operator M_E + dt/4 c2 S (with the E x B current: matrix-free S) and its right-hand-side counterpart
+            # kick operator M_E + dt/4 sum_s c2_s S_s (with the E x B current: matrix-free S) and its right-hand-side
+            # counterpart
             kwargs = dict(self._solver_kwargs)
             if self._exb:
-                self._kick_op = self._ME + (dt * self._c2 / 4) * self._S
-                self._kick_rhs_op = self._ME - (dt * self._c2 / 4) * self._S
+                self._kick_op = self._ME
+                self._kick_rhs_op = self._ME
+                for c2, S in zip(self._c2s, self._Ss):
+                    self._kick_op = self._kick_op + (dt * c2 / 4) * S
+                    self._kick_rhs_op = self._kick_rhs_op - (dt * c2 / 4) * S
                 self._solver = inverse(self._kick_op, "pbicgstab", pc=self._kick_pc, **kwargs)
             else:
                 self._kick_op = self._ME
                 self._kick_rhs_op = self._ME
                 self._solver = inverse(self._ME, "pcg", pc=self._kick_pc, **kwargs)
-            self._skew = 0.0  # A_lam = A_par (assembled, without the E x B current)
+            self._skews = [0.0] * len(self._species_vars)  # A_lam = A_par (assembled, without the E x B current)
             self._schur_dt = dt
             return
 
         schur = self._ME + (dt**2 * self._c1 / 4) * self._curl_curl
         if self._matrix_free:
-            schur = schur + (dt**2 * self._c2 * self._c3 / 4) * self._A_par
-            if self._exb:
-                schur = schur + (dt * self._c2 / 2) * self._S
+            for c2, c3, A_par, S in zip(self._c2s, self._c3s, self._A_pars, self._Ss):
+                schur = schur + (dt**2 * c2 * c3 / 4) * A_par
+                if self._exb:
+                    schur = schur + (dt * c2 / 2) * S
         else:
             # A_lam = A_par + skew S with skew = 2 / (dt c3): dt^2 c2 c3 / 4 A_lam = dt^2 c2 c3 / 4 A_par + dt c2 / 2 S
-            self._skew = 2.0 / (dt * self._c3) if self._exb else 0.0
-            schur = schur + (dt**2 * self._c2 * self._c3 / 4) * self._A_lam
+            self._skews = [2.0 / (dt * c3) if self._exb else 0.0 for c3 in self._c3s]
+            for c2, c3, A_lam in zip(self._c2s, self._c3s, self._A_lams):
+                schur = schur + (dt**2 * c2 * c3 / 4) * A_lam
 
         if self._precond == "StiffnessPreconditioner":
-            stab = self._ME + (dt**2 * self._c2 * self._c3 * self._n_ref / 4) * self.mass_ops.M1para
+            stab_coeff = sum(dt**2 * c2 * c3 * n_ref / 4 for c2, c3, n_ref in zip(self._c2s, self._c3s, self._n_refs))
+            stab = self._ME + stab_coeff * self.mass_ops.M1para
             pc = preconditioner.StiffnessPreconditioner(
                 self.mass_ops,
                 "curl",
@@ -746,12 +838,22 @@ class DriftKineticMaxwellCoupling(Propagator):
     def energies(self) -> tuple[float, float, float]:
         r"""The three parts :math:`\frac{1}{2} \mathbf e^\top \mathbb M_E \mathbf e` (displacement and polarization),
         :math:`\frac{c_1}{2} \mathbf b^\top \mathbb M_2 \mathbf b` and
-        :math:`\frac{c_2}{c_3} \sum_p w_p (v_{\parallel,p}^2/2 + \mu_p |B_0|(\boldsymbol \eta_p))` of the energy
-        :meth:`energy` (summed over all MPI ranks; a collective operation)."""
+        :math:`\sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_p (v_{\parallel,p}^2/2 + \mu_p |B_0|(\boldsymbol \eta_p))`
+        of the energy :meth:`energy` (summed over all MPI ranks; a collective operation)."""
         e = self.variables.e.spline.vector
         b = self.variables.b.spline.vector
-        particles = self.variables.ions.particles
 
+        energy_f = 0.0
+        for var, c2, c3 in zip(self._species_vars, self._c2s, self._c3s):
+            energy_f += c2 / c3 * self._kinetic_sum(var.particles)
+
+        energy_e = 0.5 * e.inner(self._ME.dot(e, out=self._e_tmp))
+        energy_b = self._c1 / 2 * b.inner(self._M2.dot(b, out=self._b_tmp))
+        return energy_e, energy_b, energy_f
+
+    def _kinetic_sum(self, particles) -> float:
+        """:math:`\\sum_p w_p (v_{\\parallel,p}^2/2 + \\mu_p |B_0|)` of one species, summed over all MPI ranks and
+        clones (a collective operation)."""
         particles.save_magnetic_background_energy()
         valid = particles.valid_mks
         markers = particles.markers
@@ -766,35 +868,40 @@ class DriftKineticMaxwellCoupling(Propagator):
             self.derham.comm.Allreduce(MPI.IN_PLACE, kinetic, op=MPI.SUM)
         if particles.clone_config is not None:
             particles.clone_config.inter_comm.Allreduce(MPI.IN_PLACE, kinetic, op=MPI.SUM)
-
-        energy_e = 0.5 * e.inner(self._ME.dot(e, out=self._e_tmp))
-        energy_b = self._c1 / 2 * b.inner(self._M2.dot(b, out=self._b_tmp))
-        energy_f = self._c2 / self._c3 * float(kinetic[0])
-        return energy_e, energy_b, energy_f
+        return float(kinetic[0])
 
     def energy(self) -> float:
         r"""The energy :math:`H = \frac{1}{2} \mathbf e^\top \mathbb M_E \mathbf e + \frac{c_1}{2} \mathbf b^\top
-        \mathbb M_2 \mathbf b + \frac{c_2}{c_3} \sum_p w_p (v_{\parallel,p}^2/2 + \mu_p |B_0|(\boldsymbol \eta_p))`
-        conserved by the propagator (summed over all MPI ranks; a collective operation)."""
+        \mathbb M_2 \mathbf b + \sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_p (v_{\parallel,p}^2/2
+        + \mu_p |B_0|(\boldsymbol \eta_p))` conserved by the propagator (summed over all MPI ranks; a collective
+        operation)."""
         return sum(self.energies())
+
+    def _subtract_currents(self, rhs, js):
+        """rhs -= sum_s c2_s j_s (with the buffer _e_tmp2 for the scaled currents)."""
+        for c2, j in zip(self._c2s, js):
+            cj = j.copy(out=self._e_tmp2)
+            cj *= c2
+            rhs -= cj
+        return rhs
 
     def _mid_point_field(self, dt: float):
         """Accumulate at the current markers and solve the Schur system for the mid-point field (into ``_e_mid``,
-        with updated ghost regions, which the pusher kernel reads)."""
+        with updated ghost regions, which the pusher kernels read)."""
         en = self.variables.e.spline.vector
         bn = self.variables.b.spline.vector
 
-        # B*_parallel with b^n, then A_par, S (or their fillings per marker) and j
+        # B*_parallel with b^n, then A_par, S (or their fillings per marker) and j of all species
         self._update_b_star()
         self._accumulate()
 
-        # rhs = M_E e^n + dt/2 (c1 C^T M2 b^n - c2 j)
+        # rhs = M_E e^n + dt/2 (c1 C^T M2 b^n - sum_s c2_s j_s)
         rhs = self._curl.T.dot(self._M2.dot(bn, out=self._b_tmp), out=self._e_rhs)
         rhs *= self._c1
-        j = self._accum.vectors[0]
-        j.copy(out=self._e_tmp)
-        self._e_tmp *= self._c2
-        rhs -= self._e_tmp
+        for c2, accum in zip(self._c2s, self._accums):
+            accum.vectors[0].copy(out=self._e_tmp)
+            self._e_tmp *= c2
+            rhs -= self._e_tmp
         rhs *= dt / 2
         rhs += self._ME.dot(en, out=self._e_tmp)
 
@@ -811,21 +918,21 @@ class DriftKineticMaxwellCoupling(Propagator):
         bn = self.variables.b.spline.vector
         e_mid, _ = self._mid_point_field(dt)
 
-        # b_mid = b^n - dt/2 C e_mid, v_mid = v^n + dt/2 c3 a_p . Lambda^1 e_mid
+        # b_mid = b^n - dt/2 C e_mid, v_mid = v^n + dt/2 c3_s a_p . Lambda^1 e_mid
         b_new = self._curl.dot(e_mid, out=self._b_new)
         b_new *= -dt / 2
         b_new += bn
-        self._pusher(dt / 2)
+        for pusher in self._pushers:
+            pusher(dt / 2)
         self.update_feec_variables(b=b_new)
         logger.info("DriftKineticMaxwellCoupling: projected the initial state onto the constraint (lam = 0).")
 
-    def _kick(self, dt: float, e_in, b, j, out):
-        """Half kick of the explicit scheme: (M_E + dt/4 c2 S) out = (M_E - dt/4 c2 S) e_in + dt/2 (c1 C^T M2 b - c2 j)."""
+    def _kick(self, dt: float, e_in, b, js, out):
+        """Half kick of the explicit scheme:
+        (M_E + dt/4 sum_s c2_s S_s) out = (M_E - dt/4 sum_s c2_s S_s) e_in + dt/2 (c1 C^T M2 b - sum_s c2_s j_s)."""
         rhs = self._curl.T.dot(self._M2.dot(b, out=self._b_tmp), out=self._e_rhs)
         rhs *= self._c1
-        cj = j.copy(out=self._e_tmp2)
-        cj *= self._c2
-        rhs -= cj
+        rhs = self._subtract_currents(rhs, js)
         rhs *= dt / 2
         rhs += self._kick_rhs_op.dot(e_in, out=self._e_tmp)
         out = self._solver.dot(rhs, out=out)
@@ -837,13 +944,13 @@ class DriftKineticMaxwellCoupling(Propagator):
         en = self.variables.e.spline.vector
         bn = self.variables.b.spline.vector
 
-        # B*_parallel with b^n, then A_par (and S, matrix-free) and j(V^n)
+        # B*_parallel with b^n, then A_par (and S, matrix-free) and j(V^n) of all species
         self._update_b_star()
         self._accumulate()
-        j = self._accum.vectors[0]
+        js = [accum.vectors[0] for accum in self._accums]
 
-        # half kick: e^{n+1/2} (into e_mid, read by the pusher kernel)
-        e_half, info_1 = self._kick(dt, en, bn, j, out=self._e_mid)
+        # half kick: e^{n+1/2} (into e_mid, read by the pusher kernels)
+        e_half, info_1 = self._kick(dt, en, bn, js, out=self._e_mid)
         if self._e_mid_tp is not e_half:
             self._E1T.dot(e_half, out=self._e_mid_tp)
             self._e_mid_tp.update_ghost_regions()
@@ -853,23 +960,32 @@ class DriftKineticMaxwellCoupling(Propagator):
         b_new *= -dt
         b_new += bn
 
-        # j(V^{n+1}) = j(V^n) + dt c3 A_par e^{n+1/2} (fixed positions and a_p): the current after the velocity drift,
-        # without pushing yet
-        A_par = self._A_par if self._matrix_free else self._A_lam
-        j_new = A_par.dot(e_half, out=self._j_new)
-        j_new *= dt * self._c3
-        j_new += j
+        # j_s(V^{n+1}) = j_s(V^n) + dt c3_s A_par,s e^{n+1/2} (fixed positions and a_p): the currents after the
+        # velocity drift, without pushing yet
+        j_news = []
+        for c3, A_par, j, j_new in zip(self._c3s, self._A_pars, js, self._j_news):
+            j_new = A_par.dot(e_half, out=j_new)
+            j_new *= dt * c3
+            j_new += j
+            j_news.append(j_new)
 
-        # half kick: e^{n+1} (before the push: the pusher overwrites the auxiliary marker columns that hold the
+        # half kick: e^{n+1} (before the push: the pushers overwrite the auxiliary marker columns that hold the
         # matrix-free fillings of A_par and S)
-        e_new, info_2 = self._kick(dt, e_half, b_new, j_new, out=self._e_new)
+        e_new, info_2 = self._kick(dt, e_half, b_new, j_news, out=self._e_new)
 
-        # drift of the velocities: v^{n+1} = v^n + dt c3 a_p . Lambda^1 e^{n+1/2} (e^{n+1/2} is still in e_mid)
-        self._pusher(dt)
+        # drift of the velocities: v^{n+1} = v^n + dt c3_s a_p . Lambda^1 e^{n+1/2} (e^{n+1/2} is still in e_mid)
+        for pusher in self._pushers:
+            pusher(dt)
         info = dict(info_2)
         info["niter"] = info_1["niter"] + info_2["niter"]
         info["success"] = info_1["success"] and info_2["success"]
         return e_new, b_new, info
+
+    def _update_weights(self):
+        """Control variate: update the weights of all species that have one."""
+        for var in self._species_vars:
+            if var.species.weights_params.control_variate:
+                var.particles.update_weights()
 
     @profile
     def __call__(self, dt):
@@ -881,8 +997,7 @@ class DriftKineticMaxwellCoupling(Propagator):
 
         if self._algo == "explicit":
             e_new, b_new, info = self._explicit_step(dt)
-            if self.variables.ions.species.weights_params.control_variate:
-                self.variables.ions.particles.update_weights()
+            self._update_weights()
             diffs = self.update_feec_variables(e=e_new, b=b_new)
             if self._info and MPI.COMM_WORLD.Get_rank() == 0:
                 logger.info(f"Status     for DriftKineticMaxwellCoupling: {info['success']}")
@@ -906,11 +1021,11 @@ class DriftKineticMaxwellCoupling(Propagator):
         e_new -= en
 
         # update parallel velocities with e_mid
-        self._pusher(dt)
+        for pusher in self._pushers:
+            pusher(dt)
 
         # update weights
-        if self.variables.ions.species.weights_params.control_variate:
-            self.variables.ions.particles.update_weights()
+        self._update_weights()
 
         # write new coeffs into self.variables
         diffs = self.update_feec_variables(e=e_new, b=b_new)
