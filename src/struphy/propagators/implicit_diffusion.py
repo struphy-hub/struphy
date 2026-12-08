@@ -696,6 +696,8 @@ class ImplicitDiffusion(Propagator):
             # in-place scaling would multiply by sig_2 at every call (overflow after many calls, then NaN)
             phin.copy(out=self._phin_scaled)
             self._phin_scaled *= sig_2
+            # zero first: the sources added below would otherwise accumulate in the padding
+            self._rhs *= 0.0
             rhs = self._stab_mat.dot(self._phin_scaled, out=self._rhs)
 
         self._rhs2 *= 0.0

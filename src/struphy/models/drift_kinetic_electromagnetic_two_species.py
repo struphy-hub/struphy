@@ -122,10 +122,16 @@ class DriftKineticElectromagneticTwoSpecies(GuidingCenter):
 
     @property
     def skin_factor(self) -> float:
-        r"""Skin term of both species over that of the ions, :math:`\sum_s \frac{Z_s^2 m_i n_s}{Z_i^2 m_s n_i}
-        = 1 + \frac{|Z_e|}{Z_i} \frac{m_i}{m_e}` with the quasi-neutral equilibrium."""
+        r"""Skin term of both species over that of the ions, :math:`\sum_s \frac{Z_s}{Z_i}
+        \frac{\varepsilon_i}{\varepsilon_s} \frac{n_s}{n_i}` with the quasi-neutral equilibrium
+        :math:`n_e = Z_i n_i / |Z_e|`; :math:`1 + \frac{|Z_e|}{Z_i} \frac{m_i}{m_e}` for consistent
+        :math:`\varepsilon_s`. It is computed from the :math:`\varepsilon_s` of the species (those of the pushers),
+        such that the skin term cancels the part :math:`-n_s A^h_\parallel/\varepsilon_s` of the marker current in
+        the mixed variables exactly."""
         Z_i, Z_e = self.params["charge_number"], self.params["charge_number_e"]
-        return 1.0 + abs(Z_e) / Z_i / self.mass_ratio
+        eps_i = self.kinetic_ions.equation_params.epsilon
+        eps_e = self.kinetic_electrons.equation_params.epsilon
+        return 1.0 + (Z_e / Z_i) * (eps_i / eps_e) * (Z_i / abs(Z_e))
 
     def _propagator_args(self):
         """:meta private:"""
@@ -182,8 +188,11 @@ class DriftKineticElectromagneticTwoSpecies(GuidingCenter):
         return "thermal"
 
     def post_allocate(self):
-        """Initial solve of the potentials and pullback: the loaded parallel velocities are the physical ones,
-        :math:`A^s_\\parallel` becomes the total :math:`A_\\parallel`.
+        """Initial solve of the potentials and pullback: the loaded parallel velocities are taken as the mixed
+        variable relative to the initial ``a_par`` (:math:`A^s_\\parallel`); the pullback makes the state consistent
+        with the parallel Ampère law (velocities shifted by :math:`-A^h_\\parallel/\\varepsilon_s`, negligible for
+        :math:`A_\\parallel(0) = 0` and no initial current) and :math:`A^s_\\parallel` the total
+        :math:`A_\\parallel`.
 
         :meta private:
         """

@@ -102,7 +102,10 @@ class DriftKineticPullbackRK4(Propagator):
     ``which_geometry=None``) and :class:`~struphy.propagators.implicit_diffusion.ImplicitDiffusion` (variable
     :math:`\mathbf a^s` before the solve, :math:`\mathbf a^s + \mathbf a^h` after it). The markers move with the
     kernel :func:`~struphy.pic.pushing.kernels.push_gc_em_pullback_stage.push_gc_em_pullback_stage_kernels.push_gc_em_pullback_stage`,
-    which evaluates :math:`\partial_t A^s_\parallel` as the spline of :math:`\dot{\mathbf a}^s`.
+    which evaluates :math:`\partial_t A^s_\parallel` as the spline of :math:`\dot{\mathbf a}^s`. The skin term uses
+    the density :math:`n_0` of the MHD equilibrium: the background densities of the species must be :math:`n_0`
+    (ions) and :math:`Z_i n_0 / |Z_e|` (electrons), otherwise the skin term does not cancel the part
+    :math:`-n_s A^h_\parallel / \varepsilon_s` of the marker current.
 
     **Time discretization.** The ODE system for the markers of both species and :math:`\mathbf a^s` is integrated
     with the explicit Runge-Kutta method of ``butcher`` (default RK4; only tableaux with ``a`` on the first
@@ -515,5 +518,8 @@ class DriftKineticPullbackRK4(Propagator):
         self.solve_potentials()
         self.pullback()
 
-        if self._info and self.rank == 0:
-            logger.info(f"{self.__class__.__name__}: max |a^h| before pullback = {xp.max(xp.abs(self._a_h.toarray()))}")
+        if self._info:
+            # M0-norm on all ranks (collective), printed on rank 0
+            norm_h = xp.sqrt(self._a_h.inner(self.mass_ops.M0.dot(self._a_h, out=self._tmp0)))
+            if self.rank == 0:
+                logger.info(f"{self.__class__.__name__}: |a^h|_M0 before pullback = {norm_h}")
