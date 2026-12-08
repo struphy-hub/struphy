@@ -138,6 +138,25 @@ class DriftKineticMaxwellTwoSpecies(DriftKineticMaxwell):
             "push_parallel_e must not get an electric field or a potential (it would be applied twice)."
         )
 
+    ## default parameters
+
+    def generate_default_parameter_file(self, path=None, prompt=True):
+        r"""As for :class:`~struphy.models.DriftKineticMaxwell`, with the time step ``dt=1e-4``: with the real mass
+        ratio, the electron parallel response :math:`\frac{\Delta t^2}{4} c_{2,e} c_{3,e} \mathbb A_{\parallel,e}`
+        (:math:`c_{2,e} c_{3,e} = \kappa_e^2`, about 3.5e6 for the default units) dominates the Schur system of the
+        coupling step; it is a noisy particle matrix, and for ``dt=1e-2`` the Krylov solver does not converge. With
+        ``dt=1e-4`` it takes about 20 iterations.
+
+        :meta private:
+        """
+        params_path = super().generate_default_parameter_file(path=path, prompt=prompt)
+        with open(params_path, "r") as f:
+            lines = f.readlines()
+        with open(params_path, "w") as f:
+            for line in lines:
+                f.write("time_opts = Time(dt=1e-4)\n" if line.startswith("time_opts = Time(") else line)
+        return params_path
+
     ## documentation
 
     @classmethod
