@@ -451,15 +451,8 @@ class ImplicitDiffusion(Propagator):
             avg = WeightedAverageProjection(self.derham, stab_mat, average_dirs)
             stab_mat = stab_mat @ (IdentityOperator(stab_mat.domain, stab_mat.codomain) - avg)
 
-        if self.options.diffusion_mat is None:
-            diffusion_mat = None
-        elif isinstance(self.options.diffusion_mat, str):
-            diffusion_mat = getattr(self.mass_ops, self.options.diffusion_mat)
-        else:
-            diffusion_mat = self.options.diffusion_mat
-            assert isinstance(diffusion_mat, WeightedMassOperator)
-            assert diffusion_mat.domain == self.derham.grad.codomain
-            assert diffusion_mat.codomain == self.derham.grad.codomain
+        diffusion_mat = self._diffusion_matrix()
+        self._diffusion_mat = diffusion_mat
 
         # Set lhs matrices (without dt)
         self._stab_mat = stab_mat
@@ -607,13 +600,32 @@ class ImplicitDiffusion(Propagator):
             and bool(preconditioner._parse_directions(self.options.stab_average))
         )
 
+    def _diffusion_matrix(self):
+        r"""The diffusion matrix :math:`\mathbb D` (``diffusion_mat``: ``None``, the name of a mass operator of
+        ``mass_ops`` or a :class:`~struphy.feec.mass.WeightedMassOperator`). Subclasses may build other operators
+        (sums of weighted mass operators) here."""
+        if self.options.diffusion_mat is None:
+            return None
+        if isinstance(self.options.diffusion_mat, str):
+            return getattr(self.mass_ops, self.options.diffusion_mat)
+        diffusion_mat = self.options.diffusion_mat
+        assert isinstance(diffusion_mat, WeightedMassOperator)
+        assert diffusion_mat.domain == self.derham.grad.codomain
+        assert diffusion_mat.codomain == self.derham.grad.codomain
+        return diffusion_mat
+
+    def _stiffness_mid(self):
+        """The matrix in the middle of the stiffness preconditioner: ``diffusion_mat`` (its name or the operator);
+        subclasses that build their own diffusion matrix return it here."""
+        return self.options.diffusion_mat
+
     def _build_stiffness_pc(self, sig_1: float) -> preconditioner.StiffnessPreconditioner:
         """StiffnessPreconditioner for ``sig_1 * stab_mat (I - A) + grad.T @ diffusion_mat @ grad``."""
         return preconditioner.StiffnessPreconditioner(
             self.mass_ops,
             "grad",
             sigma=sig_1,
-            mid=self.options.diffusion_mat,
+            mid=self._stiffness_mid(),
             stab=self.options.stab_mat,
             stab_average=self.options.stab_average,
             **self.options.precond_params,
