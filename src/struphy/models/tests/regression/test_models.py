@@ -246,6 +246,28 @@ def test_b_space_hcurl(model_cls_name: str, projected: bool, tmp_path, mpi_out_f
 
 
 @pytest.mark.models
+@pytest.mark.kinetic
+def test_drift_kinetic_em_split(tmp_path, mpi_out_folder: str, update_baselines: bool):
+    """DriftKineticElectromagneticTwoSpecies with time_stepping="split": the flag survives the generated parameter
+    file, the propagators are those of the split scheme."""
+    from struphy.io.setup import import_parameters_py
+
+    model_cls_name = "DriftKineticElectromagneticTwoSpecies"
+    model = models_utils.get_model_by_name(model_cls_name)(time_stepping="split")
+    path = os.path.join(tmp_path, f"params_{model_cls_name}.py")
+    model.generate_default_parameter_file(path=path, prompt=False)
+    params_model = import_parameters_py(path).model
+    assert params_model.params["time_stepping"] == "split"
+    assert list(vars(params_model.propagators))[-2:] == ["ohm", "ampere"]
+    ut.call_test(
+        model=model,
+        case=f"{model_cls_name}-time_stepping=split",
+        update_baselines=update_baselines,
+        out_folder=mpi_out_folder,
+    )
+
+
+@pytest.mark.models
 @pytest.mark.hybrid
 @pytest.mark.parametrize("model_cls_name", ["LinearMHDVlasovCC", "LinearMHDVlasovPC", "LinearMHDDriftkineticCC"])
 def test_b_space_hcurl_hybrid(model_cls_name: str, tmp_path, mpi_out_folder: str, update_baselines: bool):

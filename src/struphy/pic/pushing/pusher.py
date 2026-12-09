@@ -209,6 +209,19 @@ class Pusher:
 
     def _push(self, dt: float):
         """Body of :meth:`__call__`, see there."""
+        self.start_push()
+        for stage in range(self.n_stages):
+            self.push_stage(dt, stage)
+        self.finish_push()
+
+    def start_push(self):
+        """Prepare a push: save the initial phase-space coordinates, clear the buffer rows and run the
+        ``init_kernels``.
+
+        :meth:`start_push`, :meth:`push_stage` (for each stage) and :meth:`finish_push` are :meth:`__call__` split
+        into its stages, for propagators that update other quantities between the stages of an explicit Runge-Kutta
+        method (e.g. fields computed from the markers).
+        """
 
         # some idx and slice
         markers = self.particles.markers
@@ -261,6 +274,7 @@ class Pusher:
 
         rank = self.particles.mpi_rank
         logger.debug(f"rank {rank}: starting {self.kernel} ...")
+        self._prepare_in_kernel = prepare_in_kernel
 
         # Evaluate the initial state once, before any stage or iteration.
         for setup in self.init_kernels:
@@ -270,116 +284,133 @@ class Pusher:
         # hence they are sorted for any alpha until the kernel moves them
         self._sorted_for = "any"
 
-        # start stages (e.g. n_stages=4 for RK4)
-        for stage in range(self.n_stages):
-            # start iteration (maxiter=1 for explicit schemes)
-            if self.maxiter > 1:
-                n_not_converged = xp.empty(1, dtype=int)
-                n_not_converged[0] = self.particles.n_mks_loc
-            k = 0
+    def push_stage(self, dt: float, stage: int):
+        """One stage of the push (with its iterations, for iterative kernels), after :meth:`start_push`.
 
+        Parameters
+        ----------
+        dt : float
+            Time step.
+
+        stage : int
+            Index of the stage, ``0 <= stage < n_stages``.
+        """
+        markers = self.particles.markers
+        first_pusher_idx = self.particles.first_pusher_idx
+        residual_idx = self.particles.residual_idx
+        prepare_in_kernel = self._prepare_in_kernel
+        rank = self.particles.mpi_rank
+
+        # start iteration (maxiter=1 for explicit schemes)
+        if self.maxiter > 1:
+            n_not_converged = xp.empty(1, dtype=int)
+            n_not_converged[0] = self.particles.n_mks_loc
+        k = 0
+
+        if self.maxiter > 1:
+            max_res = 1.0
+            logger.debug(
+                f"rank {rank}: {k =}, tol: {self._tol}, {n_not_converged[0] =}, {max_res =}",
+            )
+
+        if self.maxiter > 1:
+            n_not_converged[0] = self.particles.Np
+        while True:
+            k += 1
+
+            for setup in self.eval_kernels:
+                # sort according to alpha-weighted average
+                self._sort_for_alpha(setup.sorting_alpha)
+                self._evaluate(setup)
+
+            # sort according to alpha-weighted average
+            self._sort_for_alpha(self._alpha_in_kernel)
+
+            # push markers (the first call prepares the rows if prepare_in_kernel)
+            args_markers = self.particles.args_markers
+            if prepare_in_kernel and stage == 0 and k == 1:
+                args_markers.prepare_rows = 1
+            with ProfileManager.profile_region("kernel: " + self.kernel.name):
+                self.kernel(
+                    dt,
+                    stage,
+                    args_markers,
+                    self._args_domain,
+                    *self._args_kernel,
+                    n_threads=self.particles.args_markers.n_markers,  # CUDA: one thread per marker
+                )
+            if prepare_in_kernel and args_markers.prepare_rows:
+                args_markers.prepare_rows = 0
+
+            # markers have moved
+            if self.pushes_eta:
+                self._sorted_for = None
+
+            # kinetic boundary conditions are applied per marker inside the kernel
+            self.particles.finish_kernel_bc(newton=self._newton)
+
+            # update boxes
+            if self._box_comm:
+                self.particles.put_particles_in_boxes()
+
+            # compute number of non-converged particles (maxiter=1 for explicit schemes)
             if self.maxiter > 1:
-                max_res = 1.0
+                # the markers (columns) that can hold markers (sorting in the loop may have added some)
+                n = self.particles.n_markers_used
+                residuals = self._residuals[:n]
+                converged = self._converged_loc[:n]
+                residuals[:] = markers[residual_idx, :n]
+                residuals[markers[first_pusher_idx, :n] == -1.0] = -1.0
+                max_res = xp.max(residuals) if n > 0 else -1.0
+                if max_res < 0.0:
+                    max_res = None
+                converged[:] = residuals < self._tol
+                self._not_converged_loc[:n] = ~converged
+                n_not_converged[0] = xp.count_nonzero(
+                    self._not_converged_loc[:n],
+                )
+
                 logger.debug(
                     f"rank {rank}: {k =}, tol: {self._tol}, {n_not_converged[0] =}, {max_res =}",
                 )
 
-            if self.maxiter > 1:
-                n_not_converged[0] = self.particles.Np
-            while True:
-                k += 1
-
-                for setup in self.eval_kernels:
-                    # sort according to alpha-weighted average
-                    self._sort_for_alpha(setup.sorting_alpha)
-                    self._evaluate(setup)
-
-                # sort according to alpha-weighted average
-                self._sort_for_alpha(self._alpha_in_kernel)
-
-                # push markers (the first call prepares the rows if prepare_in_kernel)
-                args_markers = self.particles.args_markers
-                if prepare_in_kernel and stage == 0 and k == 1:
-                    args_markers.prepare_rows = 1
-                with ProfileManager.profile_region("kernel: " + self.kernel.name):
-                    self.kernel(
-                        dt,
-                        stage,
-                        args_markers,
-                        self._args_domain,
-                        *self._args_kernel,
-                        n_threads=self.particles.args_markers.n_markers,  # CUDA: one thread per marker
+                if self.particles.mpi_comm is not None:
+                    self.particles.mpi_comm.Allreduce(
+                        MPI.IN_PLACE,
+                        n_not_converged,
+                        op=MPI.SUM,
                     )
-                if prepare_in_kernel and args_markers.prepare_rows:
-                    args_markers.prepare_rows = 0
 
-                # markers have moved
-                if self.pushes_eta:
-                    self._sorted_for = None
+                # take converged markers out of the loop
+                markers[first_pusher_idx, :n][converged] = -1.0
 
-                # kinetic boundary conditions are applied per marker inside the kernel
-                self.particles.finish_kernel_bc(newton=self._newton)
-
-                # update boxes
-                if self._box_comm:
-                    self.particles.put_particles_in_boxes()
-
-                # compute number of non-converged particles (maxiter=1 for explicit schemes)
+            # maxiter=1 for explicit schemes
+            if k == self.maxiter:
                 if self.maxiter > 1:
-                    # the markers (columns) that can hold markers (sorting in the loop may have added some)
-                    n = self.particles.n_markers_used
-                    residuals = self._residuals[:n]
-                    converged = self._converged_loc[:n]
-                    residuals[:] = markers[residual_idx, :n]
-                    residuals[markers[first_pusher_idx, :n] == -1.0] = -1.0
-                    max_res = xp.max(residuals) if n > 0 else -1.0
-                    if max_res < 0.0:
-                        max_res = None
-                    converged[:] = residuals < self._tol
-                    self._not_converged_loc[:n] = ~converged
-                    n_not_converged[0] = xp.count_nonzero(
-                        self._not_converged_loc[:n],
+                    rank = self.particles.mpi_rank
+                    logger.info(
+                        f"rank {rank}: {k =}, maxiter={self.maxiter} reached! tol: {self._tol}, {n_not_converged[0] =}, {max_res =}",
                     )
+                # sort markers according to domain decomposition
+                if self.mpi_sort == "each":
+                    self._sort_for_alpha(1.0, remove_ghost=True)
+                break
 
-                    logger.debug(
-                        f"rank {rank}: {k =}, tol: {self._tol}, {n_not_converged[0] =}, {max_res =}",
-                    )
+            # check for convergence
+            if n_not_converged[0] == 0:
+                # sort markers according to domain decomposition
+                if self.mpi_sort == "each":
+                    self._sort_for_alpha(1.0, remove_ghost=True)
 
-                    if self.particles.mpi_comm is not None:
-                        self.particles.mpi_comm.Allreduce(
-                            MPI.IN_PLACE,
-                            n_not_converged,
-                            op=MPI.SUM,
-                        )
+                break
 
-                    # take converged markers out of the loop
-                    markers[first_pusher_idx, :n][converged] = -1.0
+        # print stage info
+        logger.debug(
+            f"rank {rank}: stage {stage + 1} of {self.n_stages} done.",
+        )
 
-                # maxiter=1 for explicit schemes
-                if k == self.maxiter:
-                    if self.maxiter > 1:
-                        rank = self.particles.mpi_rank
-                        logger.info(
-                            f"rank {rank}: {k =}, maxiter={self.maxiter} reached! tol: {self._tol}, {n_not_converged[0] =}, {max_res =}",
-                        )
-                    # sort markers according to domain decomposition
-                    if self.mpi_sort == "each":
-                        self._sort_for_alpha(1.0, remove_ghost=True)
-                    break
-
-                # check for convergence
-                if n_not_converged[0] == 0:
-                    # sort markers according to domain decomposition
-                    if self.mpi_sort == "each":
-                        self._sort_for_alpha(1.0, remove_ghost=True)
-
-                    break
-
-            # print stage info
-            logger.debug(
-                f"rank {rank}: stage {stage + 1} of {self.n_stages} done.",
-            )
-
+    def finish_push(self):
+        """Final MPI sort of the push (for ``mpi_sort="last"``), after the last :meth:`push_stage`."""
         # sort markers according to domain decomposition
         if self.mpi_sort == "last":
             if self.particles.mpi_comm is not None and self.particles.mpi_size > 1:
