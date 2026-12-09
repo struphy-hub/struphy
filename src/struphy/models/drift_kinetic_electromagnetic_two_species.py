@@ -15,6 +15,11 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
     the ions, solved in the mixed-variable formulation with pullback (as in standard gyrokinetic particle-in-cell
     codes).
 
+    The mixed variables and the pullback after each time step follow :footcite:p:`Mishchenko2014,Kleiber2016`
+    (EUTERPE) and :footcite:p:`Mishchenko2019` (ORB5). The default time integration (``time_stepping="rk4"``) is
+    that of ORB5 :footcite:p:`Lanti2020`: explicit fourth-order Runge-Kutta for the markers and
+    :math:`A^s_\parallel`, with the potentials solved at every stage.
+
     Extends :class:`~struphy.models.DriftKineticElectrostaticTwoSpecies` by the parallel vector potential: the
     magnetic perturbation :math:`\delta \mathbf B = \nabla A_\parallel \times \mathbf b_0` in the guiding-center
     motion, the inductive parallel electric field :math:`-\partial_t A_\parallel` and the parallel Ampère law (no
@@ -49,7 +54,7 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         ``base_units`` and the charge/mass numbers.
     time_stepping : {"rk4", "split"}
         Time discretization (default: ``"rk4"``). ``"rk4"``: one propagator, explicit Runge-Kutta for all unknowns
-        with the potentials solved at every stage (as in EUTERPE/ORB5). ``"split"``: the propagators of
+        with the potentials solved at every stage (as in ORB5). ``"split"``: the propagators of
         :class:`~struphy.models.DriftKineticElectrostaticTwoSpecies` (with the magnetic perturbation in the pushers),
         the ideal Ohm's law for the symplectic part of :math:`A_\parallel` and the parallel Ampère law with the
         pullback, in operator splitting (first order in time, cheaper per step). The split scheme needs the
@@ -518,13 +523,13 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         r"""Electromagnetic drift kinetics with kinetic electrons in the potential formulation of standard
         gyrokinetic particle-in-cell codes (EUTERPE, ORB5): the quasi-neutrality equation for :math:`\phi` and the
         parallel Ampère law for :math:`A_\parallel` are solved at every time step (``time_stepping="split"``) or at
-        every Runge-Kutta stage (``time_stepping="rk4"``, as in these codes). The parallel Ampère law is
-        a constraint (the quasi-neutral limit has no evolution equation for :math:`E_\parallel`); it is solved in the
-        mixed-variable formulation with pullback (Mishchenko et al. 2014, Kleiber et al. 2016): the symplectic part
-        :math:`A^s_\parallel` evolves by the ideal Ohm's law :math:`\partial_t A^s_\parallel = -\mathbf b_0 \cdot
-        \nabla \phi`, the Hamiltonian part :math:`A^h_\parallel` solves an Ampère law with the skin term and is
-        moved into :math:`A^s_\parallel` after each step, which mitigates the cancellation problem of the
-        Hamiltonian formulation (:math:`A^s_\parallel = 0`). It is the reference for the field formulations
+        every Runge-Kutta stage (``time_stepping="rk4"``, as in ORB5 :footcite:p:`Lanti2020`). The parallel Ampère
+        law is a constraint (the quasi-neutral limit has no evolution equation for :math:`E_\parallel`); it is solved
+        in the mixed-variable formulation with pullback :footcite:p:`Mishchenko2014,Kleiber2016,Mishchenko2019`: the
+        symplectic part :math:`A^s_\parallel` evolves by the ideal Ohm's law :math:`\partial_t A^s_\parallel =
+        -\mathbf b_0 \cdot \nabla \phi`, the Hamiltonian part :math:`A^h_\parallel` solves an Ampère law with the
+        skin term and is moved into :math:`A^s_\parallel` after each step, which mitigates the cancellation problem
+        of the Hamiltonian formulation (:math:`A^s_\parallel = 0`). It is the reference for the field formulations
         :class:`~struphy.models.DriftKineticMaxwellTwoSpecies` (constrained or regularized). The time step of both
         explicit schemes is limited by the :math:`\omega_H` mode and the electron transit."""
 
