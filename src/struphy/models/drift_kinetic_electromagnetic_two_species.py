@@ -306,88 +306,15 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
     def doc_pde(cls):
         r"""**PDEs solved by model:**
 
-        Drift-kinetic equations for the ions and electrons, :math:`f_s(\mathbf X, v_\parallel, \mu, t)`,
-        :math:`s \in \{i, e\}`, in the physical parallel velocity :math:`v_\parallel`:
+        Drift-kinetic equations for the ions and electrons, :math:`f_s(\mathbf X, p_\parallel, \mu, t)`,
+        :math:`s \in \{i, e\}`, in the mixed variables: the parallel vector potential is split into a symplectic and a
+        Hamiltonian part, :math:`A_\parallel = A^s_\parallel + A^h_\parallel`, and the parallel velocity variable is
 
         .. math::
 
-            \frac{\partial f_s}{\partial t} + \left[ v_\parallel \frac{\mathbf B^*_s}{B^*_{\parallel,s}}
-            + \frac{\mathbf E^*_s \times \mathbf b_0}{B^*_{\parallel,s}} \right] \cdot \frac{\partial f_s}{\partial \mathbf X}
-            + \frac{1}{\varepsilon_s} \frac{\mathbf B^*_s \cdot \mathbf E^*_s}{B^*_{\parallel,s}}
-            \frac{\partial f_s}{\partial v_\parallel} = 0\,,
+            p_\parallel = v_\parallel + \frac{A^h_\parallel}{\varepsilon_s}\,,
 
-        with the electric and magnetic fields of the potentials :math:`\phi` and :math:`A_\parallel`,
-
-        .. math::
-
-            \mathbf E^*_s = -\nabla \phi - \frac{\partial A_\parallel}{\partial t} \mathbf b_0
-            - \varepsilon_s \mu \nabla |B_0|\,,\qquad
-            \mathbf B^*_s = \mathbf B_0 + \nabla A_\parallel \times \mathbf b_0
-            + \varepsilon_s v_\parallel \nabla \times \mathbf b_0\,,\qquad
-            B^*_{\parallel,s} = \mathbf b_0 \cdot \mathbf B^*_s\,.
-
-        Quasi-neutrality equation with the polarization of both species:
-
-        .. math::
-
-            -\nabla \cdot \left( P \frac{n_0}{|\mathbf B_0|^2} \left( \nabla_\perp \phi
-            + \alpha_\parallel \nabla_\parallel \phi \right) \right)
-            = \frac{1}{\varepsilon_i} \sum_s \frac{Z_s}{Z_i} \iint f_s B^*_{\parallel,s} \,\textrm d v_\parallel
-            \textrm d \mu\,,\qquad P = 1 + \frac{m_e n_e}{m_i n_i}\,.
-
-        Parallel Ampère law:
-
-        .. math::
-
-            -\nabla \cdot \nabla_\perp A_\parallel = \varepsilon_i \kappa_i^2 \sum_s \frac{Z_s}{Z_i}
-            \iint v_\parallel f_s B^*_{\parallel,s} \,\textrm d v_\parallel \textrm d \mu\,.
-
-        :math:`\mathbf B_0` is a static equilibrium field, :math:`\mathbf b_0 = \mathbf B_0/|\mathbf B_0|`,
-        :math:`n_0` the equilibrium (ion) density, :math:`\nabla_\perp = \nabla - \mathbf b_0 (\mathbf b_0 \cdot
-        \nabla)`, :math:`\nabla_\parallel \phi = \mathbf b_0 (\mathbf b_0 \cdot \nabla \phi)`, and
-        :math:`\varepsilon_s = 1/(\hat\Omega_{cs} \hat t)` has the sign of the charge. The parallel polarization
-        :math:`\alpha_\parallel \geq 0` (option ``alpha_par``, 0 in ``Options()``, 1 in the default parameter file)
-        regularizes the quasi-neutrality operator, which is degenerate along :math:`\mathbf b_0` for
-        :math:`\alpha_\parallel = 0`. The magnetic perturbation is :math:`\delta \mathbf B_\perp = \nabla
-        A_\parallel \times \mathbf b_0` (no :math:`\delta B_\parallel`).
-
-        **Field-theoretic Lagrangian.** The system follows from :math:`\delta \int L \,\textrm d t = 0` with
-
-        .. math::
-
-            L = &\sum_s \frac{m_s}{m_i} \int f_s \left[ \frac{1}{\varepsilon_s} \left( \mathbf A_0
-            + (A_\parallel + \varepsilon_s v_\parallel)\, \mathbf b_0 \right) \cdot \dot{\mathbf X}
-            - \frac{v_\parallel^2}{2} - \mu |B_0| - \frac{\phi}{\varepsilon_s} \right] \textrm d \Omega_s
-            \\
-            &+ \frac{1}{2} \int P \frac{n_0}{|\mathbf B_0|^2} \left( |\nabla_\perp \phi|^2
-            + \alpha_\parallel |\nabla_\parallel \phi|^2 \right) \textrm d \mathbf x
-            - \frac{1}{2 \varepsilon_i^2 \kappa_i^2} \int |\nabla_\perp A_\parallel|^2 \,\textrm d \mathbf x\,,
-
-        where :math:`\nabla \times \mathbf A_0 = \mathbf B_0`, :math:`\textrm d \Omega_s = B^*_{\parallel,s}
-        \,\textrm d \mathbf X \textrm d v_\parallel \textrm d \mu`, and the particle part is evaluated along the
-        phase-space trajectories :math:`(\mathbf X, v_\parallel)(t)`, which conserve :math:`f_s \,\textrm d
-        \Omega_s`. The factors :math:`\frac{m_s}{m_i \varepsilon_s} = \frac{Z_s}{Z_i \varepsilon_i}` are the charges.
-        The variations with respect to the trajectories give the guiding-center equations of motion above (with
-        :math:`\nabla \times (A_\parallel \mathbf b_0) \approx \nabla A_\parallel \times \mathbf b_0` in
-        :math:`\mathbf B^*_s`), with respect to :math:`\phi` the quasi-neutrality equation and with respect to
-        :math:`A_\parallel` the parallel Ampère law. The polarization term is linearized (long wavelengths,
-        equilibrium density).
-
-        **Mixed variables (the equations solved).** The parallel vector potential is split into a symplectic and a
-        Hamiltonian part, :math:`A_\parallel = A^s_\parallel + A^h_\parallel`, and the parallel velocity is replaced by
-        the mixed variable
-
-        .. math::
-
-            p_\parallel = v_\parallel + \frac{A^h_\parallel}{\varepsilon_s}\,.
-
-        In the Lagrangian, :math:`(A_\parallel + \varepsilon_s v_\parallel)\, \mathbf b_0 = (A^s_\parallel +
-        \varepsilon_s p_\parallel)\, \mathbf b_0` (only :math:`A^s_\parallel` in the symplectic part) and
-        :math:`\frac{v_\parallel^2}{2} = \frac{p_\parallel^2}{2} - \frac{p_\parallel A^h_\parallel}{\varepsilon_s}
-        + \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2}`, where the last term is taken with the equilibrium density,
-        like the polarization term: :math:`\sum_s \frac{m_s}{m_i} \int n_{0,s} \frac{(A^h_\parallel)^2}{2
-        \varepsilon_s^2} \textrm d \mathbf x`. The model solves the drift-kinetic equations for
-        :math:`f_s(\mathbf X, p_\parallel, \mu, t)`,
+        with the physical parallel velocity :math:`v_\parallel`. The distribution functions satisfy
 
         .. math::
 
@@ -404,58 +331,110 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
             \mathbf E^*_s = -\nabla \phi - \frac{\partial A^s_\parallel}{\partial t} \mathbf b_0
             - \varepsilon_s \mu \nabla |B_0| + p_\parallel \nabla A^h_\parallel\,,\qquad
             \mathbf B^*_s = \mathbf B_0 + \nabla A^s_\parallel \times \mathbf b_0
-            + \varepsilon_s p_\parallel \nabla \times \mathbf b_0\,,
+            + \varepsilon_s p_\parallel \nabla \times \mathbf b_0\,,\qquad
+            B^*_{\parallel,s} = \mathbf b_0 \cdot \mathbf B^*_s\,.
 
-        the ideal Ohm's law for the symplectic part,
+        Ideal Ohm's law for the symplectic part:
 
         .. math::
 
-            \frac{\partial A^s_\parallel}{\partial t} = -\mathbf b_0 \cdot \nabla \phi\,,
+            \frac{\partial A^s_\parallel}{\partial t} = -\mathbf b_0 \cdot \nabla \phi\,.
 
-        the quasi-neutrality equation above (integrated over :math:`p_\parallel`), and the parallel Ampère law with
-        the skin term for the Hamiltonian part,
+        Quasi-neutrality equation with the polarization of both species:
+
+        .. math::
+
+            -\nabla \cdot \left( P \frac{n_0}{|\mathbf B_0|^2} \left( \nabla_\perp \phi
+            + \alpha_\parallel \nabla_\parallel \phi \right) \right)
+            = \frac{1}{\varepsilon_i} \sum_s \frac{Z_s}{Z_i} \iint f_s B^*_{\parallel,s} \,\textrm d p_\parallel
+            \textrm d \mu\,,\qquad P = 1 + \frac{m_e n_e}{m_i n_i}\,.
+
+        Parallel Ampère law with the skin term for the Hamiltonian part:
 
         .. math::
 
             -\nabla \cdot \nabla_\perp \left( A^s_\parallel + A^h_\parallel \right)
             + \varepsilon_i \kappa_i^2 \sum_s \frac{Z_s}{Z_i} \frac{n_{0,s}}{\varepsilon_s} A^h_\parallel
             = \varepsilon_i \kappa_i^2 \sum_s \frac{Z_s}{Z_i} \iint p_\parallel f_s B^*_{\parallel,s}
-            \,\textrm d p_\parallel \textrm d \mu\,,
+            \,\textrm d p_\parallel \textrm d \mu\,.
 
-        with the equilibrium densities :math:`n_{0,i} = n_0` and :math:`n_{0,e} = Z_i n_0 / |Z_e|`. The current in
-        :math:`p_\parallel` exceeds the one in :math:`v_\parallel` by :math:`n_s A^h_\parallel / \varepsilon_s`; the
-        skin term cancels this excess up to :math:`(n_s - n_{0,s}) A^h_\parallel / \varepsilon_s`, which gives back
-        the Ampère law in :math:`v_\parallel`. Up to terms quadratic in :math:`A^h_\parallel` and terms of order
-        :math:`A^h_\parallel \nabla \times \mathbf b_0` (of the size of the neglected :math:`A_\parallel \nabla
-        \times \mathbf b_0` in :math:`\mathbf B^*_s`), the mixed system is the one in the physical variables, for any
-        split of :math:`A_\parallel`: :math:`A^h_\parallel = 0` is the :math:`v_\parallel` (symplectic) formulation
-        and :math:`A^s_\parallel = 0` the :math:`p_\parallel` (Hamiltonian) formulation, whose skin term and current
-        nearly cancel (cancellation problem). The ideal Ohm's law fixes the split; it is imposed and does not follow
-        from :math:`L`. With it, the parallel force of :math:`\phi` and the inductive force of :math:`A^s_\parallel` cancel in
-        :math:`\mathbf b_0 \cdot \mathbf E^*_s`, :math:`A^s_\parallel` carries the part of :math:`A_\parallel`
-        without parallel electric field, and :math:`A^h_\parallel` stays small.
-
-        **Pullback.** The split of :math:`A_\parallel` can be changed at any time at fixed :math:`v_\parallel`
-        (fixed distribution functions):
+        Pullback: the split of :math:`A_\parallel` is changed at fixed :math:`v_\parallel` (fixed distribution
+        functions),
 
         .. math::
 
             p_\parallel \leftarrow p_\parallel - \frac{A^h_\parallel}{\varepsilon_s}\,,\qquad
-            A^s_\parallel \leftarrow A^s_\parallel + A^h_\parallel\,,\qquad A^h_\parallel \leftarrow 0\,.
+            A^s_\parallel \leftarrow A^s_\parallel + A^h_\parallel\,,\qquad A^h_\parallel \leftarrow 0\,,
 
-        The model applies it after every time step: then :math:`A^s_\parallel` is the total :math:`A_\parallel` and
+        after every time step: then :math:`A^s_\parallel` is the total :math:`A_\parallel` and
         :math:`p_\parallel = v_\parallel` (up to the small :math:`A^h_\parallel` of the next Ampère solve).
 
-        **Conserved quantities** (static, uniform :math:`\mathbf B_0`, periodic boundaries): the energy, in the
-        physical variables (:math:`v_\parallel = p_\parallel` after the pullback),
+        :math:`\mathbf B_0` is a static equilibrium field, :math:`\mathbf b_0 = \mathbf B_0/|\mathbf B_0|`,
+        :math:`n_0` the equilibrium (ion) density, :math:`n_{0,i} = n_0` and :math:`n_{0,e} = Z_i n_0 / |Z_e|` the
+        equilibrium densities of the species, :math:`\nabla_\perp = \nabla - \mathbf b_0 (\mathbf b_0 \cdot \nabla)`,
+        :math:`\nabla_\parallel \phi = \mathbf b_0 (\mathbf b_0 \cdot \nabla \phi)`, and :math:`\varepsilon_s =
+        1/(\hat\Omega_{cs} \hat t)` has the sign of the charge. The parallel polarization :math:`\alpha_\parallel
+        \geq 0` (option ``alpha_par``, 0 in ``Options()``, 1 in the default parameter file) regularizes the
+        quasi-neutrality operator, which is degenerate along :math:`\mathbf b_0` for :math:`\alpha_\parallel = 0`. The
+        magnetic perturbation is :math:`\delta \mathbf B_\perp = \nabla A_\parallel \times \mathbf b_0` (no
+        :math:`\delta B_\parallel`).
+
+        The current in :math:`p_\parallel` exceeds the one in :math:`v_\parallel` by :math:`n_s A^h_\parallel /
+        \varepsilon_s`; the skin term cancels this excess up to :math:`(n_s - n_{0,s}) A^h_\parallel / \varepsilon_s`.
+        Up to terms quadratic in :math:`A^h_\parallel` and terms of order :math:`A^h_\parallel \nabla \times \mathbf
+        b_0` (of the size of the neglected :math:`A_\parallel \nabla \times \mathbf b_0` in :math:`\mathbf B^*_s`),
+        the system is the electromagnetic drift-kinetic system in :math:`v_\parallel` with :math:`A_\parallel =
+        A^s_\parallel + A^h_\parallel`, for any split: :math:`A^h_\parallel = 0` is the :math:`v_\parallel`
+        (symplectic) formulation and :math:`A^s_\parallel = 0` the :math:`p_\parallel` (Hamiltonian) formulation,
+        whose skin term and current nearly cancel (cancellation problem). The ideal Ohm's law fixes the split: the
+        parallel force of :math:`\phi` and the inductive force of :math:`A^s_\parallel` cancel in :math:`\mathbf b_0
+        \cdot \mathbf E^*_s`, :math:`A^s_\parallel` carries the part of :math:`A_\parallel` without parallel electric
+        field, and :math:`A^h_\parallel` stays small.
+
+        **Field-theoretic Lagrangian.** The equations for :math:`f_s`, :math:`\phi` and :math:`A^h_\parallel` follow
+        from :math:`\delta \int L \,\textrm d t = 0` with
 
         .. math::
 
-            \sum_s \frac{m_s}{m_i} \iiint f_s B^*_{\parallel,s} \left( \frac{v_\parallel^2}{2} + \mu |B_0| \right)
-            \textrm d v_\parallel \textrm d \mu \,\textrm d \mathbf x
-            + \frac{1}{2} \int P \frac{n_0}{|\mathbf B_0|^2} \left( |\nabla_\perp \phi|^2
+            L = &\sum_s \frac{m_s}{m_i} \int f_s \left[ \frac{1}{\varepsilon_s} \left( \mathbf A_0
+            + (A^s_\parallel + \varepsilon_s p_\parallel)\, \mathbf b_0 \right) \cdot \dot{\mathbf X}
+            - \frac{p_\parallel^2}{2} + \frac{p_\parallel A^h_\parallel}{\varepsilon_s} - \mu |B_0|
+            - \frac{\phi}{\varepsilon_s} \right] \textrm d \Omega_s
+            - \sum_s \frac{m_s}{m_i} \int n_{0,s} \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2} \,\textrm d \mathbf x
+            \\
+            &+ \frac{1}{2} \int P \frac{n_0}{|\mathbf B_0|^2} \left( |\nabla_\perp \phi|^2
             + \alpha_\parallel |\nabla_\parallel \phi|^2 \right) \textrm d \mathbf x
-            + \frac{1}{2 \varepsilon_i^2 \kappa_i^2} \int |\nabla_\perp A_\parallel|^2 \,\textrm d \mathbf x\,.
+            - \frac{1}{2 \varepsilon_i^2 \kappa_i^2} \int |\nabla_\perp (A^s_\parallel + A^h_\parallel)|^2
+            \,\textrm d \mathbf x\,,
+
+        where :math:`\nabla \times \mathbf A_0 = \mathbf B_0`, :math:`\textrm d \Omega_s = B^*_{\parallel,s}
+        \,\textrm d \mathbf X \textrm d p_\parallel \textrm d \mu`, and the particle part is evaluated along the
+        phase-space trajectories :math:`(\mathbf X, p_\parallel)(t)`, which conserve :math:`f_s \,\textrm d
+        \Omega_s`. The factors :math:`\frac{m_s}{m_i \varepsilon_s} = \frac{Z_s}{Z_i \varepsilon_i}` are the charges.
+        The variations with respect to the trajectories give the guiding-center equations of motion above (with
+        :math:`\nabla \times (A^s_\parallel \mathbf b_0) \approx \nabla A^s_\parallel \times \mathbf b_0` in
+        :math:`\mathbf B^*_s`), with respect to :math:`\phi` the quasi-neutrality equation and with respect to
+        :math:`A^h_\parallel` the parallel Ampère law. The polarization and skin terms are linearized (long
+        wavelengths, equilibrium densities). :math:`A^s_\parallel` is not varied: the ideal Ohm's law is imposed.
+
+        **Conserved quantities** (static, uniform :math:`\mathbf B_0`, periodic boundaries): the energy
+
+        .. math::
+
+            &\sum_s \frac{m_s}{m_i} \iiint f_s B^*_{\parallel,s} \left( \frac{p_\parallel^2}{2}
+            - \frac{p_\parallel A^h_\parallel}{\varepsilon_s} + \mu |B_0| \right)
+            \textrm d p_\parallel \textrm d \mu \,\textrm d \mathbf x
+            + \sum_s \frac{m_s}{m_i} \int n_{0,s} \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2} \,\textrm d \mathbf x
+            \\
+            &+ \frac{1}{2} \int P \frac{n_0}{|\mathbf B_0|^2} \left( |\nabla_\perp \phi|^2
+            + \alpha_\parallel |\nabla_\parallel \phi|^2 \right) \textrm d \mathbf x
+            + \frac{1}{2 \varepsilon_i^2 \kappa_i^2} \int |\nabla_\perp (A^s_\parallel + A^h_\parallel)|^2
+            \,\textrm d \mathbf x\,,
+
+        up to a term cubic in the perturbations, of order :math:`(n_s - n_{0,s}) A^h_\parallel \partial_t
+        A^s_\parallel`, since the ideal Ohm's law is imposed and not variational. After the pullback
+        (:math:`A^h_\parallel = 0`) it is the kinetic energy in :math:`p_\parallel = v_\parallel` plus the field
+        energies of :math:`\phi` and :math:`A_\parallel = A^s_\parallel`.
         """
 
     @classmethod
