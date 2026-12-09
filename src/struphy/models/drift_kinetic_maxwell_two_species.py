@@ -141,11 +141,18 @@ class DriftKineticMaxwellTwoSpecies(DriftKineticMaxwell):
     ## default parameters
 
     def generate_default_parameter_file(self, path=None, prompt=True):
-        r"""As for :class:`~struphy.models.DriftKineticMaxwell`, with the time step ``dt=1e-4``: with the real mass
-        ratio, the electron parallel response :math:`\frac{\Delta t^2}{4} c_{2,e} c_{3,e} \mathbb A_{\parallel,e}`
-        (:math:`c_{2,e} c_{3,e} = \kappa_e^2`, about 3.5e6 for the default units) dominates the Schur system of the
-        coupling step; it is a noisy particle matrix, and for ``dt=1e-2`` the Krylov solver does not converge. With
-        ``dt=1e-4`` it takes about 20 iterations.
+        r"""As for :class:`~struphy.models.DriftKineticMaxwell`, with
+
+        - the time step ``dt=1e-4``: with the real mass ratio, the electron parallel response
+          :math:`\frac{\Delta t^2}{4} c_{2,e} c_{3,e} \mathbb A_{\parallel,e}` (:math:`c_{2,e} c_{3,e} = \kappa_e^2`,
+          about 3.5e6 for the default units) dominates the Schur system of the coupling step; it is a noisy particle
+          matrix, and for ``dt=1e-2`` the Krylov solver does not converge;
+        - three time steps (``Tend=3e-4``), as for the other models;
+        - the solver tolerance ``tol=1e-12`` of the coupling step (about 50 iterations): :math:`\mathbf E` is
+          small compared with :math:`\tilde{\mathbf B}` and the Schur system is ill conditioned
+          (:math:`E_\parallel` is almost a constraint for ``alpha_par=0``), so the relative error of
+          :math:`\mathbf E` is far above the solver tolerance. With ``tol=1e-8`` it is about 1e-2 after three steps,
+          and round-off differences between machines are amplified to a few percent of ``en_E`` over longer runs.
 
         :meta private:
         """
@@ -154,7 +161,17 @@ class DriftKineticMaxwellTwoSpecies(DriftKineticMaxwell):
             lines = f.readlines()
         with open(params_path, "w") as f:
             for line in lines:
-                f.write("time_opts = Time(dt=1e-4)\n" if line.startswith("time_opts = Time(") else line)
+                if line.startswith("time_opts = Time("):
+                    f.write("time_opts = Time(dt=1e-4, Tend=3e-4)\n")
+                elif line.startswith("model.propagators.coupling.options = "):
+                    f.write("from struphy.linear_algebra.solver import SolverParameters\n\n")
+                    f.write(
+                        "model.propagators.coupling.options = model.propagators.coupling.Options(\n"
+                        "    solver_params=SolverParameters(tol=1e-12),\n"
+                        ")\n"
+                    )
+                else:
+                    f.write(line)
         return params_path
 
     ## documentation
