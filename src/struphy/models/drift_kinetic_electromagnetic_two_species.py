@@ -347,7 +347,7 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
             -\nabla \cdot \left( P \frac{n_0}{|\mathbf B_0|^2} \left( \nabla_\perp \phi
             + \alpha_\parallel \nabla_\parallel \phi \right) \right)
             = \frac{1}{\varepsilon_i} \sum_s \frac{Z_s}{Z_i} \iint f_s B^*_{\parallel,s} \,\textrm d p_\parallel
-            \textrm d \mu\,,\qquad P = 1 + \frac{m_e n_e}{m_i n_i}\,.
+            \textrm d \mu\,,\qquad P = 1 + \frac{m_e n_{0,e}}{m_i n_{0,i}}\,.
 
         Parallel Ampère law with the skin term for the Hamiltonian part:
 
@@ -381,9 +381,9 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
 
         The current in :math:`p_\parallel` exceeds the one in :math:`v_\parallel` by :math:`n_s A^h_\parallel /
         \varepsilon_s`; the skin term cancels this excess up to :math:`(n_s - n_{0,s}) A^h_\parallel / \varepsilon_s`.
-        Up to terms quadratic in :math:`A^h_\parallel` and terms of order :math:`A^h_\parallel \nabla \times \mathbf
-        b_0` (of the size of the neglected :math:`A_\parallel \nabla \times \mathbf b_0` in :math:`\mathbf B^*_s`),
-        the system is the electromagnetic drift-kinetic system in :math:`v_\parallel` with :math:`A_\parallel =
+        Up to this term (quadratic in the perturbations), terms quadratic in :math:`A^h_\parallel` and terms of order
+        :math:`A^h_\parallel \nabla \times \mathbf b_0` (of the size of the neglected :math:`A_\parallel \nabla \times
+        \mathbf b_0` in :math:`\mathbf B^*_s`), the system is the electromagnetic drift-kinetic system in :math:`v_\parallel` with :math:`A_\parallel =
         A^s_\parallel + A^h_\parallel`, for any split: :math:`A^h_\parallel = 0` is the :math:`v_\parallel`
         (symplectic) formulation and :math:`A^s_\parallel = 0` the :math:`p_\parallel` (Hamiltonian) formulation,
         whose skin term and current nearly cancel (cancellation problem). The ideal Ohm's law fixes the split: the
@@ -421,7 +421,7 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
 
         .. math::
 
-            &\sum_s \frac{m_s}{m_i} \iiint f_s B^*_{\parallel,s} \left( \frac{p_\parallel^2}{2}
+            W = &\sum_s \frac{m_s}{m_i} \iiint f_s B^*_{\parallel,s} \left( \frac{p_\parallel^2}{2}
             - \frac{p_\parallel A^h_\parallel}{\varepsilon_s} + \mu |B_0| \right)
             \textrm d p_\parallel \textrm d \mu \,\textrm d \mathbf x
             + \sum_s \frac{m_s}{m_i} \int n_{0,s} \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2} \,\textrm d \mathbf x
@@ -431,10 +431,18 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
             + \frac{1}{2 \varepsilon_i^2 \kappa_i^2} \int |\nabla_\perp (A^s_\parallel + A^h_\parallel)|^2
             \,\textrm d \mathbf x\,,
 
-        up to a term cubic in the perturbations, of order :math:`(n_s - n_{0,s}) A^h_\parallel \partial_t
-        A^s_\parallel`, since the ideal Ohm's law is imposed and not variational. After the pullback
-        (:math:`A^h_\parallel = 0`) it is the kinetic energy in :math:`p_\parallel = v_\parallel` plus the field
-        energies of :math:`\phi` and :math:`A_\parallel = A^s_\parallel`.
+        up to a term cubic in the perturbations, since the ideal Ohm's law is imposed and not variational:
+
+        .. math::
+
+            \frac{\textrm d W}{\textrm d t} = \sum_s \frac{m_s}{m_i \varepsilon_s^2} \int (n_s - n_{0,s})
+            A^h_\parallel \frac{\partial A^s_\parallel}{\partial t} \,\textrm d \mathbf x\,,
+
+        where :math:`W` is the energy above and :math:`n_s = \iint f_s B^*_{\parallel,s} \,\textrm d p_\parallel
+        \textrm d \mu`. The pullback changes :math:`W` by the cubic term :math:`\sum_s \frac{m_s}{m_i} \int (n_s -
+        n_{0,s}) \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2} \textrm d \mathbf x`. The tracked scalars are :math:`W`
+        at :math:`A^h_\parallel = 0`: the kinetic energy in :math:`p_\parallel` plus the field energies of
+        :math:`\phi` and :math:`A^s_\parallel`.
         """
 
     @classmethod
