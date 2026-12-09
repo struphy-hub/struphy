@@ -263,6 +263,41 @@ def check_removed_kernel_options(options):
             )
 
 
+def warn_deprecated_model_option(options):
+    """Warn if the deprecated option ``model`` is set in the options of a variational propagator. The variant is a
+    constructor argument of the propagator now, fixed by the model (:func:`check_deprecated_model_option` checks that
+    both agree).
+
+    Parameters
+    ----------
+    options : OptionsBase
+        Options of a variational propagator with the (deprecated) field ``model``.
+    """
+    if options.model is not None:
+        logger.warning(
+            f"The option 'model' of {type(options).__qualname__} is deprecated and ignored: the variant "
+            f"model='{options.model}' is set by the model (constructor argument of the propagator)."
+        )
+
+
+def check_deprecated_model_option(propagator):
+    """Raise an error if the deprecated option ``model`` of a variational propagator (e.g. from an old parameter
+    file or old run metadata) differs from the variant the model passed to the propagator's constructor.
+
+    Parameters
+    ----------
+    propagator : Propagator
+        A variational propagator with the attribute ``model`` and the (deprecated) option ``model``.
+    """
+    old = propagator.options.model
+    if old is not None and old != propagator.model:
+        raise ValueError(
+            f"{type(propagator).__name__}.Options(model='{old}') does not match the variant model='{propagator.model}' "
+            "of the model. The option 'model' is deprecated: the variant is set by the model; remove it from the "
+            "options."
+        )
+
+
 def velocity_mass(propagator, u_space: str, rho_field=None):
     r"""Mass matrix of the inertia of a velocity :math:`\tilde{\mathbf U}` in ``u_space``, for the propagators of the
     linear and perturbative models: :math:`\mathbb M^{\alpha}_{\rho_0}` (``mass_ops.M{alpha}n``), or the mass matrix

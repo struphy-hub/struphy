@@ -3251,7 +3251,8 @@ def alfven_schur_preconditioner(propagator, unmet: list[str], u_space: str = "H1
     Parameters
     ----------
     propagator : Propagator
-        The propagator, with the options ``schur_precond``, ``solver`` and ``exb_correction``.
+        The propagator, with the options ``schur_precond``, ``solver`` (or the attribute ``_solver`` if it is
+        resolved in ``allocate()``) and ``exb_correction``.
     unmet : list[str]
         Requirements of the propagator that do not hold (e.g. ``'model="linear"'``).
     u_space : str
@@ -3269,7 +3270,9 @@ def alfven_schur_preconditioner(propagator, unmet: list[str], u_space: str = "H1
     if options.schur_precond != "StiffnessPreconditioner":
         return None
     unmet = list(unmet)
-    if options.solver not in ("pcg", "pbicgstab", "rpbicgstab"):
+    # the solver resolved in allocate() if its default depends on the variant of the propagator
+    solver = getattr(propagator, "_solver", None) or options.solver
+    if solver not in ("pcg", "pbicgstab", "rpbicgstab"):
         unmet += ['solver="pcg", "pbicgstab" or "rpbicgstab"']
     if propagator.derham.with_local_projectors:
         unmet += ["the global commuting projectors"]

@@ -27,7 +27,7 @@ from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
-from struphy.propagators.utils import VelocityMass
+from struphy.propagators.utils import VelocityMass, check_deprecated_model_option, warn_deprecated_model_option
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
@@ -212,6 +212,8 @@ class VariationalPBEvolve(Propagator):
             assert new.space == "Hdiv"
             self._b = new
 
+    OptsModel = Literal["full_p", "linear", "perturbative"]
+
     def __init__(
         self,
         div_u: FEECVariable = None,
@@ -219,6 +221,7 @@ class VariationalPBEvolve(Propagator):
         pt3: FEECVariable = None,
         bt2: FEECVariable = None,
         rho: FEECVariable = None,
+        model: OptsModel = "full_p",
     ):
         r"""
         Parameters
@@ -237,10 +240,15 @@ class VariationalPBEvolve(Propagator):
             Density perturbation :math:`\tilde\rho` (``"L2"`` space, not updated) of the mass matrix
             :math:`\mathbb M^2_\rho` (total density :math:`\rho_0 + \tilde\rho`) of a velocity in ``"Hdiv"``;
             None for :math:`\mathbb M^2_{\rho_0}`. Not used for a velocity in ``"H1vec"``.
+
+        model : {"full_p", "linear", "perturbative"}, default="full_p"
+            Variant of the propagator, fixed by the model.
         """
         assert rho is None or (isinstance(rho, FEECVariable) and rho.space == "L2")
         self._rho = rho
+        check_option(model, self.OptsModel)
         self.variables = self.Variables()
+        self.model = model
         self.div_u = div_u
         self.u2 = u2
         self.pt3 = pt3
@@ -252,8 +260,9 @@ class VariationalPBEvolve(Propagator):
 
         Parameters
         ----------
-        model : {"full_p", "linear", "perturbative"}, default="full_p"
-            Pressure-magnetic coupled model variant.
+        model : str, default=None
+            Deprecated and ignored: the variant is the constructor argument ``model``, set by the model. A value
+            that differs from it raises an error.
         gamma : float, default=5/3
             Adiabatic index.
         weights : {"frozen", "midpoint"}, default=None
@@ -289,11 +298,10 @@ class VariationalPBEvolve(Propagator):
 
         # specific literals
         OptsSchurPrecond = Literal["MassMatrixPreconditioner", "StiffnessPreconditioner"]
-        OptsModel = Literal["full_p", "linear", "perturbative"]
         OptsWeights = Literal["frozen", "midpoint"]
         OptsSolver = Literal["pcg", "pcg_sr", "cg", "pbicgstab", "rpbicgstab"]
         # propagator options
-        model: OptsModel = "full_p"
+        model: str = None
         gamma: float = 5.0 / 3.0
         weights: OptsWeights = None
         solver: OptsSolver = None
@@ -305,19 +313,12 @@ class VariationalPBEvolve(Propagator):
 
         def __post_init__(self):
             # checks
-            check_option(self.model, self.OptsModel)
-            if self.weights is None:
-                self.weights = "midpoint" if self.model == "perturbative" else "frozen"
-            check_option(self.weights, self.OptsWeights)
-            assert self.model == "perturbative" or self.weights == "frozen", (
-                'weights="midpoint" is only available for model="perturbative".'
-            )
-            if self.solver is None:
-                self.solver = "rpbicgstab" if self.weights == "midpoint" else "pcg"
-            check_option(self.solver, self.OptsSolver)
-            assert self.weights == "frozen" or self.solver in ("pbicgstab", "rpbicgstab"), (
-                f'weights="midpoint" needs solver="rpbicgstab" or "pbicgstab" (not symmetric), got {self.solver!r}.'
-            )
+            warn_deprecated_model_option(self)
+            # the defaults of weights and solver depend on the variant and are resolved in allocate()
+            if self.weights is not None:
+                check_option(self.weights, self.OptsWeights)
+            if self.solver is not None:
+                check_option(self.solver, self.OptsSolver)
             check_option(self.precond, LiteralOptions.OptsMassPrecond)
             check_option(self.schur_precond, self.OptsSchurPrecond)
 
@@ -342,12 +343,26 @@ class VariationalPBEvolve(Propagator):
 
     @profile
     def allocate(self):
-        self._model = self.options.model
+        check_deprecated_model_option(self)
+        self._model = self.model
         self._lin_solver = self.options.solver_params
         self._nonlin_solver = self.options.nonlin_solver
         self._linearize = self.options.nonlin_solver.linearize
         self._gamma = self.options.gamma
-        self._midpoint = self.options.weights == "midpoint"
+        weights = self.options.weights
+        if weights is None:
+            weights = "midpoint" if self._model == "perturbative" else "frozen"
+        assert self._model == "perturbative" or weights == "frozen", (
+            'weights="midpoint" is only available for model="perturbative".'
+        )
+        solver = self.options.solver
+        if solver is None:
+            solver = "rpbicgstab" if weights == "midpoint" else "pcg"
+        assert weights == "frozen" or solver in ("pbicgstab", "rpbicgstab"), (
+            f'weights="midpoint" needs solver="rpbicgstab" or "pbicgstab" (not symmetric), got {solver!r}.'
+        )
+        self._solver = solver
+        self._midpoint = weights == "midpoint"
 
         if self.div_u is None:
             self._divu = None
@@ -814,7 +829,7 @@ class VariationalPBEvolve(Propagator):
 
         self._inv_Jacobian = SchurSolverFull(
             self._Jacobian,
-            self.options.solver,
+            self._solver,
             # fixed (linear) preconditioner: an inner iterative solve is expensive and not a linear operator
             pc=self._Mrho_pc,
             tol=self._lin_solver.tol,

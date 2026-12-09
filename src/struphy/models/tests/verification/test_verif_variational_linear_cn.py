@@ -53,7 +53,7 @@ def _picard_step(model):
     pb.variables.u = model.mhd.velocity
     pb.variables.p = model.mhd.pressure
     pb.variables.b = model.em_fields.b_field
-    pb.options = pb.Options(model="linear", solver_params=SOLVER, nonlin_solver=NONLIN)
+    pb.options = pb.Options(solver_params=SOLVER, nonlin_solver=NONLIN)
     pb.allocate()
     return pb
 
@@ -267,11 +267,9 @@ def test_no_wall_mode(mpi_out_folder: str):
     model = VariationalLinearMHD(u_space="Hdiv", with_viscosity=False, with_resistivity=False)
     props = model.propagators
     lin = SolverParameters(tol=1e-12, maxiter=5000)
-    props.variat_dens.options = props.variat_dens.Options(model="linear", gamma=GAMMA)
+    props.variat_dens.options = props.variat_dens.Options(gamma=GAMMA)
     props.variat_lin_alfven.options = props.variat_lin_alfven.Options(weights="midpoint", solver_params=lin)
-    props.variat_lin_sound.options = props.variat_lin_sound.Options(
-        model="linear_p", gamma=GAMMA, weights="midpoint", solver_params=lin
-    )
+    props.variat_lin_sound.options = props.variat_lin_sound.Options(gamma=GAMMA, weights="midpoint", solver_params=lin)
     sim = Simulation(
         model=model,
         env=EnvironmentOptions(out_folders=mpi_out_folder, sim_folder="wall"),

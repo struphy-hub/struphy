@@ -33,9 +33,9 @@ def test_variational_qb_evolve_step(linearize: bool, info: bool, name: str):
     for other in ("variat_dens", "variat_viscous", "variat_resist", "variat_sound"):
         prop = getattr(model.propagators, other, None)
         if prop is not None:
-            prop.options = prop.Options(model="linear_q")
+            prop.options = prop.Options()
     if hasattr(model.propagators, "variat_alfven"):
-        model.propagators.variat_alfven.options = model.propagators.variat_alfven.Options(model="linear")
+        model.propagators.variat_alfven.options = model.propagators.variat_alfven.Options()
     prop = getattr(model.propagators, name)
     prop.options = prop.Options(
         model="linear" if name == "variat_alfven" else "linear_q",

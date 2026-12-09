@@ -25,7 +25,11 @@ from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
-from struphy.propagators.utils import HdivDensityOperators
+from struphy.propagators.utils import (
+    HdivDensityOperators,
+    check_deprecated_model_option,
+    warn_deprecated_model_option,
+)
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
@@ -148,7 +152,19 @@ class VariationalDensityEvolve(Propagator):
             assert new.space in ("H1vec", "Hdiv")
             self._u = new
 
-    def __init__(self, s: FEECVariable = None, divdiv_alpha: float = 0.0):
+    OptsModel = Literal[
+        "pressureless",
+        "barotropic",
+        "full",
+        "full_p",
+        "full_q",
+        "linear",
+        "perturbative",
+        "linear_q",
+        "perturbative_q",
+    ]
+
+    def __init__(self, s: FEECVariable = None, divdiv_alpha: float = 0.0, model: OptsModel = "barotropic"):
         """
         Parameters
         ----------
@@ -159,11 +175,16 @@ class VariationalDensityEvolve(Propagator):
         divdiv_alpha : float, default=0.0
             Coefficient of the div-div regularization of the kinetic energy (a parameter of the model, the same in
             all its variational propagators), see :func:`~struphy.feec.variational_utilities.kinetic_metric`.
+
+        model : {"pressureless", "barotropic", "full", "full_p", "full_q", "linear", "perturbative", "linear_q", "perturbative_q"}, default="barotropic"
+            Density/thermodynamic variant, fixed by the model.
         """
         assert divdiv_alpha >= 0.0, f"divdiv_alpha must be non-negative, got {divdiv_alpha}."
+        check_option(model, self.OptsModel)
         self.variables = self.Variables()
         self.s = s
         self.divdiv_alpha = divdiv_alpha
+        self.model = model
 
     @dataclass(repr=False)
     class Options(OptionsBase):
@@ -171,8 +192,9 @@ class VariationalDensityEvolve(Propagator):
 
         Parameters
         ----------
-        model : {"pressureless", "barotropic", "full", "full_p", "full_q", "linear", "perturbative", "linear_q", "perturbative_q"}, default="barotropic"
-            Density/thermodynamic model variant.
+        model : str, default=None
+            Deprecated and ignored: the variant is the constructor argument ``model``, set by the model. A value
+            that differs from it raises an error.
         gamma : float, default=5/3
             Adiabatic index.
         solver : LiteralOptions.OptsSymmSolver, default="pcg"
@@ -188,7 +210,7 @@ class VariationalDensityEvolve(Propagator):
         weights : {"frozen", "midpoint"}, default=None
             Density weight of the transport operator: at :math:`t^n` (``"frozen"``, first order in time) or at
             :math:`t^{n+1/2}` (``"midpoint"``, symmetric step, second order in a Strang splitting). None gives
-            ``"midpoint"`` for ``model="perturbative"`` and ``"frozen"`` otherwise. Not used by the linear models
+            ``"midpoint"`` for the variant ``model="perturbative"`` and ``"frozen"`` otherwise. Not used by the linear models
             (``"linear"``, ``"linear_q"``), whose weight is the equilibrium density.
         solver_params : SolverParameters, default=None
             Linear-solver controls. The solves are done for normalized right-hand sides, so ``tol`` is relative.
@@ -199,20 +221,9 @@ class VariationalDensityEvolve(Propagator):
         """
 
         # specific literals
-        OptsModel = Literal[
-            "pressureless",
-            "barotropic",
-            "full",
-            "full_p",
-            "full_q",
-            "linear",
-            "perturbative",
-            "linear_q",
-            "perturbative_q",
-        ]
         OptsJacobianSolver = Literal["pbicgstab", "rpbicgstab", "gmres"]
         # propagator options
-        model: OptsModel = "barotropic"
+        model: str = None
         gamma: float = 5.0 / 3.0
         solver: LiteralOptions.OptsSymmSolver = "pcg"
         precond: LiteralOptions.OptsMassPrecond = "MassMatrixPreconditioner"
@@ -223,10 +234,9 @@ class VariationalDensityEvolve(Propagator):
 
         def __post_init__(self):
             # checks
-            check_option(self.model, self.OptsModel)
-            if self.weights is None:
-                self.weights = "midpoint" if self.model == "perturbative" else "frozen"
-            check_option(self.weights, LiteralOptions.OptsTimeWeights)
+            warn_deprecated_model_option(self)
+            if self.weights is not None:
+                check_option(self.weights, LiteralOptions.OptsTimeWeights)
             check_option(self.jacobian_solver, self.OptsJacobianSolver)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsMassPrecond)
@@ -252,15 +262,19 @@ class VariationalDensityEvolve(Propagator):
 
     @profile
     def allocate(self):
-        if self.options.model == "full":
+        check_deprecated_model_option(self)
+        if self.model == "full":
             assert self.s is not None
 
-        self._model = self.options.model
+        self._model = self.model
         self._gamma = self.options.gamma
         self._lin_solver = self.options.solver_params
         self._nonlin_solver = self.options.nonlin_solver
         self._linearize = self.options.nonlin_solver.linearize
-        self._midpoint = self.options.weights == "midpoint"
+        weights = self.options.weights
+        if weights is None:
+            weights = "midpoint" if self._model == "perturbative" else "frozen"
+        self._midpoint = weights == "midpoint"
 
         self._info = self.options.nonlin_solver.info and (MPI.COMM_WORLD.Get_rank() == 0)
 
