@@ -383,8 +383,8 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         \varepsilon_s`; the skin term cancels this excess up to :math:`(n_s - n_{0,s}) A^h_\parallel / \varepsilon_s`.
         Up to this term (quadratic in the perturbations), terms quadratic in :math:`A^h_\parallel` and terms of order
         :math:`A^h_\parallel \nabla \times \mathbf b_0` (of the size of the neglected :math:`A_\parallel \nabla \times
-        \mathbf b_0` in :math:`\mathbf B^*_s`), the system is the electromagnetic drift-kinetic system in :math:`v_\parallel` with :math:`A_\parallel =
-        A^s_\parallel + A^h_\parallel`, for any split: :math:`A^h_\parallel = 0` is the :math:`v_\parallel`
+        \mathbf b_0` in :math:`\mathbf B^*_s`), the system is the electromagnetic drift-kinetic system in
+        :math:`v_\parallel` with :math:`A_\parallel = A^s_\parallel + A^h_\parallel`, for any split: :math:`A^h_\parallel = 0` is the :math:`v_\parallel`
         (symplectic) formulation and :math:`A^s_\parallel = 0` the :math:`p_\parallel` (Hamiltonian) formulation,
         whose skin term and current nearly cancel (cancellation problem). The ideal Ohm's law fixes the split: the
         parallel force of :math:`\phi` and the inductive force of :math:`A^s_\parallel` cancel in :math:`\mathbf b_0
