@@ -51,7 +51,7 @@ def _omega(kappa, alpha_par, bx=0.0):
     ) ** 0.5
 
 
-def _signal(kappa, alpha_par, bx, dt, n_steps):
+def _signal(kappa, alpha_par, bx, dt, n_steps, time_stepping="rk4"):
     """Time series of en_phi and en_A (normalized) and the relative change of the total energy."""
     from struphy import (
         DerhamOptions,
@@ -72,6 +72,7 @@ def _signal(kappa, alpha_par, bx, dt, n_steps):
         mass_number=1.0,
         mass_number_e=1.0 / MASS_RATIO,
         epsilon_e=-EPSILON / MASS_RATIO,
+        time_stepping=time_stepping,
     )
     cold = dict(vth_para=(VTH, None), vth_perp=(VTH, None), B0=1.0)
     for species in (model.kinetic_ions, model.kinetic_electrons):
@@ -82,11 +83,19 @@ def _signal(kappa, alpha_par, bx, dt, n_steps):
         maxwellians.GyroMaxwellian2D(n=(1.0, perturbations.ModesCos(ls=(1,), ns=(1,), amps=(AMP,))), **cold)
     )
     model.kinetic_electrons.var.add_initial_condition(maxwellians.GyroMaxwellian2D(n=(1.0, None), **cold))
-    prop = model.propagators.pullback
+    props = model.propagators
     sp = SolverParameters(tol=1e-12, maxiter=3000)
-    prop.options = prop.Options(
-        alpha_par=alpha_par, poisson_solver_params=sp, ampere_solver_params=sp, mass_solver_params=sp
-    )
+    if time_stepping == "rk4":
+        props.pullback.options = props.pullback.Options(
+            alpha_par=alpha_par, poisson_solver_params=sp, ampere_solver_params=sp, mass_solver_params=sp
+        )
+    else:
+        props.gc_poisson.options = props.gc_poisson.Options(which_geometry=None, alpha_par=alpha_par, solver_params=sp)
+        for name in ("push_bxe", "push_bxe_e", "push_parallel", "push_parallel_e"):
+            getattr(props, name).options = getattr(props, name).Options(algo="explicit")
+        props.ohm.options = props.ohm.Options(solver_params=sp)
+        props.ampere.options = props.ampere.Options(solver_params=sp, mass_solver_params=sp)
+    names = list(vars(props))
     Simulation(
         model=model,
         domain=domains.Cuboid(r1=LX, r2=1.0, r3=LZ),
@@ -110,7 +119,9 @@ def _signal(kappa, alpha_par, bx, dt, n_steps):
     energy_0 = total_energy()
     en_phi, en_a = [model._compute_en_phi()], [model._compute_en_A()]
     for _ in range(n_steps):
-        prop(dt)
+        # Lie-Trotter splitting in the splitting order (a single propagator for rk4)
+        for name in names:
+            getattr(props, name)(dt)
         en_phi.append(model._compute_en_phi())
         en_a.append(model._compute_en_A())
     t = dt * np.arange(n_steps + 1)
@@ -118,25 +129,29 @@ def _signal(kappa, alpha_par, bx, dt, n_steps):
 
 
 @pytest.mark.parametrize(
-    "kappa, alpha_par, bx, dt, n_steps",
+    "time_stepping, kappa, alpha_par, bx, dt, n_steps",
     [
         # nearly electrostatic: the (regularized) omega_H mode, omega = 2.42
-        (0.1, 1.0, 0.0, 0.02, 200),
+        ("rk4", 0.1, 1.0, 0.0, 0.02, 200),
+        ("split", 0.1, 1.0, 0.0, 0.02, 200),
         # inertial Alfven wave, omega = 0.488 (the regularization changes it by 3 %)
-        (6.0, 1.0, 0.0, 0.05, 300),
+        ("rk4", 6.0, 1.0, 0.0, 0.05, 300),
+        ("split", 6.0, 1.0, 0.0, 0.05, 300),
         # standard quasi-neutrality operator, B0 tilted against the grid (no k_perp = 0 mode), omega = 1.06
-        (6.0, 0.0, 0.3, 0.05, 300),
+        # (rk4 only: the split scheme is unstable for alpha_par = 0)
+        ("rk4", 6.0, 0.0, 0.3, 0.05, 300),
     ],
 )
-def test_inertial_alfven_wave(kappa, alpha_par, bx, dt, n_steps):
+def test_inertial_alfven_wave(time_stepping, kappa, alpha_par, bx, dt, n_steps):
     """The frequency of the potentials (en_phi, en_A ~ cos^2(omega t)) matches the dispersion relation to 2 %; the
-    explicit RK4 step with pullback conserves the total energy up to 2 % (time discretization and noise)."""
+    explicit RK4 step with pullback conserves the total energy up to 2 %, the first-order split scheme up to 3 %
+    (time discretization and noise)."""
     omega = _omega(kappa, alpha_par, bx)
-    t, en_phi, en_a, energy_change = _signal(kappa, alpha_par, bx, dt, n_steps)
+    t, en_phi, en_a, energy_change = _signal(kappa, alpha_par, bx, dt, n_steps, time_stepping)
     omega_phi = _fit(t, en_phi / en_phi[0], (2 * omega,))[0] / 2
     assert abs(omega_phi / omega - 1.0) < 0.02, (omega_phi, omega)
     if kappa > 1.0:
         # the magnetic energy oscillates with the same frequency
         omega_a = _fit(t, en_a / en_a.max(), (2 * omega,))[0] / 2
         assert abs(omega_a / omega - 1.0) < 0.02, (omega_a, omega)
-    assert abs(energy_change) < 2e-2, energy_change
+    assert abs(energy_change) < (2e-2 if time_stepping == "rk4" else 3e-2), energy_change

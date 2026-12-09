@@ -77,7 +77,9 @@ parent by new terms of the equations and inherits its species, propagators and s
 
   * :class:`~struphy.models.DriftKineticElectrostaticAdiabatic`
   * :class:`~struphy.models.DriftKineticElectrostaticTwoSpecies`
-  * :class:`~struphy.models.DriftKineticElectromagneticTwoSpecies`
+
+    * :class:`~struphy.models.DriftKineticElectromagneticTwoSpecies`
+
   * :class:`~struphy.models.DriftKineticMaxwell`
 
     * :class:`~struphy.models.DriftKineticMaxwellTwoSpecies`

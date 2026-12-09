@@ -4,21 +4,23 @@ import logging
 from dataclasses import dataclass
 
 import cunumpy as xp
-from feectools.linalg.solvers import inverse
 from line_profiler import profile
 
-from struphy.feec import preconditioner
 from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable
 from struphy.ode.utils import ButcherTableau
 from struphy.pic.accumulation.particles_to_grid import ParticlesToGrid
 from struphy.pic.pushing.kernels.push_gc_em_pullback_stage import push_gc_em_pullback_stage
-from struphy.pic.pushing.kernels.push_gc_pullback import push_gc_pullback
 from struphy.pic.pushing.pusher import Pusher
 from struphy.propagators.base import Propagator
 from struphy.propagators.gyrokinetic_poisson_solve import GyrokineticPoissonSolve
-from struphy.propagators.implicit_diffusion import ImplicitDiffusion
+from struphy.propagators.utils import (
+    MagneticPerturbationProjection,
+    MarkerParallelShift,
+    ParallelAmpereSolver,
+    ParallelGradientProjection,
+)
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
@@ -99,8 +101,10 @@ class DriftKineticPullbackRK4(Propagator):
     weight :math:`\sqrt g\, \hat{\mathbf b}_0` (contravariant components), i.e. the weak form of
     :math:`\mathbf b_0 \cdot \nabla \phi`. The first two systems are solved with
     :class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve` (without adiabatic electrons,
-    ``which_geometry=None``) and :class:`~struphy.propagators.implicit_diffusion.ImplicitDiffusion` (variable
-    :math:`\mathbf a^s` before the solve, :math:`\mathbf a^s + \mathbf a^h` after it). The markers move with the
+    ``which_geometry=None``) and :class:`~struphy.propagators.utils.ParallelAmpereSolver`, the projection with
+    :class:`~struphy.propagators.utils.ParallelGradientProjection` (the same building blocks as the split
+    propagators :class:`~struphy.propagators.ideal_ohm_apar.IdealOhmApar` and
+    :class:`~struphy.propagators.parallel_ampere_pullback.ParallelAmperePullback`). The markers move with the
     kernel :func:`~struphy.pic.pushing.kernels.push_gc_em_pullback_stage.push_gc_em_pullback_stage_kernels.push_gc_em_pullback_stage`,
     which evaluates :math:`\partial_t A^s_\parallel` as the spline of :math:`\dot{\mathbf a}^s`. The skin term uses
     the density :math:`n_0` of the MHD equilibrium: the background densities of the species must be :math:`n_0`
@@ -113,8 +117,12 @@ class DriftKineticPullbackRK4(Propagator):
     and :math:`\mathbf a^s` of that stage, and :math:`\dot{\mathbf a}^s` is computed (a mass-matrix solve). After the
     last stage, :math:`\mathbf a^h` is solved once more and the pullback is applied:
     :math:`\mathbf a^s \leftarrow \mathbf a^s + \mathbf a^h`, :math:`u_{\parallel,p} \leftarrow u_{\parallel,p} -
-    A^h_\parallel(\boldsymbol \eta_p) / \varepsilon_s`. The variable ``a_par`` holds :math:`\mathbf a^s` (after
-    the pullback, the total :math:`A_\parallel` up to the small rest :math:`\mathbf a^h` of the next solve). The
+    A^h_\parallel(\boldsymbol \eta_p) / \varepsilon_s`
+    (:class:`~struphy.propagators.utils.MarkerParallelShift`). The variable ``a_par`` holds :math:`\mathbf a^s` (after
+    the pullback, the total :math:`A_\parallel` up to the small rest :math:`\mathbf a^h` of the next solve), and
+    ``b_field`` the projection of :math:`\nabla A^s_\parallel \times \mathbf b_0` into :math:`V^2_h`
+    (:class:`~struphy.propagators.utils.MagneticPerturbationProjection`, for the output; the kernel evaluates
+    :math:`\nabla A^s_\parallel \times \mathbf b_0` directly). The
     scheme is explicit: the time step is limited by the fastest mode, the :math:`\omega_H` mode
     (:math:`\alpha_\parallel = 0`) or the electron transit.
 
@@ -144,6 +152,7 @@ class DriftKineticPullbackRK4(Propagator):
             self._electrons: PICVariable = None
             self._phi: FEECVariable = None
             self._a_par: FEECVariable = None
+            self._b_field: FEECVariable = None
 
         @property
         def ions(self) -> PICVariable:
@@ -184,6 +193,16 @@ class DriftKineticPullbackRK4(Propagator):
             assert isinstance(new, FEECVariable)
             assert new.space == "H1"
             self._a_par = new
+
+        @property
+        def b_field(self) -> FEECVariable:
+            return self._b_field
+
+        @b_field.setter
+        def b_field(self, new):
+            assert isinstance(new, FEECVariable)
+            assert new.space == "Hdiv"
+            self._b_field = new
 
     def __init__(
         self,
@@ -235,8 +254,8 @@ class DriftKineticPullbackRK4(Propagator):
             Solver parameters of the parallel Ampère solve; ``None`` gives ``SolverParameters()``.
 
         mass_solver_params : SolverParameters, default=None
-            Solver parameters of the 0-form mass-matrix solve for :math:`\partial_t A^s_\parallel` (pcg with
-            the mass-matrix preconditioner); ``None`` gives ``SolverParameters()``.
+            Solver parameters of the mass-matrix solves for :math:`\partial_t A^s_\parallel` and the magnetic
+            perturbation (pcg with the mass-matrix preconditioner); ``None`` gives ``SolverParameters()``.
         """
 
         butcher: ButcherTableau = None
@@ -299,46 +318,13 @@ class DriftKineticPullbackRK4(Propagator):
         self._qn.variables.phi = self.variables.phi
         self._qn.allocate()
 
-        # parallel Ampere law for a^s + a^h: (G^T M1perp G + K M0ad) a = K M0ad a^s + sigma sum_s c_s j_s
-        self._a_tot = FEECVariable(space="H1")
-        self._a_tot.allocate(derham, domain=self.domain)
-        self._ampere = ImplicitDiffusion(
-            rho=self.j_par,
-            rho_coeffs=self.j_coeffs,
-            neutralizing_background=False,
+        # parallel Ampere law for a^h, projections of b0 . grad phi and of grad a^s x b0, the pullback of the markers
+        self._ampere = ParallelAmpereSolver(
+            self.j_par, self.j_coeffs, self.skin, self.sigma, opts.ampere_precond, opts.ampere_solver_params
         )
-        self._ampere.options = ImplicitDiffusion.Options(
-            sigma_1=self.skin,
-            sigma_2=self.skin,
-            sigma_3=self.sigma,
-            divide_by_dt=False,
-            stab_mat="M0ad",
-            diffusion_mat="M1perp",
-            precond=opts.ampere_precond,
-            solver_params=opts.ampere_solver_params,
-        )
-        self._ampere.variables.phi = self._a_tot
-        self._ampere.allocate()
-
-        # d_t a^s = - M0^{-1} M01_b0 G phi
-        eq = self.mass_ops.eq_mhd
-        self._M01b = self.mass_ops.create_weighted_mass(
-            "Hcurl",
-            "H1",
-            weights=[[eq.unit_b2_1, eq.unit_b2_2, eq.unit_b2_3]],
-            name="M01b0",
-            assemble=True,
-        )
-        msp = opts.mass_solver_params
-        self._M0_inv = inverse(
-            self.mass_ops.M0,
-            "pcg",
-            pc=preconditioner.MassMatrixPreconditioner(self.mass_ops.M0),
-            tol=msp.tol,
-            maxiter=msp.maxiter,
-            verbose=msp.verbose,
-            recycle=msp.recycle,
-        )
+        self._grad_par = ParallelGradientProjection(derham, self.mass_ops, opts.mass_solver_params)
+        self._delta_b = MagneticPerturbationProjection(derham, self.mass_ops, opts.mass_solver_params)
+        self._shift = MarkerParallelShift(list(species), derham, self.domain.args_domain, self.projected_equil)
 
         # FE vectors (polar or tensor-product) and tensor-product coefficients for the kernels
         self._E0T = derham.extraction_ops["0"].transpose()
@@ -363,7 +349,6 @@ class DriftKineticPullbackRK4(Propagator):
         butcher = opts.butcher
         self._butcher = butcher
         self._pushers = []
-        self._pullbacks = []
         for var, eps in zip(species, self._eps_s):
             args_kernel = (
                 derham.args_derham,
@@ -409,16 +394,6 @@ class DriftKineticPullbackRK4(Propagator):
                     pushes_eta=True,
                 )
             )
-            self._pullbacks.append(
-                Pusher(
-                    var.particles,
-                    push_gc_pullback,
-                    (derham.args_derham, eps, self._a_h_tp._data),
-                    self.domain.args_domain,
-                    alpha_in_kernel=1.0,
-                    pushes_eta=False,
-                )
-            )
 
         self._info = opts.poisson_solver_params.info or opts.ampere_solver_params.info
 
@@ -432,18 +407,11 @@ class DriftKineticPullbackRK4(Propagator):
         self._qn(1.0)
         phi = self.variables.phi.spline.vector
 
-        # a^h = (a^s + a^h) - a^s
-        self._a_s.copy(out=self._a_tot.spline.vector)
-        self._a_tot.spline.vector.update_ghost_regions()
-        self._ampere(1.0)
-        self._a_tot.spline.vector.copy(out=self._a_h)
-        self._a_h -= self._a_s
-
-        # d_t a^s = - M0^{-1} M01_b0 G phi
+        # a^h from the parallel Ampere law, d_t a^s = - P0(b0 . grad phi)
+        self._ampere.solve(self._a_s, out=self._a_h)
+        self._grad_par.dot(phi, out=self._dt_a_s)
+        self._dt_a_s *= -1.0
         grad_phi = derham.grad.dot(phi, out=self._tmp1)
-        rhs = self._M01b.dot(grad_phi, out=self._tmp0)
-        rhs *= -1.0
-        self._M0_inv.solve(rhs, out=self._dt_a_s)
 
         # tensor-product coefficients for the kernels
         self._E1T.dot(grad_phi, out=self._grad_phi_tp)
@@ -458,14 +426,12 @@ class DriftKineticPullbackRK4(Propagator):
         r"""Pullback with the :math:`\mathbf a^h` of the last :meth:`solve_potentials`:
         :math:`\mathbf a^s \leftarrow \mathbf a^s + \mathbf a^h`, :math:`u_{\parallel,p} \leftarrow u_{\parallel,p}
         - A^h_\parallel(\boldsymbol \eta_p) / \varepsilon_s`, and the control-variate weights at the new
-        coordinates."""
-        for pullback in self._pullbacks:
-            pullback(0.0)
+        coordinates; then the magnetic perturbation ``b_field`` from :math:`\mathbf a^s`."""
+        self._shift(self._a_h)
         self._a_s += self._a_h
         self._a_s.update_ghost_regions()
-        for var in (self.variables.ions, self.variables.electrons):
-            if var.particles.control_variate:
-                var.particles.update_weights()
+        if self.variables.b_field is not None:
+            self._delta_b.dot(self._a_s, out=self.variables.b_field.spline.vector)
 
     @property
     def poisson(self) -> GyrokineticPoissonSolve:
@@ -475,8 +441,7 @@ class DriftKineticPullbackRK4(Propagator):
     def perp_quadratic_form(self, a) -> float:
         r""":math:`\mathbf a^\top \mathbb G^\top \mathbb M^1_\perp \mathbb G\, \mathbf a`, i.e.
         :math:`\int |\nabla_\perp A_\parallel|^2 \textrm d \mathbf x` (collective)."""
-        grad_a = self.derham.grad.dot(a, out=self._tmp1)
-        return grad_a.inner(self.mass_ops.M1perp.dot(grad_a))
+        return self._ampere.perp_quadratic_form(a)
 
     @property
     def a_h(self):

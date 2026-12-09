@@ -102,8 +102,7 @@ def test_parallel_gradient_projection():
 
     proj = L2Projector("H1", prop.mass_ops)
     phi_h = proj.solve(proj.get_dofs(phi))
-    rhs = prop._M01b.dot(prop.derham.grad.dot(phi_h))
-    out = prop._M0_inv.solve(rhs)
+    out = prop._grad_par.dot(phi_h, out=phi_h.space.zeros())
     expected = proj.solve(proj.get_dofs(b_grad_phi))
     diff = out - expected
     err = np.sqrt(diff.inner(prop.mass_ops.M0.dot(diff)) / expected.inner(prop.mass_ops.M0.dot(expected)))

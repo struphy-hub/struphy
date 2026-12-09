@@ -26,6 +26,12 @@ parser.add_argument(
     default=1.0,
     help="Parallel polarization alpha_par of the quasi-neutrality operator (0: standard, singular for k_perp = 0).",
 )
+parser.add_argument(
+    "--time-stepping",
+    choices=("rk4", "split"),
+    default="rk4",
+    help="Time discretization: explicit RK4 for all unknowns, or first-order operator splitting (needs alpha_par > 0).",
+)
 parser.add_argument("--dt", type=float, default=0.05, help="Time step.")
 parser.add_argument("--tend", type=float, default=30.0, help="End time.")
 parser.add_argument(
@@ -108,6 +114,7 @@ model = DriftKineticElectromagneticTwoSpecies(
     mass_number=1.0,
     mass_number_e=1.0 / MASS_RATIO,
     epsilon_e=-EPSILON / MASS_RATIO,
+    time_stepping=args.time_stepping,
 )
 
 model.em_fields.phi.save_data = True
@@ -160,7 +167,13 @@ for species in (model.kinetic_ions, model.kinetic_electrons):
 # Propagator options
 # ------------------
 
-model.propagators.pullback.options = model.propagators.pullback.Options(alpha_par=args.alpha_par)
+props = model.propagators
+if args.time_stepping == "rk4":
+    props.pullback.options = props.pullback.Options(alpha_par=args.alpha_par)
+else:
+    props.gc_poisson.options = props.gc_poisson.Options(which_geometry=None, alpha_par=args.alpha_par)
+    for push in (props.push_bxe, props.push_bxe_e, props.push_parallel, props.push_parallel_e):
+        push.options = push.Options(algo="explicit")
 
 # ------------------
 # Initial conditions
