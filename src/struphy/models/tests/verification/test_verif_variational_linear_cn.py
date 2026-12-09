@@ -49,7 +49,7 @@ def _picard_step(model):
     from struphy.propagators.variational_pb_evolve import VariationalPBEvolve
 
     diag = model.diagnostics
-    pb = VariationalPBEvolve(div_u=diag.div_u, u2=diag.u2, pt3=diag.pt3, bt2=diag.bt2)
+    pb = VariationalPBEvolve(div_u=diag.div_u, u2=diag.u2, pt3=diag.pt3, bt2=diag.bt2, model="linear")
     pb.variables.u = model.mhd.velocity
     pb.variables.p = model.mhd.pressure
     pb.variables.b = model.em_fields.b_field
