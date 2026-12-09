@@ -17,7 +17,61 @@ logger = logging.getLogger("struphy")
 # renamed models (old name -> new name), so that old run metadata and parameter files still find their model
 RENAMED_MODELS = {
     "PressureLessSPH": "ColdEulerSPH",
+    "VariationalPressurelessFluid": "ColdFluid",
+    "VariationalBarotropicFluid": "BarotropicFluid",
+    "VariationalCompressibleFluid": "CompressibleFluid",
+    # with their former default flags with_viscosity=True, with_resistivity=True (see RENAMED_DISSIPATIVE_MODELS)
+    "VariationalMHD": "ViscoResistiveMHD",
+    "VariationalMHD_with_p": "ViscoResistiveMHDWithP",
+    "VariationalMHD_with_q": "ViscoResistiveMHDWithQ",
 }
+
+# models whose flags with_viscosity and with_resistivity were replaced by an ideal model and its dissipative child
+# (old name -> (ideal model, dissipative model)), for run metadata with the flags
+RENAMED_DISSIPATIVE_MODELS = {
+    "VariationalMHD": ("MHD", "ViscoResistiveMHD"),
+    "VariationalMHD_with_p": ("MHDWithP", "ViscoResistiveMHDWithP"),
+    "VariationalMHD_with_q": ("MHDWithQ", "ViscoResistiveMHDWithQ"),
+    "ViscousFluid": ("CompressibleFluid", "ViscousFluid"),
+}
+
+
+def renamed_model_name(model_name: str, params: dict) -> str:
+    """The name of the model of old run metadata with the model name ``model_name`` and the constructor arguments
+    ``params``: for the models of :data:`RENAMED_DISSIPATIVE_MODELS`, the ideal or the dissipative model, chosen with
+    the removed flags ``with_viscosity`` and ``with_resistivity`` (popped from ``params``). Other renames are done
+    by :func:`get_model_by_name`.
+
+    Parameters
+    ----------
+    model_name : str
+        The name of the model in the metadata.
+    params : dict
+        The constructor arguments in the metadata (modified in place).
+
+    Returns
+    -------
+    str
+        The model name to pass to :func:`get_model_by_name`.
+    """
+    if model_name not in RENAMED_DISSIPATIVE_MODELS:
+        return model_name
+    ideal, dissipative = RENAMED_DISSIPATIVE_MODELS[model_name]
+    viscosity = params.pop("with_viscosity", True)
+    # ViscousFluid had no resistivity
+    resistivity = params.pop("with_resistivity", True) if model_name != "ViscousFluid" else viscosity
+    if viscosity and resistivity:
+        new = dissipative
+    elif not viscosity and not resistivity:
+        new = ideal
+    else:
+        raise ValueError(
+            f"{model_name}(with_viscosity={viscosity}, with_resistivity={resistivity}) has been removed: use "
+            f"{dissipative} and set the coefficient of the switched-off term (mu or eta) to zero in its options."
+        )
+    if new != model_name:
+        logger.warning(f"The model {model_name} with these flags is now the model {new}.")
+    return new
 
 
 # TODO: These utils should be classmethod of the model baseclass!

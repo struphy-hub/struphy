@@ -11,9 +11,9 @@ def test_variational_density_evolve_barotropic_newton():
     """Barotropic Newton iteration of VariationalDensityEvolve converges quadratically (exact Jacobian)."""
 
     from struphy import DerhamOptions, FieldsBackground, Simulation, domains, grids, perturbations
-    from struphy.models import VariationalBarotropicFluid
+    from struphy.models import BarotropicFluid
 
-    model = VariationalBarotropicFluid()
+    model = BarotropicFluid()
     sim = Simulation(
         model=model,
         domain=domains.Cuboid(),

@@ -238,16 +238,96 @@ equations and inherits its species, propagators and scalars (see :ref:`model_ana
     :undoc-members:
     :show-inheritance:
 
-Variational MHD Family
-----------------------
+Fluid Family
+------------
 
-Visco-resistive MHD around a zero-flow equilibrium with the pressure, discretized variationally (forces as the
-variations of a discrete Lagrangian, energy conserving time stepping). ``VariationalPerturbativeMHD`` adds to the linear
-model the terms that are nonlinear in the perturbations.
+Nonlinear fluid and MHD models discretized variationally (forces as the variations of a discrete Lagrangian, energy
+conserving time stepping). The root ``ColdFluid`` is the free flow of a pressureless fluid; each child adds forces
+(propagators) and inherits the species, propagators and scalars of its parent (see :ref:`model_anatomy`). The MHD
+models come in three thermodynamic formulations (entropy, pressure, :math:`q = \sqrt{p}`), each as an ideal model and
+its visco-resistive child.
+
+* :class:`~struphy.models.ColdFluid`
+
+  * :class:`~struphy.models.BarotropicFluid`
+  * :class:`~struphy.models.CompressibleFluid`
+
+    * :class:`~struphy.models.ViscousFluid`
+    * :class:`~struphy.models.MHD`
+
+      * :class:`~struphy.models.ViscoResistiveMHD`
+
+  * :class:`~struphy.models.MHDWithP`
+
+    * :class:`~struphy.models.ViscoResistiveMHDWithP`
+
+  * :class:`~struphy.models.MHDWithQ`
+
+    * :class:`~struphy.models.ViscoResistiveMHDWithQ`
+
+.. autoclass:: struphy.models.ColdFluid
+    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: struphy.models.BarotropicFluid
+    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: struphy.models.CompressibleFluid
+    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: struphy.models.ViscousFluid
+    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: struphy.models.MHD
+    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: struphy.models.ViscoResistiveMHD
+    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: struphy.models.MHDWithP
+    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: struphy.models.ViscoResistiveMHDWithP
+    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: struphy.models.MHDWithQ
+    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: struphy.models.ViscoResistiveMHDWithQ
+    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
+    :undoc-members:
+    :show-inheritance:
+
+Variational Linear MHD Family
+-----------------------------
+
+Visco-resistive MHD around a zero-flow equilibrium, discretized variationally (forces as the variations of a discrete
+Lagrangian, energy conserving time stepping), with the pressure: ``VariationalPerturbativeMHD`` adds to the linear
+model the terms that are nonlinear in the perturbations; and with :math:`q = \sqrt{p}`:
+``VariationalPerturbativeMHD_with_q`` (nonlinear, or linear with ``linear=True``).
 
 * :class:`~struphy.models.VariationalLinearMHD`
 
   * :class:`~struphy.models.VariationalPerturbativeMHD`
+
+* :class:`~struphy.models.VariationalPerturbativeMHD_with_q`
 
 .. autoclass:: struphy.models.VariationalLinearMHD
     :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
@@ -255,6 +335,11 @@ model the terms that are nonlinear in the perturbations.
     :show-inheritance:
 
 .. autoclass:: struphy.models.VariationalPerturbativeMHD
+    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: struphy.models.VariationalPerturbativeMHD_with_q
     :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
     :undoc-members:
     :show-inheritance:
@@ -319,26 +404,6 @@ MHD
     :undoc-members:
     :show-inheritance:
 
-.. autoclass:: struphy.models.VariationalMHD
-    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
-    :undoc-members:
-    :show-inheritance:
-
-.. autoclass:: struphy.models.VariationalMHD_with_p
-    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
-    :undoc-members:
-    :show-inheritance:
-
-.. autoclass:: struphy.models.VariationalMHD_with_q
-    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
-    :undoc-members:
-    :show-inheritance:
-
-.. autoclass:: struphy.models.VariationalPerturbativeMHD_with_q
-    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
-    :undoc-members:
-    :show-inheritance:
-
 Multi-fluid
 ^^^^^^^^^^^
 
@@ -348,26 +413,6 @@ Multi-fluid
     :show-inheritance:
 
 .. autoclass:: struphy.models.HasegawaWakatani
-    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
-    :undoc-members:
-    :show-inheritance:
-
-.. autoclass:: struphy.models.ViscousFluid
-    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
-    :undoc-members:
-    :show-inheritance:
-
-.. autoclass:: struphy.models.VariationalBarotropicFluid
-    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
-    :undoc-members:
-    :show-inheritance:
-
-.. autoclass:: struphy.models.VariationalCompressibleFluid
-    :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
-    :undoc-members:
-    :show-inheritance:
-
-.. autoclass:: struphy.models.VariationalPressurelessFluid
     :members: doc_pde, doc_scalar_quantities, doc_normalization, doc_discretization, doc_long_description, doc_examples, doc_use_cases, doc_cannot_be_used_for
     :undoc-members:
     :show-inheritance:

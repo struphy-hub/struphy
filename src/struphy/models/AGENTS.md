@@ -49,8 +49,17 @@ and **ask whether to add it to that family** as a child, before writing code. Th
   `utils.py`). Shares the equilibrium scalars, the magnetic field and the energetic-ion scalars with the LinearEuler
   family through utilities in `utils.py`.
 - **Maxwell family**: `Maxwell` → `ColdPlasma` → `ColdPlasmaVlasov`.
-- **Variational MHD family** (zero-flow equilibrium, variational discretization, pressure): `VariationalLinearMHD` →
-  `VariationalPerturbativeMHD` (the nonlinear terms in the perturbations: momentum advection and `VariationalNonlinearPBEvolve`).
+- **Fluid family** (nonlinear, variational discretization): `ColdFluid` (free flow) → `BarotropicFluid`;
+  `ColdFluid` → `CompressibleFluid` (entropy) → `ViscousFluid`, → `MHD` → `ViscoResistiveMHD`; `ColdFluid` →
+  `MHDWithP` → `ViscoResistiveMHDWithP`; `ColdFluid` → `MHDWithQ` → `ViscoResistiveMHDWithQ`. The variants of the
+  variational propagators (constructor argument `model`) are set in the `Propagators` of each model; a child that
+  changes the variant replaces the parent's propagator under the same name (e.g. `variat_dens`). Children add their
+  thermodynamic variable to the parent's `Fluid` after `super().__init__()` (keeps the variable order) and their
+  energies in the hook `_energies` (summed into `en_tot`).
+- **Variational Linear MHD family** (zero-flow equilibrium, variational discretization): `VariationalLinearMHD` →
+  `VariationalPerturbativeMHD` (the nonlinear terms in the perturbations: momentum advection and
+  `VariationalNonlinearPBEvolve`); `VariationalPerturbativeMHD_with_q` (with q = sqrt(p), `linear=True` for the linear
+  model).
 - **SPH family**: `ColdEulerSPH` → `EulerSPH` → `ViscousEulerSPH`; `ColdEulerSPH` → `IncompressibleNavierStokesSPH`.
 
 A parent model is the base of everything below it, so it must be well tested: verification tests against analytic

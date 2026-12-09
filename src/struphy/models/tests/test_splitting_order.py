@@ -396,6 +396,110 @@ def test_sph_models_in_old_metadata():
 
 
 @pytest.mark.mpi_skip
+def test_fluid_family_inheritance():
+    """The fluid family: each child keeps the propagators of its parent (in their order) and adds its own; a child
+    that changes the variant of the density step replaces it under the same name."""
+    from struphy.models import (
+        MHD,
+        BarotropicFluid,
+        ColdFluid,
+        CompressibleFluid,
+        MHDWithP,
+        MHDWithQ,
+        ViscoResistiveMHD,
+        ViscoResistiveMHDWithP,
+        ViscoResistiveMHDWithQ,
+        ViscousFluid,
+    )
+
+    expected = {
+        ColdFluid: (["variat_dens", "variat_mom"], "pressureless", ["density", "velocity"]),
+        BarotropicFluid: (["variat_dens", "variat_mom"], "barotropic", ["density", "velocity"]),
+        CompressibleFluid: (["variat_dens", "variat_mom", "variat_ent"], "full", ["density", "velocity", "entropy"]),
+        ViscousFluid: (
+            ["variat_dens", "variat_mom", "variat_ent", "variat_viscous"],
+            "full",
+            ["density", "velocity", "entropy"],
+        ),
+        MHD: (["variat_dens", "variat_mom", "variat_ent", "variat_mag"], "full", ["density", "velocity", "entropy"]),
+        ViscoResistiveMHD: (
+            ["variat_dens", "variat_mom", "variat_ent", "variat_mag", "variat_viscous", "variat_resist"],
+            "full",
+            ["density", "velocity", "entropy"],
+        ),
+        MHDWithP: (["variat_dens", "variat_mom", "variat_pb"], "full_p", ["density", "velocity", "pressure"]),
+        ViscoResistiveMHDWithP: (
+            ["variat_dens", "variat_mom", "variat_pb", "variat_viscous", "variat_resist"],
+            "full_p",
+            ["density", "velocity", "pressure"],
+        ),
+        MHDWithQ: (["variat_dens", "variat_mom", "variat_qb"], "full_q", ["density", "velocity", "sqrt_p"]),
+        ViscoResistiveMHDWithQ: (
+            ["variat_dens", "variat_mom", "variat_qb", "variat_viscous", "variat_resist"],
+            "full_q",
+            ["density", "velocity", "sqrt_p"],
+        ),
+    }
+    for cls, (names, variant, variables) in expected.items():
+        assert issubclass(cls, ColdFluid)
+        model = cls()
+        assert list(vars(model.propagators)) == names, cls.__name__
+        assert model.propagators.variat_dens.model == variant, cls.__name__
+        assert list(model.fluid.variables) == variables, cls.__name__
+        assert "en_tot" in model.scalars.dct and "dens_tot" in model.scalars.dct
+    assert issubclass(ViscoResistiveMHD, MHD) and issubclass(MHD, CompressibleFluid)
+    assert issubclass(ViscousFluid, CompressibleFluid)
+
+
+@pytest.mark.mpi_skip
+@pytest.mark.parametrize(
+    "old_name, flags, new_name",
+    [
+        ("VariationalPressurelessFluid", {}, "ColdFluid"),
+        ("VariationalBarotropicFluid", {}, "BarotropicFluid"),
+        ("VariationalCompressibleFluid", {}, "CompressibleFluid"),
+        ("ViscousFluid", {"with_viscosity": True}, "ViscousFluid"),
+        ("ViscousFluid", {"with_viscosity": False}, "CompressibleFluid"),
+        ("VariationalMHD", {"with_viscosity": True, "with_resistivity": True}, "ViscoResistiveMHD"),
+        ("VariationalMHD", {"with_viscosity": False, "with_resistivity": False}, "MHD"),
+        ("VariationalMHD_with_p", {"with_viscosity": False, "with_resistivity": False}, "MHDWithP"),
+        ("VariationalMHD_with_q", {"with_viscosity": True, "with_resistivity": True}, "ViscoResistiveMHDWithQ"),
+    ],
+)
+def test_fluid_family_in_old_metadata(old_name, flags, new_name):
+    """Old run metadata of the variational fluid models: renamed models, the flags with_viscosity and
+    with_resistivity choose the ideal or the visco-resistive model, the species mhd is now fluid."""
+    from struphy.models.base import StruphyModel
+    from struphy.models.utils import get_model_by_name
+
+    model = get_model_by_name(new_name)(mass_number=2.0)
+    model.fluid.density.save_data = False
+    dct = model.to_dict()
+    dct["model"] = old_name
+    dct["params"].update(flags)
+    if "MHD" in old_name:
+        dct["species"]["mhd"] = dct["species"].pop("fluid")
+    restored = StruphyModel.from_dict(dct)
+    assert type(restored).__name__ == new_name
+    assert restored.params["mass_number"] == 2.0
+    assert restored.fluid.density.save_data is False
+    assert not {"with_viscosity", "with_resistivity"} & set(restored.params)
+
+
+@pytest.mark.mpi_skip
+def test_fluid_family_partly_dissipative_metadata_raises():
+    """VariationalMHD with only one of viscosity and resistivity has no model anymore."""
+    from struphy.models import ViscoResistiveMHD
+    from struphy.models.base import StruphyModel
+
+    dct = ViscoResistiveMHD().to_dict()
+    dct["model"] = "VariationalMHD"
+    dct["params"].update(with_viscosity=True, with_resistivity=False)
+    with pytest.raises(ValueError, match="ViscoResistiveMHD"):
+        StruphyModel.from_dict(dct)
+
+
+@pytest.mark.mpi_skip
 def test_strang_groups_calls():
     """A group of propagators is integrated symmetrically (last member in the middle) as one block of the splitting."""
     from struphy.models import LinearEuler, LinearMHD

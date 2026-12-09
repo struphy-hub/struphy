@@ -1,0 +1,217 @@
+from struphy.io.options import BaseUnits
+from struphy.models.cold_fluid import ColdFluid
+from struphy.models.scalars import BilinearEnergyFEEC, FunctionScalarFEEC, Scalar
+from struphy.models.species import DiagnosticSpecies, FieldSpecies
+from struphy.models.variables import FEECVariable
+from struphy.propagators.base import Propagator
+from struphy.propagators.variational_density_evolve import VariationalDensityEvolve
+from struphy.propagators.variational_qb_evolve import VariationalQBEvolve
+
+
+class MHDWithQ(ColdFluid):
+    r"""Ideal (non-linear) MHD with the square root of the pressure, :math:`q = \sqrt{p}`, discretized with a
+    variational method.
+
+    :class:`~struphy.models.ColdFluid` plus :math:`q` and the magnetic field (one coupled step for the pressure force,
+    the Lorentz force and the transport of :math:`q` and the field). Parent of
+    :class:`~struphy.models.ViscoResistiveMHDWithQ`. Formerly ``VariationalMHD_with_q(with_viscosity=False,
+    with_resistivity=False)``.
+
+    Parameters
+    ----------
+    base_units : BaseUnits
+        Base units for normalization (default: BaseUnits()).
+    mass_number : float
+        Mass number (in units of the proton mass) of the fluid species (default: 1.0).
+    """
+
+    # the species of the fluid was named "mhd" in VariationalMHD_with_q
+    _renamed_species = {"mhd": "fluid"}
+
+    ## species
+
+    class Fluid(ColdFluid.Fluid):
+        """The fluid of :class:`~struphy.models.ColdFluid` plus the square root of the pressure (3-form)."""
+
+        def __init__(self, mass_number: float = 1.0):
+            super().__init__(mass_number=mass_number)
+            self.sqrt_p = FEECVariable(space="L2")
+            self.init_variables(mass_number=mass_number)
+
+    class EMFields(FieldSpecies):
+        """The magnetic field (2-form)."""
+
+        def __init__(self):
+            self.b_field = FEECVariable(space="Hdiv")
+            self.init_variables()
+
+    class Diagnostics(DiagnosticSpecies):
+        """The divergence and the 2-form of the velocity."""
+
+        def __init__(self):
+            self.div_u = FEECVariable(space="L2")
+            self.u2 = FEECVariable(space="Hdiv")
+            self.init_variables()
+
+    ## propagators
+
+    class Propagators(ColdFluid.Propagators):
+        """The propagators of :class:`~struphy.models.ColdFluid`, with the q variant of the density step, plus the
+        coupled step of the velocity, :math:`q` and the magnetic field.
+
+        Parameters
+        ----------
+        **kwargs
+            Passed to :class:`ColdFluid.Propagators <struphy.models.ColdFluid.Propagators>`.
+        """
+
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.variat_dens = VariationalDensityEvolve(model="full_q")
+            self.variat_qb = VariationalQBEvolve(model="full_q")
+
+    # attribute types for IDEs and type checkers: the classes of this model, not those of the parent
+    fluid: Fluid
+    em_fields: EMFields
+    diagnostics: Diagnostics
+    propagators: Propagators
+
+    _newton_momentum_advection = False
+
+    ## abstract methods
+
+    def __init__(self, base_units: BaseUnits = BaseUnits(), mass_number: float = 1.0):
+        # 0. store input parameters (before super().__init__, the first call wins)
+        self._store_params(locals())
+        super().__init__(base_units=base_units, mass_number=mass_number)
+
+    def _create_species(self):
+        """:meta private:"""
+        super()._create_species()
+        self.em_fields = self.EMFields()
+        self.diagnostics = self.Diagnostics()
+
+    def _link_propagator_variables(self):
+        """:meta private:"""
+        super()._link_propagator_variables()
+        props = self.propagators
+        props.variat_qb.variables.u = self.fluid.velocity
+        props.variat_qb.variables.q = self.fluid.sqrt_p
+        props.variat_qb.variables.b = self.em_fields.b_field
+
+    def _energies(self) -> dict[str, Scalar]:
+        """:meta private:"""
+        return {
+            **super()._energies(),
+            "en_thermo": FunctionScalarFEEC(self._compute_en_thermo),
+            "en_B": BilinearEnergyFEEC(self.em_fields.b_field),
+        }
+
+    def _create_scalars(self) -> dict[str, Scalar]:
+        """:meta private:"""
+        return {**super()._create_scalars(), "tot_div_B": FunctionScalarFEEC(self._compute_tot_div_B)}
+
+    def post_allocate(self):
+        """:meta private:"""
+        super().post_allocate()
+        self._tmp_div_B = Propagator.derham.V3pol.zeros()
+
+    def _compute_en_thermo(self):
+        """The internal energy int q^2/(gamma - 1) dx.
+
+        :meta private:"""
+        q = self.fluid.sqrt_p.spline.vector
+        return 1.0 / (self.propagators.variat_qb.options.gamma - 1.0) * Propagator.mass_ops.M3.dot_inner(q, q)
+
+    def _compute_tot_div_B(self):
+        """The squared L2 norm of div B.
+
+        :meta private:"""
+        div_B = Propagator.derham.div.dot(self.em_fields.b_field.spline.vector, out=self._tmp_div_B)
+        return Propagator.mass_ops.M3.dot_inner(div_B, div_B)
+
+    ## abstract methods for documentation
+
+    @classmethod
+    def doc_pde(cls):
+        r"""**PDEs solved by model:**
+
+        The equations of :class:`~struphy.models.ColdFluid` with :math:`q = \sqrt{p}` and the magnetic field
+        :math:`\mathbf B`:
+
+        .. math::
+
+            \partial_t \rho + \nabla \cdot (\rho \mathbf{u}) &= 0\,,
+
+            \partial_t (\rho \mathbf{u}) + \nabla \cdot (\rho \mathbf{u} \otimes \mathbf{u})
+            + \frac{2 q}{\gamma - 1} \nabla q + \mathbf{B} \times \nabla \times \mathbf{B} &= 0\,,
+
+            \partial_t q + \nabla \cdot (q \mathbf{u}) + \left( \frac{\gamma}{2} - 1 \right) q \nabla \cdot \mathbf{u}
+            &= 0\,,
+
+            \partial_t \mathbf{B} + \nabla \times (\mathbf{B} \times \mathbf{u}) &= 0\,,
+
+        with the adiabatic index :math:`\gamma`.
+
+        **Conserved quantities** (periodic boundary conditions, or :math:`\mathbf u = 0` and
+        :math:`\mathbf B \cdot \mathbf n = 0` on the boundary):
+
+        .. math::
+
+            M = \int_\Omega \rho \,\textrm d \mathbf x\,, \qquad
+            H = \int_\Omega \left( \rho \frac{|\mathbf u|^2}{2} + \frac{q^2}{\gamma - 1}
+            + \frac{|\mathbf B|^2}{2} \right) \textrm d \mathbf x\,.
+        """
+
+    @classmethod
+    def doc_normalization(cls):
+        r"""The flow variables are normalized with the Alfvén speed:
+
+        .. math::
+
+            \hat u = \hat v_A.
+        """
+
+    @classmethod
+    def doc_scalar_quantities(cls):
+        r"""**The following scalars are tracked during simulation:**
+
+        - Kinetic energy: ``en_U``
+        - Internal energy: ``en_thermo`` :math:`= \int q^2/(\gamma - 1)`
+        - Magnetic energy: ``en_B`` (formerly ``en_mag``)
+        - Total energy: ``en_tot`` (conserved)
+        - Total mass: ``dens_tot`` (conserved)
+        - Divergence diagnostic: ``tot_div_B``"""
+
+    @classmethod
+    def doc_long_description(cls):
+        r"""Ideal MHD in the variable :math:`q = \sqrt{p}`, which makes the internal energy quadratic.
+        :class:`~struphy.models.ViscoResistiveMHDWithQ` adds viscosity and resistivity."""
+
+    @classmethod
+    def doc_examples(cls):
+        r"""Create the ideal MHD model with q:
+
+        .. code-block:: python
+
+            from struphy.models import MHDWithQ
+
+            model = MHDWithQ()
+            model.fluid.sqrt_p
+            model.em_fields.b_field
+        """
+
+    @classmethod
+    def doc_use_cases(cls):
+        r"""This model is appropriate for:
+
+        - nonlinear ideal MHD in the q formulation
+        - comparison with the entropy- and pressure-based models"""
+
+    @classmethod
+    def doc_cannot_be_used_for(cls):
+        r"""This model is not suitable for:
+
+        - dissipative MHD (use :class:`~struphy.models.ViscoResistiveMHDWithQ`)
+        - kinetic or hybrid particle physics
+        - linear perturbation problems (use the variational linear MHD models)"""

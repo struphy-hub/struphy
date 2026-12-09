@@ -13,9 +13,9 @@ def test_variational_barotropic_solver_option(solver):
     from feectools.linalg.solvers import ConjugateGradient, PConjugateGradient
 
     from struphy import DerhamOptions, FieldsBackground, Simulation, domains, grids, perturbations
-    from struphy.models import VariationalBarotropicFluid
+    from struphy.models import BarotropicFluid
 
-    model = VariationalBarotropicFluid()
+    model = BarotropicFluid()
     sim = Simulation(
         model=model,
         domain=domains.Cuboid(),

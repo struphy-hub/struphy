@@ -1,14 +1,13 @@
-"""MHD waves in a homogeneous slab with the nonlinear variational ideal MHD model (VariationalMHD without
-viscosity and resistivity): Alfvén, slow and fast magnetosonic speeds from the space-time spectrum."""
+"""MHD waves in a homogeneous slab with the nonlinear variational ideal MHD model (MHD): Alfvén, slow and fast magnetosonic speeds from the space-time spectrum."""
 
 # -----------------------------
 # Description of the simulation
 # -----------------------------
 
-name = "Slab MHD dispersion (VariationalMHD)"
+name = "Slab MHD dispersion (MHD)"
 description = """
-Small-amplitude MHD waves in a homogeneous slab, computed with the nonlinear variational MHD model VariationalMHD
-(density, entropy, velocity and magnetic field, here without viscosity and resistivity, i.e. ideal MHD).
+Small-amplitude MHD waves in a homogeneous slab, computed with the nonlinear variational ideal MHD model MHD
+(density, entropy, velocity and magnetic field).
 
 Physics. Linearized around a homogeneous state (n0, p0, B0), ideal MHD supports three waves with wave vector k.
 For k along z and B0 = (0, B0y, B0z), their phase speeds are
@@ -72,7 +71,7 @@ from struphy import (
     grids,
     perturbations,
 )
-from struphy.models import VariationalMHD
+from struphy.models import MHD
 
 # ---------------------
 # Physical parameters (also used by the pproc)
@@ -89,12 +88,12 @@ Lz = 60.0
 # ---------------------
 
 base_units = BaseUnits()
-model = VariationalMHD(base_units=base_units, with_viscosity=False, with_resistivity=False)
+model = MHD(base_units=base_units)
 
 model.em_fields.b_field.save_data = True
-model.mhd.density.save_data = True
-model.mhd.velocity.save_data = True
-model.mhd.entropy.save_data = True
+model.fluid.density.save_data = True
+model.fluid.velocity.save_data = True
+model.fluid.entropy.save_data = True
 
 # --------------------------
 # Instance of the simulation
@@ -141,12 +140,12 @@ model.propagators.variat_mag.options = model.propagators.variat_mag.Options()
 # ------------------
 
 # full-f model: the backgrounds are the total initial fields, plus noise in the velocity
-model.mhd.density.add_background(FieldsBackground(type="FluidEquilibrium", variable="n3"))
-model.mhd.entropy.add_background(FieldsBackground(type="FluidEquilibrium", variable="s3_monoatomic"))
+model.fluid.density.add_background(FieldsBackground(type="FluidEquilibrium", variable="n3"))
+model.fluid.entropy.add_background(FieldsBackground(type="FluidEquilibrium", variable="s3_monoatomic"))
 model.em_fields.b_field.add_background(FieldsBackground(type="FluidEquilibrium", variable="b2"))
 
 for component in range(3):
-    model.mhd.velocity.add_perturbation(perturbations.Noise(amp=1e-3, comp=component, seed=123))
+    model.fluid.velocity.add_perturbation(perturbations.Noise(amp=1e-3, comp=component, seed=123))
 
 if __name__ == "__main__":
     sim.run()
