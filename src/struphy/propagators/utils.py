@@ -3,7 +3,10 @@
 Operators of a velocity 2-form weighted with the total density :math:`\\rho = \\rho_0 + \\tilde \\rho` of the
 perturbative models (density 3-form evolving in time), on the quadrature grid of the mass matrices
 (:class:`HdivDensityOperators`, :class:`VelocityMass`, :func:`velocity_mass`); the Kronecker preconditioner of the
-Schur complement of the sound wave steps (:class:`SoundWaveSchurPreconditioner`)."""
+Schur complement of the sound wave steps (:class:`SoundWaveSchurPreconditioner`); the building blocks of
+electromagnetic drift kinetics with the potentials :math:`\\phi` and :math:`A_\\parallel` in mixed variables
+(:class:`ParallelAmpereSolver`, :class:`ParallelGradientProjection`, :class:`MagneticPerturbationProjection`,
+:class:`MarkerParallelShift`)."""
 
 import logging
 
@@ -402,3 +405,289 @@ class SoundWaveSchurPreconditioner:
             )
             self.kernel_correction_active = best
             self.trial = None
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Electromagnetic drift kinetics with the potentials phi and A_par (mixed variables with pullback):
+# the parallel Ampere law for A^h, the projection of b0 . grad phi and the magnetic perturbation grad A_par x b0
+# (DriftKineticPullbackRK4, IdealOhmApar, ParallelAmperePullback)
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+class ParallelAmpereSolver:
+    r"""Solve of the parallel Ampère law for the Hamiltonian part :math:`A^h_\parallel` in the mixed-variable
+    formulation,
+
+    .. math::
+
+        \left( \mathbb G^\top \mathbb M^1_\perp \mathbb G + K \mathbb M^0_{n_0} \right) (\mathbf a^s + \mathbf a^h)
+        = K \mathbb M^0_{n_0} \mathbf a^s + \sigma \sum_s c_s \sum_p w_p p_{\parallel,p} \Lambda^0(\boldsymbol \eta_p)\,,
+
+    i.e. :math:`(\mathbb G^\top \mathbb M^1_\perp \mathbb G + K \mathbb M^0_{n_0})\, \mathbf a^h = \sigma \sum_s c_s
+    \mathbf j_s - \mathbb G^\top \mathbb M^1_\perp \mathbb G\, \mathbf a^s`, with :attr:`~struphy.feec.mass.WeightedMassOperators.M1perp`
+    and :attr:`~struphy.feec.mass.WeightedMassOperators.M0ad`, solved with
+    :class:`~struphy.propagators.implicit_diffusion.ImplicitDiffusion` (variable :math:`\mathbf a^s` before the solve,
+    :math:`\mathbf a^s + \mathbf a^h` after it; no neutralizing background for the current sources). Call it from
+    :meth:`~struphy.propagators.base.Propagator.allocate` (it uses the class attributes of
+    :class:`~struphy.propagators.base.Propagator`).
+
+    Parameters
+    ----------
+    j_par : list of ParticlesToGrid
+        Parallel current deposits (:math:`w_p p_{\parallel,p}`) of the species.
+    j_coeffs : list of float
+        Coefficients :math:`c_s` of the currents.
+    skin : float
+        Skin coefficient :math:`K > 0`.
+    sigma : float
+        Coefficient :math:`\sigma` of the currents.
+    precond : LiteralOptions.OptsDiffusionPrecond
+        Preconditioner of the solve (pcg).
+    solver_params : SolverParameters
+        Solver parameters.
+    """
+
+    def __init__(self, j_par: list, j_coeffs: list, skin: float, sigma: float, precond, solver_params):
+        from struphy.models.variables import FEECVariable
+        from struphy.propagators.base import Propagator
+        from struphy.propagators.implicit_diffusion import ImplicitDiffusion
+
+        assert skin > 0.0, f"The skin coefficient must be positive, got {skin}."
+        derham = Propagator.derham
+        self._derham = derham
+        self._mass_ops = Propagator.mass_ops
+        self._a_tot = FEECVariable(space="H1")
+        self._a_tot.allocate(derham, domain=Propagator.domain)
+        self._ampere = ImplicitDiffusion(rho=j_par, rho_coeffs=j_coeffs, neutralizing_background=False)
+        self._ampere.options = ImplicitDiffusion.Options(
+            sigma_1=skin,
+            sigma_2=skin,
+            sigma_3=sigma,
+            divide_by_dt=False,
+            stab_mat="M0ad",
+            diffusion_mat="M1perp",
+            precond=precond,
+            solver_params=solver_params,
+        )
+        self._ampere.variables.phi = self._a_tot
+        self._ampere.allocate()
+        self._tmp1 = derham.grad.codomain.zeros()
+
+    def kernels(self) -> tuple:
+        """The kernels of the current deposits (for :meth:`~struphy.propagators.base.Propagator.kernels`)."""
+        return self._ampere.kernels()
+
+    @property
+    def solver_info(self) -> dict:
+        """Info of the last linear solve."""
+        return self._ampere._solver._info
+
+    def solve(self, a_s, out):
+        r"""Return :math:`\mathbf a^h` (in ``out``) for the current markers and :math:`\mathbf a^s` (collective)."""
+        vec = self._a_tot.spline.vector
+        a_s.copy(out=vec)
+        vec.update_ghost_regions()
+        self._ampere(1.0)
+        vec.copy(out=out)
+        out -= a_s
+        out.update_ghost_regions()
+        return out
+
+    def perp_quadratic_form(self, a) -> float:
+        r""":math:`\mathbf a^\top \mathbb G^\top \mathbb M^1_\perp \mathbb G\, \mathbf a`, i.e.
+        :math:`\int |\nabla_\perp A_\parallel|^2 \textrm d \mathbf x` (collective)."""
+        grad_a = self._derham.grad.dot(a, out=self._tmp1)
+        return grad_a.inner(self._mass_ops.M1perp.dot(grad_a))
+
+
+class ParallelGradientProjection:
+    r"""L2 projection of :math:`\mathbf b_0 \cdot \nabla \phi` into :math:`V^0_h`,
+
+    .. math::
+
+        \mathbb M^0\, \mathbf x = \mathbb M^{01}_{\mathbf b_0} \mathbb G\, \boldsymbol \phi\,,
+
+    with the mixed mass matrix :math:`\mathbb M^{01}_{\mathbf b_0}` (rows :math:`V^0_h`, columns :math:`V^1_h`) of
+    the weight :math:`\sqrt g\, \hat{\mathbf b}_0` (contravariant components, i.e. the 2-form of :math:`\mathbf b_0`),
+    solved with pcg and the mass-matrix preconditioner.
+
+    Parameters
+    ----------
+    derham : Derham
+        Discrete de Rham sequence.
+    mass_ops : WeightedMassOperators
+        Weighted mass operators (with the MHD equilibrium).
+    solver_params : SolverParameters
+        Solver parameters of the mass-matrix solve.
+    """
+
+    def __init__(self, derham: Derham, mass_ops: WeightedMassOperators, solver_params):
+        eq = mass_ops.eq_mhd
+        self._derham = derham
+        self._M01b = mass_ops.create_weighted_mass(
+            "Hcurl",
+            "H1",
+            weights=[[eq.unit_b2_1, eq.unit_b2_2, eq.unit_b2_3]],
+            name="M01b0",
+            assemble=True,
+        )
+        self._M0_inv = inverse(
+            mass_ops.M0,
+            "pcg",
+            pc=MassMatrixPreconditioner(mass_ops.M0),
+            tol=solver_params.tol,
+            maxiter=solver_params.maxiter,
+            verbose=solver_params.verbose,
+            recycle=solver_params.recycle,
+        )
+        self._tmp0 = mass_ops.M0.codomain.zeros()
+        self._tmp1 = derham.grad.codomain.zeros()
+
+    def dot(self, phi, out):
+        r"""Return the coefficients of the projection of :math:`\mathbf b_0 \cdot \nabla \phi` (in ``out``)."""
+        grad_phi = self._derham.grad.dot(phi, out=self._tmp1)
+        rhs = self._M01b.dot(grad_phi, out=self._tmp0)
+        self._M0_inv.solve(rhs, out=out)
+        out.update_ghost_regions()
+        return out
+
+
+class MagneticPerturbationProjection:
+    r"""L2 projection of the magnetic perturbation :math:`\delta \mathbf B = \nabla A_\parallel \times \mathbf b_0`
+    into :math:`V^2_h`,
+
+    .. math::
+
+        \mathbb M^2\, \mathbf b = -\mathbb M^{21}_{\mathbf b_0}\, \mathbb G\, \mathbf a\,,
+
+    where the 2-form of :math:`\nabla A_\parallel \times \mathbf b_0` is the cross product
+    :math:`\hat \nabla \hat A_\parallel \times \hat{\mathbf b}^1_0` of the 1-form components, and
+    :math:`\mathbb M^{21}_{\mathbf b_0}` (rows :math:`V^2_h`, columns :math:`V^1_h`) has the weight
+    :math:`G\, \mathcal R(\hat{\mathbf b}^1_0) / \sqrt g` with the rotation matrix :math:`\mathcal R(\mathbf c)
+    \mathbf v = \mathbf c \times \mathbf v`. It is the perturbation ``b_tilde`` (a 2-form) of the guiding-center
+    pushers; :math:`\mathbf b_0 \cdot \delta \mathbf B = 0` up to the projection error.
+
+    Parameters
+    ----------
+    derham : Derham
+        Discrete de Rham sequence.
+    mass_ops : WeightedMassOperators
+        Weighted mass operators (with the MHD equilibrium).
+    solver_params : SolverParameters
+        Solver parameters of the mass-matrix solve.
+    """
+
+    def __init__(self, derham: Derham, mass_ops: WeightedMassOperators, solver_params):
+        from struphy.feec.utilities import LocalRotationMatrix
+
+        eq = mass_ops.eq_mhd
+        self._derham = derham
+        rot_b = LocalRotationMatrix(eq.unit_b1_1, eq.unit_b1_2, eq.unit_b1_3)
+        self._M21b = mass_ops.create_weighted_mass(
+            "Hcurl",
+            "Hdiv",
+            weights=("G", rot_b, "1/sqrt_g"),
+            name="M21b0",
+            assemble=True,
+        )
+        self._M2_inv = inverse(
+            mass_ops.M2,
+            "pcg",
+            pc=MassMatrixPreconditioner(mass_ops.M2),
+            tol=solver_params.tol,
+            maxiter=solver_params.maxiter,
+            verbose=solver_params.verbose,
+            recycle=solver_params.recycle,
+        )
+        self._tmp1 = derham.grad.codomain.zeros()
+        self._tmp2 = mass_ops.M2.codomain.zeros()
+
+    def dot(self, a, out):
+        r"""Return the coefficients of the projection of :math:`\nabla A_\parallel \times \mathbf b_0` (in ``out``)."""
+        grad_a = self._derham.grad.dot(a, out=self._tmp1)
+        rhs = self._M21b.dot(grad_a, out=self._tmp2)
+        rhs *= -1.0
+        self._M2_inv.solve(rhs, out=out)
+        out.update_ghost_regions()
+        return out
+
+
+class MarkerParallelShift:
+    r"""Shift of the parallel velocity coordinate of guiding-center markers by a potential :math:`c \in V^0_h` and,
+    optionally, by the parallel component of a 1-form :math:`\mathbf g \in V^1_h` over a time step :math:`\Delta t`,
+
+    .. math::
+
+        p_{\parallel,p} \leftarrow p_{\parallel,p} - \frac{1}{\varepsilon_s} \left[ c(\boldsymbol \eta_p)
+        + \Delta t\, \mathbf b_0 \cdot \mathbf g(\boldsymbol \eta_p) \right]\,,
+
+    for each species :math:`s` (kernel :func:`~struphy.pic.pushing.kernels.push_gc_pullback.push_gc_pullback_kernels.push_gc_pullback`),
+    followed by the update of the control-variate weights. With :math:`c = A^h_\parallel` (and no :math:`\mathbf g`)
+    it is the pullback of the mixed variable :math:`p_\parallel = v_\parallel + A^h_\parallel/\varepsilon_s`; with
+    :math:`c = \Delta A^s_\parallel` it is the parallel acceleration :math:`\dot p_\parallel = -\partial_t
+    A^s_\parallel / \varepsilon_s` of a step of :math:`A^s_\parallel` at fixed positions; with :math:`\mathbf g =
+    \nabla \phi` it adds the pointwise parallel electric force.
+
+    Parameters
+    ----------
+    species : list of PICVariable
+        Guiding-center species (``Particles5D``).
+    derham : Derham
+        Discrete de Rham sequence.
+    args_domain : DomainArguments
+        Arguments of the mapping.
+    projected_equil : ProjectedFluidEquilibrium
+        Projected equilibrium (for the tensor-product coefficients of :math:`\hat{\mathbf b}^2_0`).
+    """
+
+    def __init__(self, species: list, derham: Derham, args_domain, projected_equil):
+        from struphy.pic.pushing.kernels.push_gc_pullback import push_gc_pullback
+        from struphy.pic.pushing.pusher import Pusher
+
+        self._species = species
+        self._E0T = derham.extraction_ops["0"].transpose()
+        self._E1T = derham.extraction_ops["1"].transpose()
+        self._c_tp = derham.V0.zeros()
+        self._g_tp = derham.V1.zeros()
+        self._unit_b2_tp = projected_equil.tp.unit_b2
+        self._pushers = [
+            Pusher(
+                var.particles,
+                push_gc_pullback,
+                (
+                    derham.args_derham,
+                    var.species.equation_params.epsilon,
+                    self._c_tp._data,
+                    self._g_tp[0]._data,
+                    self._g_tp[1]._data,
+                    self._g_tp[2]._data,
+                    self._unit_b2_tp[0]._data,
+                    self._unit_b2_tp[1]._data,
+                    self._unit_b2_tp[2]._data,
+                ),
+                args_domain,
+                alpha_in_kernel=1.0,
+                pushes_eta=False,
+            )
+            for var in species
+        ]
+
+    def kernels(self) -> tuple:
+        """The kernels of the pushers (for :meth:`~struphy.propagators.base.Propagator.kernels`)."""
+        return tuple(k for pusher in self._pushers for k in pusher.kernels())
+
+    def __call__(self, c, g=None, dt: float = 0.0):
+        """Shift the markers of all species by the potential with the coefficients ``c`` and, if ``g`` is given, by
+        ``dt`` times the parallel component of the 1-form with the coefficients ``g`` (collective)."""
+        self._E0T.dot(c, out=self._c_tp)
+        self._c_tp.update_ghost_regions()
+        if g is None:
+            dt = 0.0
+        else:
+            self._E1T.dot(g, out=self._g_tp)
+            self._g_tp.update_ghost_regions()
+        for pusher in self._pushers:
+            pusher(dt)
+        for var in self._species:
+            if var.particles.control_variate:
+                var.particles.update_weights()

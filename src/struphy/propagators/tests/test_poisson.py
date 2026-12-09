@@ -1072,6 +1072,48 @@ def test_implicit_diffusion_stiffness_dt():
         assert prop._solver._info["niter"] <= 3
 
 
+def test_implicit_diffusion_many_calls_large_sigma_2():
+    """Many calls with a large sigma_2 / dt stay finite: the right-hand side sigma_2 / dt M phi^n must not scale the
+    padding of the product at every call (with particle sources, whose deposits leave values in the padding, it
+    overflowed after about 100 calls of factor 1000, then the solution was NaN)."""
+    from struphy.propagators.implicit_diffusion import ImplicitDiffusion
+
+    domain = domains.Cuboid(l1=0.0, r1=1.0, l2=0.0, r2=1.0, l3=0.0, r3=1.0)
+    derham = Derham(TensorProductGrid(num_elements=[16, 8, 1]), DerhamOptions(degree=[2, 2, 1]), comm=comm)
+    mass_ops = WeightedMassOperators(derham, domain)
+    Propagator.derham = derham
+    Propagator.domain = domain
+    Propagator.mass_ops = mass_ops
+
+    phi = FEECVariable(space="H1")
+    phi.allocate(derham=derham, domain=domain)
+    phi.spline.vector = derham.P0(lambda e1, e2, e3: xp.sin(2 * xp.pi * e1) * xp.cos(2 * xp.pi * e2))
+
+    prop = ImplicitDiffusion()
+    prop.variables.phi = phi
+    prop.options = prop.Options(
+        sigma_1=1.0,
+        sigma_2=1.0,
+        sigma_3=0.0,
+        divide_by_dt=True,
+        precond="MassMatrixPreconditioner",
+        solver_params=SolverParameters(tol=1e-12, maxiter=100),
+    )
+    prop.allocate()
+    # values in the padding of the right-hand side, as left by particle deposits (rhs += sources)
+    prop._rhs._data[:] = 1.0
+
+    dt = 1e-3
+    norm_0 = xp.sqrt(phi.spline.vector.inner(mass_ops.M0.dot(phi.spline.vector)))
+    for _ in range(120):
+        prop(dt)
+    assert xp.all(xp.isfinite(prop._rhs._data))
+    norm = xp.sqrt(phi.spline.vector.inner(mass_ops.M0.dot(phi.spline.vector)))
+    # heat equation, backward Euler: decay of the mode (eigenvalue 8 pi^2) by (1 + 8 pi^2 dt)^-1 per step
+    expected = (1.0 + 8 * xp.pi**2 * dt) ** -120
+    assert abs(norm / norm_0 / expected - 1.0) < 0.05, (norm / norm_0, expected)
+
+
 if __name__ == "__main__":
     # direction = 0
     # bc_type = "dirichlet"

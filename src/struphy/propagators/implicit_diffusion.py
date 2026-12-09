@@ -94,6 +94,11 @@ class ImplicitDiffusion(Propagator):
         and no background source is added. The Monte-Carlo noise is then that of :math:`f - f_0` instead of
         :math:`f`, which is much smaller for small perturbations; meant for the initial Poisson solve of full-f models.
 
+    neutralizing_background : bool, default=True
+        Add the neutralizing background :math:`-n_0` to full-f ``"H1"`` particle sources (see the Note). ``False``
+        for sources that are not densities, e.g. the parallel current deposited by
+        :class:`~struphy.propagators.drift_kinetic_pullback_rk4.DriftKineticPullbackRK4`.
+
     Note
     ----
     The deposited particle density is :math:`f - f_0` with the control variate (the weights are updated before
@@ -136,6 +141,7 @@ class ImplicitDiffusion(Propagator):
         rho_coeffs: float | list = None,
         diagnostic: FEECVariable | None = None,
         delta_f_source: bool = False,
+        neutralizing_background: bool = True,
     ):
         if isinstance(rho, list):
             for r in rho:
@@ -151,6 +157,7 @@ class ImplicitDiffusion(Propagator):
         self.rho_coeffs = rho_coeffs
         self.diagnostic = diagnostic
         self.delta_f_source = delta_f_source
+        self.neutralizing_background = neutralizing_background
 
     @dataclass(repr=False)
     class Options(OptionsBase):
@@ -394,7 +401,7 @@ class ImplicitDiffusion(Propagator):
                     filter_params=filter_params,
                 )
 
-                if not self._deposits_delta_f(rhs.particles) and rhs.space_id == "H1":
+                if self.neutralizing_background and not self._deposits_delta_f(rhs.particles) and rhs.space_id == "H1":
                     l2_proj = L2Projector("H1", Propagator.mass_ops)
                     # neutralising background -n0: the accumulator deposits the particle density (weights) and the
                     # charge (number and sign) is in the coefficient of the source, which the background shares
@@ -523,6 +530,7 @@ class ImplicitDiffusion(Propagator):
         self._tmp_energy = phi.space.zeros()
         self._rhs = phi.space.zeros()
         self._rhs2 = phi.space.zeros()
+        self._phin_scaled = phi.space.zeros()
         self._tmp_src = phi.space.zeros()
 
         # constant function and its weak form M0 @ 1, for removing the kernel component of the rhs
@@ -684,8 +692,13 @@ class ImplicitDiffusion(Propagator):
             rhs = self._rhs
             rhs *= 0.0
         else:
-            rhs = self._stab_mat.dot(phin, out=self._rhs)
-            rhs *= sig_2
+            # scale phi^n, not the product: the product leaves the padding of its output untouched, which an
+            # in-place scaling would multiply by sig_2 at every call (overflow after many calls, then NaN)
+            phin.copy(out=self._phin_scaled)
+            self._phin_scaled *= sig_2
+            # zero first: the sources added below would otherwise accumulate in the padding
+            self._rhs *= 0.0
+            rhs = self._stab_mat.dot(self._phin_scaled, out=self._rhs)
 
         self._rhs2 *= 0.0
         for src, coeff in zip(self.sources, self.coeffs):

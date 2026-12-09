@@ -458,20 +458,22 @@ class StruphyModel(metaclass=StruphyModelMeta):
         return cls.propagators_doc()
 
     @classmethod
-    def propagators_in_splitting_order(cls) -> dict[str, Propagator]:
+    def propagators_in_splitting_order(cls, **kwargs) -> dict[str, Propagator]:
         """The propagators of the model in splitting order, as ``{attribute name: propagator}``.
 
-        ``Propagators`` is instantiated with its default arguments (light-weight, nothing is allocated).
+        ``Propagators`` is instantiated with its default arguments, or with ``kwargs`` (e.g. a model flag that changes
+        the time stepping); this is light-weight, nothing is allocated.
         """
-        propagators = cls.Propagators()
+        propagators = cls.Propagators(**kwargs)
         apply_splitting_order(propagators)
         return dict(vars(propagators))
 
     @classmethod
-    def propagators_links(cls) -> str:
-        """Numbered reST list of the propagator classes of the model in splitting order."""
+    def propagators_links(cls, **kwargs) -> str:
+        """Numbered reST list of the propagator classes of the model in splitting order (``kwargs`` are passed to
+        ``Propagators``, see :meth:`propagators_in_splitting_order`)."""
         lines = []
-        for n, (name, prop) in enumerate(cls.propagators_in_splitting_order().items(), start=1):
+        for n, (name, prop) in enumerate(cls.propagators_in_splitting_order(**kwargs).items(), start=1):
             prop_cls = type(prop)
             lines += [f"{n}. ``{name}``: :class:`~{prop_cls.__module__}.{prop_cls.__name__}`"]
         return "\n".join(lines)
