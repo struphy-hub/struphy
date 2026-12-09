@@ -40,7 +40,7 @@ class VariationalQBEvolve(Propagator):
         \qquad
         \mathcal S_{\bar q}(\mathbf v) = \nabla \cdot (\bar q \mathbf v) + \left(\frac \gamma 2 - 1\right) \bar q\, \nabla \cdot \mathbf v\,,
 
-    the following holds, depending on the option ``model``:
+    the following holds, depending on the variant ``model`` (constructor argument, set by the model):
 
     * ``"full_q"`` (full MHD in :math:`q = \sqrt p`):
 

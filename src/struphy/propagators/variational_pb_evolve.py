@@ -319,6 +319,9 @@ class VariationalPBEvolve(Propagator):
                 check_option(self.weights, self.OptsWeights)
             if self.solver is not None:
                 check_option(self.solver, self.OptsSolver)
+            assert self.weights != "midpoint" or self.solver is None or self.solver in ("pbicgstab", "rpbicgstab"), (
+                f'weights="midpoint" needs solver="rpbicgstab" or "pbicgstab" (not symmetric), got {self.solver!r}.'
+            )
             check_option(self.precond, LiteralOptions.OptsMassPrecond)
             check_option(self.schur_precond, self.OptsSchurPrecond)
 
@@ -341,18 +344,14 @@ class VariationalPBEvolve(Propagator):
         self._options = new
         logger.info(f"\nNew options for propagator '{self.__class__.__name__}':\n{self._options}")
 
-    @profile
-    def allocate(self):
-        check_deprecated_model_option(self)
-        self._model = self.model
-        self._lin_solver = self.options.solver_params
-        self._nonlin_solver = self.options.nonlin_solver
-        self._linearize = self.options.nonlin_solver.linearize
-        self._gamma = self.options.gamma
+    def _resolve_weights_solver(self) -> tuple[str, str]:
+        """The options ``weights`` and ``solver`` with their defaults for the variant ``model`` of the propagator
+        (``"midpoint"`` and ``"rpbicgstab"`` for ``"perturbative"``, ``"frozen"`` and ``"pcg"`` otherwise), checked
+        against it."""
         weights = self.options.weights
         if weights is None:
-            weights = "midpoint" if self._model == "perturbative" else "frozen"
-        assert self._model == "perturbative" or weights == "frozen", (
+            weights = "midpoint" if self.model == "perturbative" else "frozen"
+        assert self.model == "perturbative" or weights == "frozen", (
             'weights="midpoint" is only available for model="perturbative".'
         )
         solver = self.options.solver
@@ -361,7 +360,17 @@ class VariationalPBEvolve(Propagator):
         assert weights == "frozen" or solver in ("pbicgstab", "rpbicgstab"), (
             f'weights="midpoint" needs solver="rpbicgstab" or "pbicgstab" (not symmetric), got {solver!r}.'
         )
-        self._solver = solver
+        return weights, solver
+
+    @profile
+    def allocate(self):
+        check_deprecated_model_option(self)
+        self._model = self.model
+        self._lin_solver = self.options.solver_params
+        self._nonlin_solver = self.options.nonlin_solver
+        self._linearize = self.options.nonlin_solver.linearize
+        self._gamma = self.options.gamma
+        weights, self._solver = self._resolve_weights_solver()
         self._midpoint = weights == "midpoint"
 
         if self.div_u is None:
@@ -416,6 +425,7 @@ class VariationalPBEvolve(Propagator):
             self,
             unmet,
             u_space=self._u_space,
+            solver=self._solver,
         )
         self._schur_pc_dt = None
 

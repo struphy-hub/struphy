@@ -3228,7 +3228,7 @@ class LinearPressureHeating:
         pt3 += incr
 
 
-def alfven_schur_preconditioner(propagator, unmet: list[str], u_space: str = "H1vec"):
+def alfven_schur_preconditioner(propagator, unmet: list[str], u_space: str = "H1vec", solver: str = None):
     r"""The Kronecker preconditioner of the shear-Alfven Schur operator of a linear variational propagator,
 
     .. math::
@@ -3251,12 +3251,14 @@ def alfven_schur_preconditioner(propagator, unmet: list[str], u_space: str = "H1
     Parameters
     ----------
     propagator : Propagator
-        The propagator, with the options ``schur_precond``, ``solver`` (or the attribute ``_solver`` if it is
-        resolved in ``allocate()``) and ``exb_correction``.
+        The propagator, with the options ``schur_precond``, ``solver`` and ``exb_correction``.
     unmet : list[str]
         Requirements of the propagator that do not hold (e.g. ``'model="linear"'``).
     u_space : str
         Space of the velocity, ``"H1vec"`` or ``"Hdiv"``.
+    solver : str, optional
+        The solver of the Schur system, if its default is resolved in ``allocate()`` (depends on the variant of the
+        propagator); None for ``options.solver``.
 
     Returns
     -------
@@ -3270,8 +3272,8 @@ def alfven_schur_preconditioner(propagator, unmet: list[str], u_space: str = "H1
     if options.schur_precond != "StiffnessPreconditioner":
         return None
     unmet = list(unmet)
-    # the solver resolved in allocate() if its default depends on the variant of the propagator
-    solver = getattr(propagator, "_solver", None) or options.solver
+    if solver is None:
+        solver = options.solver
     if solver not in ("pcg", "pbicgstab", "rpbicgstab"):
         unmet += ['solver="pcg", "pbicgstab" or "rpbicgstab"']
     if propagator.derham.with_local_projectors:

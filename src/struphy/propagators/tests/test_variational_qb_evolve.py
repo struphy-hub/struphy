@@ -38,7 +38,6 @@ def test_variational_qb_evolve_step(linearize: bool, info: bool, name: str):
         model.propagators.variat_alfven.options = model.propagators.variat_alfven.Options()
     prop = getattr(model.propagators, name)
     prop.options = prop.Options(
-        model="linear" if name == "variat_alfven" else "linear_q",
         nonlin_solver=NonlinearSolverParameters(linearize=linearize, maxiter=5, info=info),
     )
 

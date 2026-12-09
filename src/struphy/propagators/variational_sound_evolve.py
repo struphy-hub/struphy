@@ -30,7 +30,7 @@ class VariationalSoundEvolve(Propagator):
     r""":ref:`FEEC <gempic>` discretization of the coupling of the velocity and :math:`q = \sqrt p` (sound waves) of the
     variational MHD models in :math:`q`: find :math:`\mathbf u \in (H^1)^3` and :math:`q \in L^2` such that, with the
     transport operator :math:`\mathcal S_{\bar q}(\mathbf v) = \nabla \cdot (\bar q \mathbf v) + \left(\frac \gamma 2 -
-    1\right) \bar q\, \nabla \cdot \mathbf v`, depending on the option ``model``:
+    1\right) \bar q\, \nabla \cdot \mathbf v`, depending on the variant ``model`` (constructor argument, set by the model):
 
     * ``"full_q"`` (full MHD):
 

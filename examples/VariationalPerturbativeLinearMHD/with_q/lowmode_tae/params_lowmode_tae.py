@@ -246,8 +246,8 @@ sim = Simulation(
 # ------------------
 # Propagator options
 # ------------------
-# linear=True needs the "linear_q" variants of the variational propagators, and "linear" for the Alfven step
-# (checked by the model)
+# with linear=True the model sets the "linear_q" variants of the variational propagators, and "linear" for the
+# Alfven step
 
 model.propagators.variat_dens.options = model.propagators.variat_dens.Options(gamma=gamma)
 if args.crank_nicolson:

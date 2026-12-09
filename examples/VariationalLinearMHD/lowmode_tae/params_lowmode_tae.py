@@ -239,7 +239,7 @@ sim = Simulation(
 # ------------------
 # Propagator options
 # ------------------
-# the linear model needs the "linear" variants of the variational propagators (checked by the model)
+# the model sets the "linear" variants of the variational propagators
 
 model.propagators.variat_dens.options = model.propagators.variat_dens.Options(gamma=gamma)
 # one linear solve per substep, energy conserving (midpoint or frozen weights of the second-order terms)

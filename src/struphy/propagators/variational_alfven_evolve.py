@@ -32,7 +32,7 @@ class VariationalAlfvenEvolve(Propagator):
     fast magnetosonic waves) of the variational MHD models: find :math:`\mathbf u \in (H^1)^3` and
     :math:`\mathbf B \in H(\textnormal{div})` such that, with the transport operator
     :math:`\mathcal T_{\bar{\mathbf B}}(\mathbf v) = \nabla \times (\bar{\mathbf B} \times \mathbf v)`, depending on the
-    option ``model``:
+    variant ``model`` (constructor argument, set by the model):
 
     * ``"full"`` (full MHD):
 

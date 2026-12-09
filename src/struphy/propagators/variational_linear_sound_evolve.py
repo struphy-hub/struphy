@@ -32,7 +32,7 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
     waves) of the linear variational MHD models, with one linear solve per time step: find
     :math:`\mathbf u \in (H^1)^3` and :math:`s \in L^2` (the perturbation of :math:`q = \sqrt p` or of :math:`p`)
     such that, with the transport operator :math:`\mathcal S^\kappa_{\bar s}(\mathbf v) = \nabla \cdot (\bar s
-    \mathbf v) + (\kappa - 1) \bar s\, \nabla \cdot \mathbf v`, depending on the option ``model``:
+    \mathbf v) + (\kappa - 1) \bar s\, \nabla \cdot \mathbf v`, depending on the variant ``model`` (constructor argument, set by the model):
 
     * ``"linear_q"`` (:math:`s = q`, :math:`\kappa = \gamma/2`):
 
@@ -323,6 +323,9 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
                 check_option(self.weights, self.OptsWeights)
             if self.solver is not None:
                 check_option(self.solver, self.OptsSolver)
+            assert self.weights != "midpoint" or self.solver is None or self.solver in ("pbicgstab", "rpbicgstab"), (
+                f'weights="midpoint" needs solver="rpbicgstab" or "pbicgstab" (not symmetric), got {self.solver!r}.'
+            )
             check_option(self.precond, self.OptsPrecond)
             assert self.gamma > 1.0, f"gamma must be larger than 1, got {self.gamma}."
 
@@ -344,18 +347,14 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
         self._options = new
         logger.info(f"\nNew options for propagator '{self.__class__.__name__}':\n{self._options}")
 
-    @profile
-    def allocate(self):
-        check_deprecated_model_option(self)
-        self._model = self.model
-        # the options whose defaults or allowed values depend on the variant (checked before any allocation)
-        assert self.options.transport_projection == "commuting" or self._model == "linear_p", (
-            'transport_projection="L2" is only available for model="linear_p".'
-        )
+    def _resolve_weights_solver(self) -> tuple[str, str]:
+        """The options ``weights`` and ``solver`` with their defaults for the variant ``model`` of the propagator
+        (``"midpoint"`` and ``"rpbicgstab"`` for ``"linear_p"``, ``"frozen"`` and ``"pcg"`` otherwise), checked
+        against it."""
         weights = self.options.weights
         if weights is None:
-            weights = "midpoint" if self._model == "linear_p" else "frozen"
-        assert self._model == "linear_p" or weights == "frozen", (
+            weights = "midpoint" if self.model == "linear_p" else "frozen"
+        assert self.model == "linear_p" or weights == "frozen", (
             'weights="midpoint" is only available for model="linear_p".'
         )
         solver = self.options.solver
@@ -364,10 +363,20 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
         assert weights == "frozen" or solver in ("pbicgstab", "rpbicgstab"), (
             f'weights="midpoint" needs solver="rpbicgstab" or "pbicgstab" (not symmetric), got {solver!r}.'
         )
-        assert not (self._model == "linear_p" and weights == "frozen" and solver == "rpbicgstab"), (
+        assert not (self.model == "linear_p" and weights == "frozen" and solver == "rpbicgstab"), (
             '"rpbicgstab" is a solver of the Schur system, not of the mass matrix ("linear_p", frozen weight).'
         )
-        self._solver = solver
+        return weights, solver
+
+    @profile
+    def allocate(self):
+        check_deprecated_model_option(self)
+        self._model = self.model
+        # the options whose defaults or allowed values depend on the variant (checked before any allocation)
+        assert self.options.transport_projection == "commuting" or self._model == "linear_p", (
+            'transport_projection="L2" is only available for model="linear_p".'
+        )
+        weights, self._solver = self._resolve_weights_solver()
         self._midpoint = weights == "midpoint"
         self._gamma = self.options.gamma
         self._divu = None if self.div_u is None else self.div_u.spline.vector
