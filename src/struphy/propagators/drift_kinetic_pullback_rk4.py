@@ -33,18 +33,18 @@ class DriftKineticPullbackRK4(Propagator):
 
     :ref:`time_discret`: explicit Runge-Kutta (default RK4); the potentials are solved at every stage.
 
-    **Continuous problem.** Find :math:`f_s(\mathbf X, u_\parallel, \mu, t)` (:math:`s \in \{i, e\}`),
+    **Continuous problem.** Find :math:`f_s(\mathbf X, p_\parallel, \mu, t)` (:math:`s \in \{i, e\}`),
     :math:`\phi, A^s_\parallel, A^h_\parallel \in H^1` such that the markers move along
 
     .. math::
 
-        \dot{\mathbf X} = \frac{1}{B^*_\parallel} \left[ \left( u_\parallel - \frac{A^h_\parallel}{\varepsilon_s}
+        \dot{\mathbf X} = \frac{1}{B^*_\parallel} \left[ \left( p_\parallel - \frac{A^h_\parallel}{\varepsilon_s}
         \right) \mathbf B^*_s + \mathbf E^*_s \times \mathbf b_0 \right]\,,\qquad
-        \dot u_\parallel = \frac{1}{\varepsilon_s} \left[ \frac{\mathbf B^*_s \cdot \mathbf E^*_s}{B^*_\parallel}
+        \dot p_\parallel = \frac{1}{\varepsilon_s} \left[ \frac{\mathbf B^*_s \cdot \mathbf E^*_s}{B^*_\parallel}
         - \partial_t A^s_\parallel \right]\,,
 
-    with :math:`\mathbf E^*_s = -\nabla \phi - \varepsilon_s \mu \nabla |B_0| + u_\parallel \nabla A^h_\parallel`,
-    :math:`\mathbf B^*_s = \mathbf B_0 + \varepsilon_s u_\parallel \nabla \times \mathbf b_0
+    with :math:`\mathbf E^*_s = -\nabla \phi - \varepsilon_s \mu \nabla |B_0| + p_\parallel \nabla A^h_\parallel`,
+    :math:`\mathbf B^*_s = \mathbf B_0 + \varepsilon_s p_\parallel \nabla \times \mathbf b_0
     + \nabla A^s_\parallel \times \mathbf b_0`, :math:`B^*_\parallel = \mathbf b_0 \cdot \mathbf B^*_s`, the
     symplectic part evolves by the ideal Ohm's law
 
@@ -61,23 +61,23 @@ class DriftKineticPullbackRK4(Propagator):
         &= \frac{1}{\varepsilon_i} \sum_s c_{\rho,s} \int \psi\, n_s \,\textrm d \mathbf x\,,
         \\
         \int \nabla_\perp \psi \cdot \nabla_\perp A^h_\parallel + K n_0\, \psi A^h_\parallel \,\textrm d \mathbf x
-        &= \sigma \sum_s c_{j,s} \int \psi\, j_s(u_\parallel) \,\textrm d \mathbf x
+        &= \sigma \sum_s c_{j,s} \int \psi\, j_s(p_\parallel) \,\textrm d \mathbf x
         - \int \nabla_\perp \psi \cdot \nabla_\perp A^s_\parallel \,\textrm d \mathbf x\,,
 
-    with the gyrocenter densities :math:`n_s = \iint f_s B^*_\parallel \textrm d u_\parallel \textrm d \mu` and
-    currents :math:`j_s(u_\parallel) = \iint u_\parallel f_s B^*_\parallel \textrm d u_\parallel \textrm d \mu`
+    with the gyrocenter densities :math:`n_s = \iint f_s B^*_\parallel \textrm d p_\parallel \textrm d \mu` and
+    currents :math:`j_s(p_\parallel) = \iint p_\parallel f_s B^*_\parallel \textrm d p_\parallel \textrm d \mu`
     (for the control variate, of :math:`f_s - f_{0,s}`; full-f densities get the neutralizing background
     :math:`-n_0`), the coefficients ``rho_coeffs`` :math:`c_{\rho,s}` (polarization factor :math:`P` included),
     ``j_coeffs`` :math:`c_{j,s}`, the skin coefficient ``skin`` :math:`K` and the current coefficient ``sigma``
     :math:`\sigma` (from the model). The physical parallel velocity is
-    :math:`v_\parallel = u_\parallel - A^h_\parallel/\varepsilon_s`. After each time step the pullback
+    :math:`v_\parallel = p_\parallel - A^h_\parallel/\varepsilon_s`. After each time step the pullback
     :math:`A^s_\parallel \leftarrow A^s_\parallel + A^h_\parallel`,
-    :math:`u_\parallel \leftarrow u_\parallel - A^h_\parallel/\varepsilon_s` (at fixed :math:`v_\parallel`, hence
+    :math:`p_\parallel \leftarrow p_\parallel - A^h_\parallel/\varepsilon_s` (at fixed :math:`v_\parallel`, hence
     fixed :math:`f_s`) resets :math:`A^h_\parallel` to (nearly) zero, which keeps the skin term
     :math:`K n_0 A^h_\parallel` and the marker current, which nearly cancel, small (cancellation problem).
 
     **Semi-discrete problem.** :math:`\boldsymbol \phi, \mathbf a^s, \mathbf a^h \in \mathbb R^{N_0}` are the
-    coefficients in :math:`V^0_h`, the markers :math:`(\boldsymbol \eta_p, u_{\parallel,p}, \mu_p, w_p)`:
+    coefficients in :math:`V^0_h`, the markers :math:`(\boldsymbol \eta_p, p_{\parallel,p}, \mu_p, w_p)`:
 
     .. math::
 
@@ -85,7 +85,7 @@ class DriftKineticPullbackRK4(Propagator):
         \mathbb G\, \boldsymbol \phi &= \frac{1}{\varepsilon_i} \sum_s c_{\rho,s} \sum_p w_p \Lambda^0(\boldsymbol \eta_p)\,,
         \\
         \left( \mathbb G^\top \mathbb M^1_\perp \mathbb G + K \mathbb M^0_{n_0} \right) (\mathbf a^s + \mathbf a^h)
-        &= K \mathbb M^0_{n_0} \mathbf a^s + \sigma \sum_s c_{j,s} \sum_p w_p u_{\parallel,p}
+        &= K \mathbb M^0_{n_0} \mathbf a^s + \sigma \sum_s c_{j,s} \sum_p w_p p_{\parallel,p}
         \Lambda^0(\boldsymbol \eta_p)\,,
         \\
         \mathbb M^0 \dot{\mathbf a}^s &= - \mathbb M^{01}_{\mathbf b_0} \mathbb G \boldsymbol \phi\,,
@@ -116,7 +116,7 @@ class DriftKineticPullbackRK4(Propagator):
     sub-diagonal). Before each stage, :math:`\boldsymbol \phi` and :math:`\mathbf a^h` are solved from the markers
     and :math:`\mathbf a^s` of that stage, and :math:`\dot{\mathbf a}^s` is computed (a mass-matrix solve). After the
     last stage, :math:`\mathbf a^h` is solved once more and the pullback is applied:
-    :math:`\mathbf a^s \leftarrow \mathbf a^s + \mathbf a^h`, :math:`u_{\parallel,p} \leftarrow u_{\parallel,p} -
+    :math:`\mathbf a^s \leftarrow \mathbf a^s + \mathbf a^h`, :math:`p_{\parallel,p} \leftarrow p_{\parallel,p} -
     A^h_\parallel(\boldsymbol \eta_p) / \varepsilon_s`
     (:class:`~struphy.propagators.utils.MarkerParallelShift`). The variable ``a_par`` holds :math:`\mathbf a^s` (after
     the pullback, the total :math:`A_\parallel` up to the small rest :math:`\mathbf a^h` of the next solve), and
@@ -133,7 +133,7 @@ class DriftKineticPullbackRK4(Propagator):
     rho_coeffs : list of float, optional
         Coefficients :math:`c_{\rho,s}` of the densities.
     j_par : list of ParticlesToGrid, optional
-        Parallel current deposits (:math:`w_p u_{\parallel,p}`) of the ions and the electrons.
+        Parallel current deposits (:math:`w_p p_{\parallel,p}`) of the ions and the electrons.
     j_coeffs : list of float, optional
         Coefficients :math:`c_{j,s}` of the currents.
     epsilon : float
@@ -424,7 +424,7 @@ class DriftKineticPullbackRK4(Propagator):
 
     def pullback(self):
         r"""Pullback with the :math:`\mathbf a^h` of the last :meth:`solve_potentials`:
-        :math:`\mathbf a^s \leftarrow \mathbf a^s + \mathbf a^h`, :math:`u_{\parallel,p} \leftarrow u_{\parallel,p}
+        :math:`\mathbf a^s \leftarrow \mathbf a^s + \mathbf a^h`, :math:`p_{\parallel,p} \leftarrow p_{\parallel,p}
         - A^h_\parallel(\boldsymbol \eta_p) / \varepsilon_s`, and the control-variate weights at the new
         coordinates; then the magnetic perturbation ``b_field`` from :math:`\mathbf a^s`."""
         self._shift(self._a_h)
@@ -479,7 +479,7 @@ class DriftKineticPullbackRK4(Propagator):
         for pusher in self._pushers:
             pusher.finish_push()
 
-        # pullback: potentials at t^{n+1}, then a^s <- a^s + a^h and u <- u - A^h / epsilon_s
+        # pullback: potentials at t^{n+1}, then a^s <- a^s + a^h and p_par <- p_par - A^h / epsilon_s
         self.solve_potentials()
         self.pullback()
 

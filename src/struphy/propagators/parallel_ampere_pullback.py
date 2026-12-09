@@ -21,27 +21,27 @@ class ParallelAmperePullback(Propagator):
     :math:`A^s_\parallel \leftarrow A^s_\parallel + A^h_\parallel`, :math:`A^h_\parallel \leftarrow 0`.
 
     **Continuous problem.** With :math:`A_\parallel = A^s_\parallel + A^h_\parallel` and the mixed variables
-    :math:`u_\parallel = v_\parallel + A^h_\parallel/\varepsilon_s`, find :math:`A^h_\parallel \in H^1` such that,
+    :math:`p_\parallel = v_\parallel + A^h_\parallel/\varepsilon_s`, find :math:`A^h_\parallel \in H^1` such that,
     for all :math:`\psi \in H^1`,
 
     .. math::
 
         \int \nabla_\perp \psi \cdot \nabla_\perp A^h_\parallel + K n_0\, \psi A^h_\parallel \,\textrm d \mathbf x
-        = \sigma \sum_s c_s \int \psi\, j_s(u_\parallel) \,\textrm d \mathbf x
+        = \sigma \sum_s c_s \int \psi\, j_s(p_\parallel) \,\textrm d \mathbf x
         - \int \nabla_\perp \psi \cdot \nabla_\perp A^s_\parallel \,\textrm d \mathbf x\,,
 
-    with the currents :math:`j_s(u_\parallel) = \iint u_\parallel f_s B^*_\parallel \textrm d u_\parallel
+    with the currents :math:`j_s(p_\parallel) = \iint p_\parallel f_s B^*_\parallel \textrm d p_\parallel
     \textrm d \mu` (for the control variate, of :math:`f_s - f_{0,s}`), the coefficients ``j_coeffs``
     :math:`c_s`, the skin coefficient ``skin`` :math:`K = \sigma \sum_s c_s n_s/(\varepsilon_s n_0)` and the current
     coefficient ``sigma`` :math:`\sigma` (from the model). This is the parallel Ampère law
     :math:`-\nabla \cdot \nabla_\perp A_\parallel = \sigma \sum_s c_s j_s(v_\parallel)` with :math:`v_\parallel =
-    u_\parallel - A^h_\parallel/\varepsilon_s` (the skin term cancels the part :math:`-n_s A^h_\parallel/
+    p_\parallel - A^h_\parallel/\varepsilon_s` (the skin term cancels the part :math:`-n_s A^h_\parallel/
     \varepsilon_s` of the current). Then the pullback changes the splitting of :math:`A_\parallel` at fixed
     :math:`v_\parallel` (fixed distribution functions):
 
     .. math::
 
-        A^s_\parallel \leftarrow A^s_\parallel + A^h_\parallel\,,\qquad u_\parallel \leftarrow u_\parallel -
+        A^s_\parallel \leftarrow A^s_\parallel + A^h_\parallel\,,\qquad p_\parallel \leftarrow p_\parallel -
         \frac{A^h_\parallel(\mathbf X)}{\varepsilon_s}\,.
 
     The magnetic perturbation :math:`\delta \mathbf B = \nabla A^s_\parallel \times \mathbf b_0` (variable
@@ -50,12 +50,12 @@ class ParallelAmperePullback(Propagator):
     (electrons).
 
     **Semi-discrete problem.** With the coefficients in :math:`V^0_h` and the markers
-    :math:`(\boldsymbol \eta_p, u_{\parallel,p}, w_p)`,
+    :math:`(\boldsymbol \eta_p, p_{\parallel,p}, w_p)`,
 
     .. math::
 
         \left( \mathbb G^\top \mathbb M^1_\perp \mathbb G + K \mathbb M^0_{n_0} \right) (\mathbf a^s + \mathbf a^h)
-        = K \mathbb M^0_{n_0} \mathbf a^s + \sigma \sum_s c_s \sum_p w_p u_{\parallel,p} \Lambda^0(\boldsymbol \eta_p)\,,
+        = K \mathbb M^0_{n_0} \mathbf a^s + \sigma \sum_s c_s \sum_p w_p p_{\parallel,p} \Lambda^0(\boldsymbol \eta_p)\,,
 
     with :attr:`~struphy.feec.mass.WeightedMassOperators.M1perp` and
     :attr:`~struphy.feec.mass.WeightedMassOperators.M0ad`
@@ -64,7 +64,7 @@ class ParallelAmperePullback(Propagator):
     (:class:`~struphy.propagators.utils.MagneticPerturbationProjection`).
 
     **Time discretization.** None (a constraint and a change of variables): the solve with the current markers,
-    :math:`\mathbf a^s \leftarrow \mathbf a^s + \mathbf a^h`, :math:`u_{\parallel,p} \leftarrow u_{\parallel,p} -
+    :math:`\mathbf a^s \leftarrow \mathbf a^s + \mathbf a^h`, :math:`p_{\parallel,p} \leftarrow p_{\parallel,p} -
     \mathbf a^{h\top} \Lambda^0(\boldsymbol \eta_p) / \varepsilon_s`
     (:class:`~struphy.propagators.utils.MarkerParallelShift`), the control-variate weights at the new velocities and
     :math:`\mathbf b`. In a splitting with the guiding-center pushers and
@@ -75,7 +75,7 @@ class ParallelAmperePullback(Propagator):
     Parameters
     ----------
     j_par : list of ParticlesToGrid
-        Parallel current deposits (:math:`w_p u_{\parallel,p}`) of the ions and the electrons.
+        Parallel current deposits (:math:`w_p p_{\parallel,p}`) of the ions and the electrons.
     j_coeffs : list of float
         Coefficients :math:`c_s` of the currents.
     skin : float
@@ -209,7 +209,7 @@ class ParallelAmperePullback(Propagator):
     def __call__(self, dt):
         a_s = self.variables.a_par.spline.vector
         a_h = self._ampere.solve(a_s, out=self._a_h)
-        # pullback at fixed v_par: u <- u - A^h(X) / epsilon_s, a^s <- a^s + a^h
+        # pullback at fixed v_par: p_par <- p_par - A^h(X) / epsilon_s, a^s <- a^s + a^h
         self._shift(a_h)
         a_s += a_h
         a_s.update_ghost_regions()

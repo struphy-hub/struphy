@@ -21,7 +21,7 @@ def gc_current_0form(
     where :math:`w_p` is the marker weight (it already contains the factor :math:`1/N`) and
     :math:`v_{\parallel, p}` the parallel velocity coordinate of the marker (``markers[3]``), i.e. the parallel
     current density of the guiding centers in the coordinate stored in the markers (e.g. the mixed variable
-    :math:`u_\parallel` of :class:`~struphy.propagators.drift_kinetic_pullback_rk4.DriftKineticPullbackRK4`).
+    :math:`p_\parallel` of :class:`~struphy.propagators.drift_kinetic_pullback_rk4.DriftKineticPullbackRK4`).
     """
 
     markers = args_markers.markers

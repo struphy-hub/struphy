@@ -36,13 +36,13 @@ def push_gc_pullback(
 
     .. math::
 
-        u_{\parallel,p} \leftarrow u_{\parallel,p} - \frac{1}{\varepsilon} \left[ c(\boldsymbol \eta_p)
+        p_{\parallel,p} \leftarrow p_{\parallel,p} - \frac{1}{\varepsilon} \left[ c(\boldsymbol \eta_p)
         + \Delta t\, \frac{\hat{\mathbf b}^2_0 \cdot \hat{\mathbf g}^1}{\sqrt g}(\boldsymbol \eta_p) \right]\,,
 
     for each marker :math:`p` in markers array, with
     :math:`\hat{\mathbf b}^2_0 \cdot \hat{\mathbf g}^1 / \sqrt g = \mathbf b_0 \cdot \mathbf g`. With
     :math:`c = A^h_\parallel` and ``dt = 0`` it is the pullback of the mixed variable
-    :math:`u_\parallel = v_\parallel + A^h_\parallel/\varepsilon`; with :math:`\mathbf g = \nabla \phi` it is a kick by
+    :math:`p_\parallel = v_\parallel + A^h_\parallel/\varepsilon`; with :math:`\mathbf g = \nabla \phi` it is a kick by
     the pointwise parallel electric field over a time step. ``stage`` is not used.
     """
 

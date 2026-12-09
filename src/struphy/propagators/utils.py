@@ -421,7 +421,7 @@ class ParallelAmpereSolver:
     .. math::
 
         \left( \mathbb G^\top \mathbb M^1_\perp \mathbb G + K \mathbb M^0_{n_0} \right) (\mathbf a^s + \mathbf a^h)
-        = K \mathbb M^0_{n_0} \mathbf a^s + \sigma \sum_s c_s \sum_p w_p u_{\parallel,p} \Lambda^0(\boldsymbol \eta_p)\,,
+        = K \mathbb M^0_{n_0} \mathbf a^s + \sigma \sum_s c_s \sum_p w_p p_{\parallel,p} \Lambda^0(\boldsymbol \eta_p)\,,
 
     i.e. :math:`(\mathbb G^\top \mathbb M^1_\perp \mathbb G + K \mathbb M^0_{n_0})\, \mathbf a^h = \sigma \sum_s c_s
     \mathbf j_s - \mathbb G^\top \mathbb M^1_\perp \mathbb G\, \mathbf a^s`, with :attr:`~struphy.feec.mass.WeightedMassOperators.M1perp`
@@ -434,7 +434,7 @@ class ParallelAmpereSolver:
     Parameters
     ----------
     j_par : list of ParticlesToGrid
-        Parallel current deposits (:math:`w_p u_{\parallel,p}`) of the species.
+        Parallel current deposits (:math:`w_p p_{\parallel,p}`) of the species.
     j_coeffs : list of float
         Coefficients :math:`c_s` of the currents.
     skin : float
@@ -618,13 +618,13 @@ class MarkerParallelShift:
 
     .. math::
 
-        u_{\parallel,p} \leftarrow u_{\parallel,p} - \frac{1}{\varepsilon_s} \left[ c(\boldsymbol \eta_p)
+        p_{\parallel,p} \leftarrow p_{\parallel,p} - \frac{1}{\varepsilon_s} \left[ c(\boldsymbol \eta_p)
         + \Delta t\, \mathbf b_0 \cdot \mathbf g(\boldsymbol \eta_p) \right]\,,
 
     for each species :math:`s` (kernel :func:`~struphy.pic.pushing.kernels.push_gc_pullback.push_gc_pullback_kernels.push_gc_pullback`),
     followed by the update of the control-variate weights. With :math:`c = A^h_\parallel` (and no :math:`\mathbf g`)
-    it is the pullback of the mixed variable :math:`u_\parallel = v_\parallel + A^h_\parallel/\varepsilon_s`; with
-    :math:`c = \Delta A^s_\parallel` it is the parallel acceleration :math:`\dot u_\parallel = -\partial_t
+    it is the pullback of the mixed variable :math:`p_\parallel = v_\parallel + A^h_\parallel/\varepsilon_s`; with
+    :math:`c = \Delta A^s_\parallel` it is the parallel acceleration :math:`\dot p_\parallel = -\partial_t
     A^s_\parallel / \varepsilon_s` of a step of :math:`A^s_\parallel` at fixed positions; with :math:`\mathbf g =
     \nabla \phi` it adds the pointwise parallel electric force.
 

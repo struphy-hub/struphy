@@ -34,12 +34,12 @@ class IdealOhmApar(Propagator):
 
     and set :math:`\mathbf E_\perp = -\nabla_\perp \phi = -(\mathbb I - \mathbf b_0 \mathbf b_0^\top) \nabla \phi
     \in H(\textnormal{curl})` and :math:`\delta \mathbf B = \nabla A^s_\parallel \times \mathbf b_0 \in
-    H(\textnormal{div})` (L2 projections). In the mixed variables :math:`u_\parallel = v_\parallel +
+    H(\textnormal{div})` (L2 projections). In the mixed variables :math:`p_\parallel = v_\parallel +
     A^h_\parallel/\varepsilon_s`, the parallel force of the potential and the inductive force of :math:`A^s_\parallel`
     cancel, :math:`\frac{1}{\varepsilon_s} (-\mathbf b_0 \cdot \nabla \phi - \partial_t A^s_\parallel) = 0`: the
     guiding-center pushers get the electric field :math:`\mathbf E_\perp` only (in the E x B drift and in
     :math:`\mathbf B^* \cdot \mathbf E^*` with :math:`\mathbf B^* = \mathbf B_0 + \delta \mathbf B + \varepsilon_s
-    u_\parallel \nabla \times \mathbf b_0`), and the parallel electric field is applied by the pullback of
+    p_\parallel \nabla \times \mathbf b_0`), and the parallel electric field is applied by the pullback of
     :class:`~struphy.propagators.parallel_ampere_pullback.ParallelAmperePullback`.
 
     **Semi-discrete problem.** With the coefficients :math:`\mathbf a^s, \boldsymbol \phi \in \mathbb R^{N_0}`,
@@ -67,7 +67,7 @@ class IdealOhmApar(Propagator):
 
     .. math::
 
-        u_{\parallel,p} \leftarrow u_{\parallel,p} - \frac{\Delta t}{\varepsilon_s} \left[ \mathbf b_0 \cdot
+        p_{\parallel,p} \leftarrow p_{\parallel,p} - \frac{\Delta t}{\varepsilon_s} \left[ \mathbf b_0 \cdot
         \nabla \phi_h - \Pi^0 (\mathbf b_0 \cdot \nabla \phi_h) \right](\boldsymbol \eta_p)\,,
 
     with :math:`\Pi^0` the L2 projection above (:class:`~struphy.propagators.utils.MarkerParallelShift`). Together
@@ -226,7 +226,7 @@ class IdealOhmApar(Propagator):
         d_a = self._grad_par.dot(phi, out=self._d_a)
         a_s.mul_iadd(-dt, d_a)
         a_s.update_ghost_regions()
-        # residual kick u <- u - dt/eps [b0 . grad phi - P0(b0 . grad phi)](X)
+        # residual kick p_par <- p_par - dt/eps [b0 . grad phi - P0(b0 . grad phi)](X)
         if self._shift is not None:
             d_a.copy(out=self._c)
             self._c *= -dt
