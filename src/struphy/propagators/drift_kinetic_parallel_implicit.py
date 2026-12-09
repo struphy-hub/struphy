@@ -1,0 +1,509 @@
+"Implicit, energy-conserving parallel coupling of two drift-kinetic species with the potentials phi and A_par."
+
+import logging
+from dataclasses import dataclass
+
+import cunumpy as xp
+from line_profiler import profile
+
+from struphy.io.options import LiteralOptions, OptionsBase
+from struphy.linear_algebra.solver import SolverParameters
+from struphy.models.variables import FEECVariable, PICVariable
+from struphy.pic.accumulation.kernels.dk_parallel_implicit import dk_parallel_implicit
+from struphy.pic.accumulation.particles_to_grid import AccumulatorVector, ParticlesToGrid
+from struphy.pic.pushing.kernels.push_gc_parallel_implicit import push_gc_parallel_implicit
+from struphy.pic.pushing.pusher import Pusher
+from struphy.propagators.base import Propagator
+from struphy.propagators.gyrokinetic_poisson_solve import GyrokineticPoissonSolve
+from struphy.propagators.utils import MagneticPerturbationProjection
+from struphy.utils.utils import check_option
+
+logger = logging.getLogger("struphy")
+
+
+class DriftKineticParallelImplicit(Propagator):
+    r"""Parallel motion of two guiding-center species (ions and electrons) coupled implicitly to the potentials
+    :math:`\phi` (quasi-neutrality) and :math:`A_\parallel` (parallel Ampère law), energy conserving.
+
+    **Continuous problem.** For each species :math:`s` with :math:`q_s = m_s/\varepsilon_s` (charge in units of
+    :math:`Z_i e/\varepsilon_i`; :math:`m_s` in units of :math:`m_i`), find the trajectories
+    :math:`(\mathbf X, v_\parallel)` and :math:`\phi, A_\parallel \in H^1` with
+
+    .. math::
+
+        \dot{\mathbf X} = v_\parallel \mathbf c\,,\qquad
+        \dot v_\parallel = -\frac{1}{\varepsilon_s} \left( \mathbf c \cdot \nabla \phi
+        + \frac{\partial A_\parallel}{\partial t} \right) - \mu\, \mathbf c \cdot \nabla |B_0|\,,\qquad
+        \mathbf c = \frac{\mathbf B^*}{B^*_\parallel}\,,
+
+    with :math:`\mathbf B^* = \mathbf B_0 + \delta \mathbf B + \varepsilon_s v_\parallel \nabla \times \mathbf b_0`
+    frozen in the step, and the constraints (quasi-neutrality and parallel Ampère law)
+
+    .. math::
+
+        -\nabla \cdot \left( P \frac{n_0}{|\mathbf B_0|^2} (\nabla_\perp + \alpha_\parallel \nabla_\parallel)
+        \phi \right) = \sum_s q_s n_s\,,\qquad
+        -\frac{1}{\beta} \nabla \cdot \nabla_\perp A_\parallel = \sum_s q_s n_s u_{\parallel,s}\,,\qquad
+        \beta = \varepsilon_i^2 \kappa_i^2\,.
+
+    This is the parallel sub-flow of the Poisson splitting of the drift-kinetic system with :math:`\phi` and
+    :math:`A_\parallel` in the :math:`v_\parallel` formulation; it conserves
+    :math:`W = \sum_s \frac{m_s}{2} \int f_s v_\parallel^2 + \frac12 \int P \frac{n_0}{|\mathbf B_0|^2}
+    (|\nabla_\perp \phi|^2 + \alpha_\parallel |\nabla_\parallel \phi|^2) + \frac{1}{2\beta} \int
+    |\nabla_\perp A_\parallel|^2` (and the magnetic-moment energy up to the frozen path).
+
+    **Semi-discrete problem.** With :math:`\boldsymbol \phi, \mathbf a \in \mathbb R^{N_0}`, the markers
+    :math:`(\boldsymbol \eta_p, v_{\parallel,p}, w_p)`, :math:`\mathbb Q = \frac{P}{\varepsilon_i^2} \mathbb G^\top
+    \mathbb M^1_{\perp,\alpha} \mathbb G` (the operator of
+    :class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve`, scaled) and
+    :math:`\mathbb S = \mathbb G^\top \mathbb M^1_\perp \mathbb G`
+    (:attr:`~struphy.feec.mass.WeightedMassOperators.M1perp`): :math:`\dot{\boldsymbol \eta}_p = v_{\parallel,p}
+    \mathbf c_p`, :math:`\dot v_{\parallel,p} = -\frac{1}{\varepsilon_s}(\mathbf c_p \cdot \hat\nabla \phi_h +
+    \dot A_h)(\boldsymbol \eta_p) - \dots`, :math:`\mathbb Q \boldsymbol \phi = \sum_p q_p w_p
+    \Lambda^0(\boldsymbol \eta_p)`, :math:`\frac1\beta \mathbb S \mathbf a = \sum_p q_p w_p v_{\parallel,p}
+    \Lambda^0(\boldsymbol \eta_p)`.
+
+    **Time discretization.** Implicit mid-point rule, linearized in the marker positions (one Picard step): the
+    predictor :math:`\boldsymbol \eta^*_p = \boldsymbol \eta^n_p + \Delta t\, v^n_{\parallel,p} \mathbf c_p`, the
+    mid-point :math:`\bar{\boldsymbol \eta}_p = (\boldsymbol \eta^n_p + \boldsymbol \eta^*_p)/2`, and with
+    :math:`g_{p,i} = \mathbf c_p \cdot \hat\nabla \Lambda^0_i(\bar{\boldsymbol \eta}_p)`,
+    :math:`L_{p,i} = \Lambda^0_i(\bar{\boldsymbol \eta}_p)`, :math:`H_p = (\frac{\Delta t}{2} \mathbf g_p^\top,
+    \mathbf L_p^\top)` and :math:`D_p = \frac{m_s}{\varepsilon_s^2} w_{0,p}`, the symmetric positive (semi-)definite
+    system for the mid-point potential :math:`\bar{\boldsymbol \phi}` and :math:`\mathbf b = \bar{\mathbf a} -
+    \mathbf a^n`
+
+    .. math::
+
+        \left[ \begin{pmatrix} \mathbb Q & 0 \\ 0 & \mathbb S/\beta \end{pmatrix} + \sum_p D_p H_p^\top H_p \right]
+        \begin{pmatrix} \bar{\boldsymbol \phi} \\ \mathbf b \end{pmatrix}
+        = \begin{pmatrix} \mathbb Q \boldsymbol \phi^n \\ -\mathbb S \mathbf a^n/\beta \end{pmatrix}
+        + \sum_p \frac{m_s}{\varepsilon_s} w_p v^n_{\parallel,p} H_p^\top\,,
+
+    solved matrix-free with pcg (one accumulation per iteration, kernel
+    :func:`~struphy.pic.accumulation.kernels.dk_parallel_implicit.dk_parallel_implicit_kernels.dk_parallel_implicit`),
+    then
+
+    .. math::
+
+        \bar v_{\parallel,p} = v^n_{\parallel,p} - \frac{1}{\varepsilon_s} H_p \begin{pmatrix} \bar{\boldsymbol \phi}
+        \\ \mathbf b \end{pmatrix} - \frac{\Delta t}{2} \mu_p \mathbf c_p \cdot \hat\nabla \hat B(\bar{\boldsymbol
+        \eta}_p)\,,\quad v^{n+1}_{\parallel,p} = 2 \bar v_{\parallel,p} - v^n_{\parallel,p}\,,\quad
+        \boldsymbol \eta^{n+1}_p = \boldsymbol \eta^n_p + \Delta t\, \bar v_{\parallel,p} \mathbf c_p\,,\quad
+        \boldsymbol \phi^{n+1} = 2 \bar{\boldsymbol \phi} - \boldsymbol \phi^n\,,\quad
+        \mathbf a^{n+1} = \mathbf a^n + 2 \mathbf b
+
+    (kernel :func:`~struphy.pic.pushing.kernels.push_gc_parallel_implicit.push_gc_parallel_implicit_kernels.push_gc_parallel_implicit`),
+    and :math:`\delta \mathbf B` from :math:`\mathbf a^{n+1}`
+    (:class:`~struphy.propagators.utils.MagneticPerturbationProjection`). The energy :math:`W` (with the full-f
+    weights :math:`w_{0,p}` in the kinetic energy and :math:`\mu = 0`) is conserved exactly for any positions in
+    :math:`H_p`, also without iterating on them; the quasi-neutrality :math:`\mathbb Q \boldsymbol \phi^{n+1} =
+    \boldsymbol \rho(\boldsymbol \eta^{n+1})` holds up to the error of the predictor (or exactly, with
+    ``resolve_potential=True``, at the price of exact energy conservation). The implicitness acts as a parallel
+    polarization :math:`(\Delta t/2)^2 \sum_p D_p \mathbf g_p \mathbf g_p^\top`: the scheme is stable for any
+    :math:`\Delta t`, also for :math:`\alpha_\parallel = 0`. With the control variate, the right-hand side uses the
+    weights :math:`w_p` of :math:`f - f_0` and the matrix the full-f weights.
+
+    Parameters
+    ----------
+    rho : list of ParticlesToGrid
+        Charge deposits of the ions and the electrons (for the quasi-neutrality solve of ``resolve_potential``).
+    rho_coeffs : list of float
+        Coefficients :math:`(Z_s/Z_i)/P` of the deposits (as for
+        :class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve`).
+    epsilon : float
+        :math:`\varepsilon_i` of the ions.
+    Z : int
+        Charge number of the ions.
+    sigma : float
+        :math:`\varepsilon_i \kappa_i^2` (current coefficient of the parallel Ampère law), :math:`\beta =
+        \varepsilon_i \sigma`.
+    """
+
+    class Variables:
+        def __init__(self):
+            self._ions: PICVariable = None
+            self._electrons: PICVariable = None
+            self._phi: FEECVariable = None
+            self._a_par: FEECVariable = None
+            self._b_field: FEECVariable = None
+
+        @property
+        def ions(self) -> PICVariable:
+            return self._ions
+
+        @ions.setter
+        def ions(self, new):
+            assert isinstance(new, PICVariable)
+            assert new.space == "Particles5D"
+            self._ions = new
+
+        @property
+        def electrons(self) -> PICVariable:
+            return self._electrons
+
+        @electrons.setter
+        def electrons(self, new):
+            assert isinstance(new, PICVariable)
+            assert new.space == "Particles5D"
+            self._electrons = new
+
+        @property
+        def phi(self) -> FEECVariable:
+            return self._phi
+
+        @phi.setter
+        def phi(self, new):
+            assert isinstance(new, FEECVariable)
+            assert new.space == "H1"
+            self._phi = new
+
+        @property
+        def a_par(self) -> FEECVariable:
+            return self._a_par
+
+        @a_par.setter
+        def a_par(self, new):
+            assert isinstance(new, FEECVariable)
+            assert new.space == "H1"
+            self._a_par = new
+
+        @property
+        def b_field(self) -> FEECVariable:
+            return self._b_field
+
+        @b_field.setter
+        def b_field(self, new):
+            assert isinstance(new, FEECVariable)
+            assert new.space == "Hdiv"
+            self._b_field = new
+
+    def __init__(
+        self,
+        rho: list = None,
+        rho_coeffs: list = None,
+        epsilon: float = 1.0,
+        Z: int = 1,
+        sigma: float = 1.0,
+    ):
+        self.variables = self.Variables()
+        for src in rho or []:
+            assert isinstance(src, ParticlesToGrid)
+        self.rho = rho
+        self.rho_coeffs = rho_coeffs
+        self.epsilon = epsilon
+        self.Z = Z
+        self.sigma = sigma
+
+    @dataclass(repr=False)
+    class Options(OptionsBase):
+        r"""Configuration options for :class:`DriftKineticParallelImplicit`.
+
+        Parameters
+        ----------
+        alpha_par : float, default=0.0
+            Parallel polarization :math:`\alpha_\parallel \geq 0` in the quasi-neutrality operator.
+        solver_params : SolverParameters, default=None
+            Parameters of the matrix-free pcg of the implicit step (``tol`` relative to the right-hand side);
+            ``None`` gives ``SolverParameters(tol=1e-10, maxiter=1000)``.
+        resolve_potential : bool, default=False
+            Solve the quasi-neutrality equation at the new positions for :math:`\boldsymbol \phi^{n+1}` instead of
+            :math:`2 \bar{\boldsymbol \phi} - \boldsymbol \phi^n` (exact quasi-neutrality, energy conserved only up
+            to the error of the predictor).
+        poisson_precond : LiteralOptions.OptsDiffusionPrecond, default="MassMatrixPreconditioner"
+            Preconditioner of the quasi-neutrality solve (``resolve_potential``).
+        poisson_solver_params : SolverParameters, default=None
+            Solver parameters of the quasi-neutrality solve; ``None`` gives ``SolverParameters()``.
+        mass_solver_params : SolverParameters, default=None
+            Solver parameters of the mass-matrix solve for the magnetic perturbation; ``None`` gives
+            ``SolverParameters()``.
+        """
+
+        alpha_par: float = 0.0
+        solver_params: SolverParameters = None
+        resolve_potential: bool = False
+        poisson_precond: LiteralOptions.OptsDiffusionPrecond = "MassMatrixPreconditioner"
+        poisson_solver_params: SolverParameters = None
+        mass_solver_params: SolverParameters = None
+
+        def __post_init__(self):
+            assert self.alpha_par >= 0.0, f"alpha_par must be >= 0, got {self.alpha_par}."
+            assert isinstance(self.resolve_potential, bool)
+            check_option(self.poisson_precond, LiteralOptions.OptsDiffusionPrecond)
+            if self.solver_params is None:
+                self.solver_params = SolverParameters(tol=1e-10, maxiter=1000)
+            if self.poisson_solver_params is None:
+                self.poisson_solver_params = SolverParameters()
+            if self.mass_solver_params is None:
+                self.mass_solver_params = SolverParameters()
+
+    @property
+    def options(self) -> Options:
+        if not hasattr(self, "_options"):
+            self._options = self.Options()
+        return self._options
+
+    @options.setter
+    def options(self, new):
+        assert isinstance(new, self.Options)
+        self._options = new
+        logger.info(f"\nNew options for propagator '{self.__class__.__name__}':\n{self._options}")
+
+    @profile
+    def allocate(self):
+        derham = self.derham
+        opts = self.options
+        assert not derham.polar_splines, f"{self.__class__.__name__} does not support polar splines yet."
+        assert self.rho_coeffs is not None and len(self.rho_coeffs) == 2, "rho_coeffs of ions and electrons needed."
+
+        species = (self.variables.ions, self.variables.electrons)
+        eps_i = self.epsilon
+        # P from the ion coefficient 1/P; charge ratios Z_s/Z_i from the coefficients
+        pol = 1.0 / self.rho_coeffs[0]
+        self._eps_s = [var.species.equation_params.epsilon for var in species]
+        z_ratio = [c * pol for c in self.rho_coeffs]
+        # masses m_s = q_s eps_s with q_s = (Z_s/Z_i)/eps_i
+        self._mass_s = [zr / eps_i * eps for zr, eps in zip(z_ratio, self._eps_s)]
+        self._beta = eps_i * self.sigma
+
+        # quasi-neutrality: its operator (scaled to Q) and, optionally, the solve at the new positions
+        self._qn = GyrokineticPoissonSolve(
+            rho=self.rho,
+            rho_coeffs=self.rho_coeffs,
+            epsilon=self.epsilon,
+            Z=self.Z,
+            adiabatic_electrons=False,
+        )
+        self._qn.options = GyrokineticPoissonSolve.Options(
+            which_geometry=None,
+            alpha_par=opts.alpha_par,
+            precond=opts.poisson_precond,
+            solver_params=opts.poisson_solver_params,
+        )
+        self._qn.variables.phi = self.variables.phi
+        self._qn.allocate()
+        # Q = P/eps_i * (operator of the quasi-neutrality solve, sigma_3 = 1/eps_i times grad^T M grad)
+        self._Q = (pol / eps_i**2) * self._qn._diffusion_op
+        self._S = derham.grad.T @ self.mass_ops.M1perp @ derham.grad
+
+        self._delta_b = MagneticPerturbationProjection(derham, self.mass_ops, opts.mass_solver_params)
+
+        # total magnetic field B0 + b (2-form, tensor product) in B*
+        tp = self.projected_equil.tp
+        self._b2_eq = tp.b2
+        self._b2 = self._b2_eq.space.zeros()
+        self._E2T = derham.extraction_ops["2"].transpose()
+        self._E0T = derham.extraction_ops["0"].transpose()
+
+        # tensor-product coefficients of the trial vectors (kernels)
+        self._x_phi_tp = derham.V0.zeros()
+        self._x_b_tp = derham.V0.zeros()
+
+        # accumulators (two V0 vectors) and two-stage pushers, per species
+        args_b_star = (
+            self._b2[0]._data,
+            self._b2[1]._data,
+            self._b2[2]._data,
+            tp.curl_unit_b2[0]._data,
+            tp.curl_unit_b2[1]._data,
+            tp.curl_unit_b2[2]._data,
+            tp.absB0._data,
+            tp.curl_unit_b_dot_b0._data,
+        )
+        self._accums = []
+        self._pushers = []
+        self._columns = []
+        for var, eps in zip(species, self._eps_s):
+            particles = var.particles
+            assert particles.n_cols_aux >= 6, f"{self.__class__.__name__} needs 6 free (auxiliary) marker columns."
+            column = particles.args_markers.first_free_idx
+            self._columns.append(column)
+            self._accums.append(
+                AccumulatorVector(
+                    particles, "H1", dk_parallel_implicit, self.mass_ops, self.domain.args_domain, n_vectors=2
+                )
+            )
+            args_kernel = (
+                (derham.args_derham, eps, column)
+                + args_b_star
+                + (
+                    tp.gradB1[0]._data,
+                    tp.gradB1[1]._data,
+                    tp.gradB1[2]._data,
+                    self._x_phi_tp._data,
+                    self._x_b_tp._data,
+                )
+            )
+            self._pushers.append(
+                Pusher(
+                    particles,
+                    push_gc_parallel_implicit,
+                    args_kernel,
+                    self.domain.args_domain,
+                    alpha_in_kernel=0.5,
+                    n_stages=2,
+                    mpi_sort="last",
+                    pushes_eta=True,
+                )
+            )
+        self._args_b_star = args_b_star
+
+        # FE vectors
+        v0 = self.variables.phi.spline.vector.space
+        self._phi_bar = v0.zeros()
+        self._b = v0.zeros()
+        self._rhs = (v0.zeros(), v0.zeros())
+        self._r = (v0.zeros(), v0.zeros())
+        self._p = (v0.zeros(), v0.zeros())
+        self._ap = (v0.zeros(), v0.zeros())
+        self._z = (v0.zeros(), v0.zeros())
+        self._tmp = v0.zeros()
+        self._phi_new = v0.zeros()
+        self._a_new = v0.zeros()
+        self._info = opts.solver_params.info
+        self._last_info = {}
+
+    def _update_b_star(self):
+        """Total magnetic field B0 + b (2-form, tensor product) for B*."""
+        b2 = self._E2T.dot(self.variables.b_field.spline.vector, out=self._b2)
+        b2 += self._b2_eq
+        b2.update_ghost_regions()
+
+    def _accumulate(self, mode: int, half_dt: float, x_phi=None, x_b=None):
+        """Sum over the species of the marker part (mode 0: right-hand side; mode 1: H^T D H x), into self._tmp
+        buffers of the accumulators; returns the two summed FE vectors in self._z."""
+        if mode == 1:
+            self._E0T.dot(x_phi, out=self._x_phi_tp)
+            self._E0T.dot(x_b, out=self._x_b_tp)
+            self._x_phi_tp.update_ghost_regions()
+            self._x_b_tp.update_ghost_regions()
+        out_phi, out_b = self._z
+        out_phi *= 0.0
+        out_b *= 0.0
+        for accum, eps, mass, column in zip(self._accums, self._eps_s, self._mass_s, self._columns):
+            accum(mode, self._x_phi_tp._data, self._x_b_tp._data, half_dt, eps, mass, column, *self._args_b_star)
+            vec_phi, vec_b = accum.vectors
+            out_phi += vec_phi
+            out_b += vec_b
+        return out_phi, out_b
+
+    def _apply(self, x, out, half_dt):
+        """out = A x with the block operator of the implicit step (collective)."""
+        acc_phi, acc_b = self._accumulate(1, half_dt, x[0], x[1])
+        self._Q.dot(x[0], out=out[0])
+        out[0] += acc_phi
+        self._S.dot(x[1], out=out[1])
+        out[1] *= 1.0 / self._beta
+        out[1] += acc_b
+        return out
+
+    @staticmethod
+    def _inner(x, y):
+        return x[0].inner(y[0]) + x[1].inner(y[1])
+
+    def _pcg(self, half_dt):
+        """Matrix-free cg for (phi_bar, b) from the right-hand side self._rhs; initial guess (phi^n, 0)."""
+        sp = self.options.solver_params
+        x = (self._phi_bar, self._b)
+        self.variables.phi.spline.vector.copy(out=x[0])
+        x[1] *= 0.0
+        r, p, ap = self._r, self._p, self._ap
+        self._apply(x, ap, half_dt)
+        for k in range(2):
+            self._rhs[k].copy(out=r[k])
+            r[k] -= ap[k]
+            r[k].copy(out=p[k])
+        rr = self._inner(r, r)
+        norm_rhs = xp.sqrt(self._inner(self._rhs, self._rhs))
+        tol2 = (sp.tol * max(norm_rhs, 1e-300)) ** 2
+        niter = 0
+        success = rr <= tol2
+        while not success and niter < sp.maxiter:
+            self._apply(p, ap, half_dt)
+            alpha = rr / self._inner(p, ap)
+            for k in range(2):
+                x[k].mul_iadd(alpha, p[k])
+                r[k].mul_iadd(-alpha, ap[k])
+            rr_new = self._inner(r, r)
+            niter += 1
+            if rr_new <= tol2:
+                success = True
+                break
+            beta = rr_new / rr
+            rr = rr_new
+            for k in range(2):
+                p[k] *= beta
+                p[k] += r[k]
+        for v in x:
+            v.update_ghost_regions()
+        return {"success": success, "niter": niter, "res_norm": float(xp.sqrt(rr) / max(norm_rhs, 1e-300))}
+
+    @property
+    def last_info(self) -> dict:
+        """Solver info of the last step (``success``, ``niter``, ``res_norm``)."""
+        return self._last_info
+
+    def energy_fields(self) -> tuple[float, float]:
+        r""":math:`\frac12 \boldsymbol \phi^\top \mathbb Q \boldsymbol \phi` and :math:`\frac{1}{2\beta} \mathbf a^\top
+        \mathbb S \mathbf a` (collective)."""
+        phi = self.variables.phi.spline.vector
+        a = self.variables.a_par.spline.vector
+        en_phi = 0.5 * phi.inner(self._Q.dot(phi, out=self._tmp))
+        en_a = 0.5 * a.inner(self._S.dot(a, out=self._tmp)) / self._beta
+        return en_phi, en_a
+
+    @profile
+    def __call__(self, dt):
+        half_dt = 0.5 * dt
+        phi = self.variables.phi.spline.vector
+        a = self.variables.a_par.spline.vector
+        self._update_b_star()
+
+        # predictor eta* = eta^n + dt v^n c(eta^n), then sort for the mid-point (alpha = 1/2)
+        for pusher in self._pushers:
+            pusher.start_push()
+            pusher.push_stage(dt, 0)
+            pusher._sort_for_alpha(0.5)
+
+        # right-hand side (stores c and the mid-point in the marker columns)
+        acc_phi, acc_b = self._accumulate(0, half_dt)
+        rhs_phi, rhs_b = self._rhs
+        self._Q.dot(phi, out=rhs_phi)
+        rhs_phi += acc_phi
+        self._S.dot(a, out=rhs_b)
+        rhs_b *= -1.0 / self._beta
+        rhs_b += acc_b
+
+        # implicit step for (phi_bar, b = a_bar - a^n)
+        info = self._pcg(half_dt)
+        self._last_info = info
+
+        # markers: v^{n+1}, eta^{n+1} (with phi_bar and b in the tensor-product buffers)
+        self._E0T.dot(self._phi_bar, out=self._x_phi_tp)
+        self._E0T.dot(self._b, out=self._x_b_tp)
+        self._x_phi_tp.update_ghost_regions()
+        self._x_b_tp.update_ghost_regions()
+        for pusher in self._pushers:
+            pusher.push_stage(dt, 1)
+            pusher.finish_push()
+            if pusher.particles.control_variate:
+                pusher.particles.update_weights()
+
+        # fields: phi^{n+1} = 2 phi_bar - phi^n (or quasi-neutrality at the new positions), a^{n+1} = a^n + 2 b
+        a_new = a.copy(out=self._a_new)
+        a_new.mul_iadd(2.0, self._b)
+        if self.options.resolve_potential:
+            phi_new = None
+        else:
+            phi_new = self._phi_bar.copy(out=self._phi_new)
+            phi_new *= 2.0
+            phi_new -= phi
+        if phi_new is None:
+            self.update_feec_variables(a_par=a_new)
+            self._qn(1.0)
+        else:
+            self.update_feec_variables(phi=phi_new, a_par=a_new)
+        self._delta_b.dot(self.variables.a_par.spline.vector, out=self.variables.b_field.spline.vector)
+        self.variables.b_field.spline.vector.update_ghost_regions()
+
+        if self._info and self.rank == 0:
+            logger.info(f"{self.__class__.__name__}: {info}")
