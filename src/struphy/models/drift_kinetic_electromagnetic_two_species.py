@@ -384,12 +384,12 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         Up to this term (quadratic in the perturbations), terms quadratic in :math:`A^h_\parallel` and terms of order
         :math:`A^h_\parallel \nabla \times \mathbf b_0` (of the size of the neglected :math:`A_\parallel \nabla \times
         \mathbf b_0` in :math:`\mathbf B^*_s`), the system is the electromagnetic drift-kinetic system in
-        :math:`v_\parallel` with :math:`A_\parallel = A^s_\parallel + A^h_\parallel`, for any split: :math:`A^h_\parallel = 0` is the :math:`v_\parallel`
-        (symplectic) formulation and :math:`A^s_\parallel = 0` the :math:`p_\parallel` (Hamiltonian) formulation,
-        whose skin term and current nearly cancel (cancellation problem). The ideal Ohm's law fixes the split: the
-        parallel force of :math:`\phi` and the inductive force of :math:`A^s_\parallel` cancel in :math:`\mathbf b_0
-        \cdot \mathbf E^*_s`, :math:`A^s_\parallel` carries the part of :math:`A_\parallel` without parallel electric
-        field, and :math:`A^h_\parallel` stays small.
+        :math:`v_\parallel` with :math:`A_\parallel = A^s_\parallel + A^h_\parallel`, for any split:
+        :math:`A^h_\parallel = 0` is the :math:`v_\parallel` (symplectic) formulation and :math:`A^s_\parallel = 0` the
+        :math:`p_\parallel` (Hamiltonian) formulation, whose skin term and current nearly cancel (cancellation
+        problem). The ideal Ohm's law fixes the split: the parallel force of :math:`\phi` and the inductive force of
+        :math:`A^s_\parallel` cancel in :math:`\mathbf b_0 \cdot \mathbf E^*_s`, :math:`A^s_\parallel` carries the
+        part of :math:`A_\parallel` without parallel electric field, and :math:`A^h_\parallel` stays small.
 
         **Field-theoretic Lagrangian.** The equations for :math:`f_s`, :math:`\phi` and :math:`A^h_\parallel` follow
         from :math:`\delta \int L \,\textrm d t = 0` with
