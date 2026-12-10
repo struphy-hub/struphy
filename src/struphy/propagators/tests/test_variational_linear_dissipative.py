@@ -34,19 +34,11 @@ def _setup(u_space: str, dirichlet: bool = False, mu: float = 1e-2, eta: float =
     )
 
     lin = SolverParameters(tol=SOLVER_TOL, maxiter=3000)
-    variants = model.propagator_variants
     props = model.propagators
-    props.variat_dens.options = props.variat_dens.Options(model=variants["variat_dens"])
     props.variat_lin_alfven.options = props.variat_lin_alfven.Options(solver_params=lin)
-    props.variat_lin_sound.options = props.variat_lin_sound.Options(
-        model=variants["variat_lin_sound"], solver_params=lin
-    )
-    props.variat_viscous.options = props.variat_viscous.Options(
-        model=variants["variat_viscous"], mu=mu, solver_params=lin
-    )
-    props.variat_resist.options = props.variat_resist.Options(
-        model=variants["variat_resist"], eta=eta, solver_params=lin
-    )
+    props.variat_lin_sound.options = props.variat_lin_sound.Options(solver_params=lin)
+    props.variat_viscous.options = props.variat_viscous.Options(mu=mu, solver_params=lin)
+    props.variat_resist.options = props.variat_resist.Options(eta=eta, solver_params=lin)
 
     model.mhd.density.add_background(FieldsBackground())
     model.mhd.pressure.add_background(FieldsBackground())
@@ -116,12 +108,10 @@ def test_hdiv_viscosity_perfect_slip(nx: int):
     from struphy.propagators.base import Propagator
 
     model = VariationalLinearMHD(u_space="Hdiv")
-    variants = model.propagator_variants
     props = model.propagators
-    props.variat_dens.options = props.variat_dens.Options(model=variants["variat_dens"])
-    props.variat_lin_sound.options = props.variat_lin_sound.Options(model=variants["variat_lin_sound"])
-    props.variat_viscous.options = props.variat_viscous.Options(model=variants["variat_viscous"], mu=1e-2)
-    props.variat_resist.options = props.variat_resist.Options(model=variants["variat_resist"])
+    props.variat_lin_sound.options = props.variat_lin_sound.Options()
+    props.variat_viscous.options = props.variat_viscous.Options(mu=1e-2)
+    props.variat_resist.options = props.variat_resist.Options()
     Simulation(
         model=model,
         domain=domains.Cuboid(),

@@ -21,6 +21,7 @@ from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
+from struphy.propagators.utils import check_deprecated_model_option, warn_deprecated_model_option
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
@@ -104,7 +105,9 @@ class VariationalResistivity(Propagator):
             assert new.space == "Hdiv"
             self._b = new
 
-    def __init__(self, rho: FEECVariable = None, pt3: FEECVariable = None):
+    OptsModel = Literal["full", "full_p", "full_q", "linear_p", "linear_q", "perturbative_q"]
+
+    def __init__(self, rho: FEECVariable = None, pt3: FEECVariable = None, model: OptsModel = "full"):
         r"""
         Parameters
         ----------
@@ -118,8 +121,13 @@ class VariationalResistivity(Propagator):
             :math:`\hat p / (\gamma - 1)`, heated by :class:`~struphy.feec.variational_utilities.LinearPressureHeating`.
             If ``None``, the thermodynamic equation is skipped. For the other models the heating goes into the variable
             ``s``.
+
+        model : {"full", "full_p", "full_q", "linear_p", "linear_q", "perturbative_q"}, default="full"
+            Variant of the propagator, fixed by the model.
         """
+        check_option(model, self.OptsModel)
         self.variables = self.Variables()
+        self.model = model
         self.rho = rho
         self.pt3 = pt3
 
@@ -129,8 +137,9 @@ class VariationalResistivity(Propagator):
 
         Parameters
         ----------
-        model : {"full", "full_p", "full_q", "linear_p", "linear_q", "perturbative_q"}, default="full"
-            Thermodynamic model variant.
+        model : str, default=None
+            Deprecated and ignored: the variant is the constructor argument ``model``, set by the model. A value
+            that differs from it raises an error.
         gamma : float, default=5/3
             Adiabatic index.
         solver : LiteralOptions.OptsSymmSolver, default="pcg"
@@ -154,9 +163,8 @@ class VariationalResistivity(Propagator):
         """
 
         # specific literals
-        OptsModel = Literal["full", "full_p", "full_q", "linear_p", "linear_q", "perturbative_q"]
         # propagator options
-        model: OptsModel = "full"
+        model: str = None
         gamma: float = 5.0 / 3.0
         solver: LiteralOptions.OptsSymmSolver = "pcg"
         precond: LiteralOptions.OptsMassPrecond = "MassMatrixPreconditioner"
@@ -169,7 +177,7 @@ class VariationalResistivity(Propagator):
 
         def __post_init__(self):
             # checks
-            check_option(self.model, self.OptsModel)
+            warn_deprecated_model_option(self)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsMassPrecond)
 
@@ -194,7 +202,8 @@ class VariationalResistivity(Propagator):
 
     @profile
     def allocate(self):
-        self._model = self.options.model
+        check_deprecated_model_option(self)
+        self._model = self.model
         self._gamma = self.options.gamma
         self._eta = self.options.eta
         self._eta_a = self.options.eta_a

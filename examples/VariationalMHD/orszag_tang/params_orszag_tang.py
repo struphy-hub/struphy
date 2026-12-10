@@ -185,7 +185,7 @@ sim = Simulation(
 # Propagator options
 # ------------------
 
-model.propagators.variat_dens.options = model.propagators.variat_dens.Options(model="full")
+model.propagators.variat_dens.options = model.propagators.variat_dens.Options()
 model.propagators.variat_mom.options = model.propagators.variat_mom.Options()
 model.propagators.variat_ent.options = model.propagators.variat_ent.Options()
 model.propagators.variat_mag.options = model.propagators.variat_mag.Options()

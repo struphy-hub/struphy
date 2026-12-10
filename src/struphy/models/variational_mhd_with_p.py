@@ -69,13 +69,13 @@ class VariationalMHD_with_p(StruphyModel):
             with_viscosity: bool = True,
             with_resistivity: bool = True,
         ):
-            self.variat_dens = VariationalDensityEvolve()
+            self.variat_dens = VariationalDensityEvolve(model="full_p")
             self.variat_mom = VariationalMomentumAdvection()
-            self.variat_pb = VariationalPBEvolve(div_u=div_u, u2=u2)
+            self.variat_pb = VariationalPBEvolve(div_u=div_u, u2=u2, model="full_p")
             if with_viscosity:
-                self.variat_viscous = VariationalViscosity(rho=rho)
+                self.variat_viscous = VariationalViscosity(rho=rho, model="full_p")
             if with_resistivity:
-                self.variat_resist = VariationalResistivity(rho=rho)
+                self.variat_resist = VariationalResistivity(rho=rho, model="full_p")
 
     ## abstract methods
 
@@ -174,23 +174,7 @@ class VariationalMHD_with_p(StruphyModel):
         new_file = []
         with open(params_path, "r") as f:
             for line in f:
-                if "variat_dens.Options" in line:
-                    new_file += [
-                        "model.propagators.variat_dens.options = model.propagators.variat_dens.Options(model='full_p')\n",
-                    ]
-                elif "variat_pb.Options" in line:
-                    new_file += [
-                        "model.propagators.variat_pb.options = model.propagators.variat_pb.Options(model='full_p')\n",
-                    ]
-                elif "variat_viscous.Options" in line:
-                    new_file += [
-                        "model.propagators.variat_viscous.options = model.propagators.variat_viscous.Options(model='full_p')\n",
-                    ]
-                elif "variat_resist.Options" in line:
-                    new_file += [
-                        "model.propagators.variat_resist.options = model.propagators.variat_resist.Options(model='full_p')\n",
-                    ]
-                elif "pressure.add_background" in line:
+                if "pressure.add_background" in line:
                     new_file += ["model.mhd.density.add_background(FieldsBackground())\n"]
                     new_file += [line]
                 else:

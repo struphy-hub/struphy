@@ -32,11 +32,10 @@ def _momentum_after_one_step(derham, domain, mass_ops, model, b_init, dt):
     b.allocate(derham=derham, domain=domain)
     b.spline.vector = b_init.copy()
 
-    prop = VariationalMagFieldEvolve()
+    prop = VariationalMagFieldEvolve(model=model)
     prop.variables.u = u
     prop.variables.b = b
     prop.options = prop.Options(
-        model=model,
         solver_params=SolverParameters(tol=1e-14, maxiter=500),
         nonlin_solver=NonlinearSolverParameters(type="Newton", tol=1e-12, maxiter=20),
     )

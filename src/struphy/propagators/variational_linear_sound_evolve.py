@@ -16,7 +16,11 @@ from struphy.feec.variational_utilities import (
 from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
 from struphy.models.variables import FEECVariable
-from struphy.propagators.utils import SoundWaveSchurPreconditioner
+from struphy.propagators.utils import (
+    SoundWaveSchurPreconditioner,
+    check_deprecated_model_option,
+    warn_deprecated_model_option,
+)
 from struphy.propagators.variational_linear_base import VariationalLinearEvolve
 from struphy.utils.utils import check_option
 
@@ -28,7 +32,7 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
     waves) of the linear variational MHD models, with one linear solve per time step: find
     :math:`\mathbf u \in (H^1)^3` and :math:`s \in L^2` (the perturbation of :math:`q = \sqrt p` or of :math:`p`)
     such that, with the transport operator :math:`\mathcal S^\kappa_{\bar s}(\mathbf v) = \nabla \cdot (\bar s
-    \mathbf v) + (\kappa - 1) \bar s\, \nabla \cdot \mathbf v`, depending on the option ``model``:
+    \mathbf v) + (\kappa - 1) \bar s\, \nabla \cdot \mathbf v`, depending on the variant ``model`` (constructor argument, set by the model):
 
     * ``"linear_q"`` (:math:`s = q`, :math:`\kappa = \gamma/2`):
 
@@ -194,6 +198,8 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
             assert new.space == "L2"
             self._s = new
 
+    OptsModel = Literal["linear_q", "linear_p"]
+
     def __init__(
         self,
         div_u: FEECVariable = None,
@@ -201,6 +207,7 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
         pt3: FEECVariable = None,
         rho: FEECVariable = None,
         total_weight: bool = False,
+        model: OptsModel = "linear_q",
     ):
         r"""
         Parameters
@@ -219,10 +226,15 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
         total_weight : bool, default=False
             Transport the pressure perturbation with the total pressure :math:`p_0 + \tilde p` as weight (perturbative
             model, ``"linear_p"``), instead of :math:`p_0` (linear model).
+
+        model : {"linear_q", "linear_p"}, default="linear_q"
+            Variant of the propagator, fixed by the model.
         """
         assert rho is None or (isinstance(rho, FEECVariable) and rho.space == "L2")
         self.total_weight = total_weight
+        check_option(model, self.OptsModel)
         self.variables = self.Variables()
+        self.model = model
         self.div_u = div_u
         self.u2 = u2
         self.pt3 = pt3
@@ -234,8 +246,9 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
 
         Parameters
         ----------
-        model : {"linear_q", "linear_p"}, default="linear_q"
-            Thermodynamic variable: :math:`q = \sqrt p` or :math:`p`.
+        model : str, default=None
+            Deprecated and ignored: the variant is the constructor argument ``model``, set by the model. A value
+            that differs from it raises an error.
         gamma : float, default=5/3
             Adiabatic index.
         weights : {"frozen", "midpoint"}, default=None
@@ -282,14 +295,13 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
         """
 
         # specific literals
-        OptsModel = Literal["linear_q", "linear_p"]
         OptsPrecond = Literal["MassMatrixPreconditioner", None]
         OptsWeights = Literal["frozen", "midpoint"]
         OptsSolver = Literal["pcg", "pcg_sr", "cg", "pbicgstab", "rpbicgstab"]
         OptsTransportProjection = Literal["commuting", "L2"]
         OptsSchurPrecond = Literal["MassMatrixPreconditioner", "StiffnessPreconditioner"]
         # propagator options
-        model: OptsModel = "linear_q"
+        model: str = None
         gamma: float = 5.0 / 3.0
         weights: OptsWeights = None
         solver: OptsSolver = None
@@ -303,26 +315,16 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
 
         def __post_init__(self):
             # checks
-            check_option(self.model, self.OptsModel)
+            warn_deprecated_model_option(self)
             check_option(self.schur_precond, self.OptsSchurPrecond)
             check_option(self.transport_projection, self.OptsTransportProjection)
-            assert self.transport_projection == "commuting" or self.model == "linear_p", (
-                'transport_projection="L2" is only available for model="linear_p".'
-            )
-            if self.weights is None:
-                self.weights = "midpoint" if self.model == "linear_p" else "frozen"
-            check_option(self.weights, self.OptsWeights)
-            assert self.model == "linear_p" or self.weights == "frozen", (
-                'weights="midpoint" is only available for model="linear_p".'
-            )
-            if self.solver is None:
-                self.solver = "pcg" if self.weights == "frozen" else "rpbicgstab"
-            check_option(self.solver, self.OptsSolver)
-            assert self.weights == "frozen" or self.solver in ("pbicgstab", "rpbicgstab"), (
+            # the defaults of weights and solver depend on the variant and are resolved in allocate()
+            if self.weights is not None:
+                check_option(self.weights, self.OptsWeights)
+            if self.solver is not None:
+                check_option(self.solver, self.OptsSolver)
+            assert self.weights != "midpoint" or self.solver is None or self.solver in ("pbicgstab", "rpbicgstab"), (
                 f'weights="midpoint" needs solver="rpbicgstab" or "pbicgstab" (not symmetric), got {self.solver!r}.'
-            )
-            assert not (self.model == "linear_p" and self.weights == "frozen" and self.solver == "rpbicgstab"), (
-                '"rpbicgstab" is a solver of the Schur system, not of the mass matrix ("linear_p", frozen weight).'
             )
             check_option(self.precond, self.OptsPrecond)
             assert self.gamma > 1.0, f"gamma must be larger than 1, got {self.gamma}."
@@ -345,9 +347,37 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
         self._options = new
         logger.info(f"\nNew options for propagator '{self.__class__.__name__}':\n{self._options}")
 
+    def _resolve_weights_solver(self) -> tuple[str, str]:
+        """The options ``weights`` and ``solver`` with their defaults for the variant ``model`` of the propagator
+        (``"midpoint"`` and ``"rpbicgstab"`` for ``"linear_p"``, ``"frozen"`` and ``"pcg"`` otherwise), checked
+        against it."""
+        weights = self.options.weights
+        if weights is None:
+            weights = "midpoint" if self.model == "linear_p" else "frozen"
+        assert self.model == "linear_p" or weights == "frozen", (
+            'weights="midpoint" is only available for model="linear_p".'
+        )
+        solver = self.options.solver
+        if solver is None:
+            solver = "pcg" if weights == "frozen" else "rpbicgstab"
+        assert weights == "frozen" or solver in ("pbicgstab", "rpbicgstab"), (
+            f'weights="midpoint" needs solver="rpbicgstab" or "pbicgstab" (not symmetric), got {solver!r}.'
+        )
+        assert not (self.model == "linear_p" and weights == "frozen" and solver == "rpbicgstab"), (
+            '"rpbicgstab" is a solver of the Schur system, not of the mass matrix ("linear_p", frozen weight).'
+        )
+        return weights, solver
+
     @profile
     def allocate(self):
-        self._model = self.options.model
+        check_deprecated_model_option(self)
+        self._model = self.model
+        # the options whose defaults or allowed values depend on the variant (checked before any allocation)
+        assert self.options.transport_projection == "commuting" or self._model == "linear_p", (
+            'transport_projection="L2" is only available for model="linear_p".'
+        )
+        weights, self._solver = self._resolve_weights_solver()
+        self._midpoint = weights == "midpoint"
         self._gamma = self.options.gamma
         self._divu = None if self.div_u is None else self.div_u.spline.vector
         self._u2 = None if self.u2 is None else self.u2.spline.vector
@@ -404,7 +434,6 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
                     self.derham, self.domain, self.mass_ops, self.basis_ops, self._u_space, kappa, self._lf0
                 )
 
-        self._midpoint = self.options.weights == "midpoint"
         if self.total_weight:
             assert self._model == "linear_p", 'total_weight=True needs model="linear_p".'
             # transport with the perturbation as weight, added to the equilibrium transport in the Schur system
@@ -422,7 +451,7 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
                 S0T @ self.mass_ops.M3,
                 -2.0 / (self._gamma - 1.0),
                 self.derham.V3pol,
-                self.options.solver,
+                self._solver,
                 self.options.solver_params,
             )
         elif self._midpoint:
@@ -432,12 +461,12 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
                 None,
                 1.0,
                 self.derham.V3pol,
-                self.options.solver,
+                self._solver,
                 self.options.solver_params,
                 R=self._A,
             )
         else:
-            self._allocate_mass_solver(self.options.solver, self.options.solver_params)
+            self._allocate_mass_solver(self._solver, self.options.solver_params)
 
         # Kronecker preconditioner of the Schur complement (linear_p, midpoint), built for the time step in
         # prepare_time_step (and in __call__ if dt changes); with total_weight, the one of the equilibrium weight p0 is
