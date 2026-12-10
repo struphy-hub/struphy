@@ -729,7 +729,8 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
 
     with ``mid`` (default: the mass operator of the codomain of :math:`\mathbb L`) and ``stab`` (default: of its
     domain). The weights of ``mid`` and ``stab`` are approximated by separable shapes (separately, and per diagonal
-    block with ``block_shapes``), times the mean of each block; the off-diagonal blocks of ``mid`` are neglected. Each diagonal block of :math:`A` is then a
+    block with ``block_shapes``), times the mean of each block; the off-diagonal blocks of ``mid`` are neglected (unless
+    ``mid_offdiagonal``). Each diagonal block of :math:`A` is then a
     sum of Kronecker products :math:`\sum_t c_t F_{t,1} \otimes F_{t,2} \otimes F_{t,3} + \sigma_c M_1 \otimes M_2
     \otimes M_3` (block Jacobi in the components of the domain). It is inverted in the basis
     :math:`U_1 \otimes U_2 \otimes U_3` of the generalized eigenproblems :math:`\hat S_d U_d = M_d U_d \Lambda_d` of
@@ -797,6 +798,18 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
         component, as the metric coefficients of curvilinear maps (e.g. :math:`G_{22} \sqrt g \propto r^3` for the
         poloidal component of a vector field in a torus); in a Cartesian geometry all blocks have the same shape.
 
+    mid_offdiagonal : bool
+        General operators only: keep the off-diagonal blocks of ``mid`` (default False: neglected). Each block
+        :math:`(r, r')` of :math:`\mathbb M_{\textrm{mid}}` adds the terms :math:`\mathbb L_{rc}^\top
+        \mathbb M_{\textrm{mid}, rr'} \mathbb L_{r'c}` to the diagonal block :math:`c`, with the separable
+        approximation of the weight of the block (mean times shape, the mean may be negative) and the 1d mass
+        matrices between the spline bases of the components :math:`r` and :math:`r'`. Like all terms, they enter by
+        their diagonal in the eigenbasis of the fast diagonalization. Needed when the operator is small only through a
+        cancellation between the blocks, e.g. :math:`\mathbb L^\top \mathbb M^1_\perp \mathbb L` for
+        :math:`\mathbb L` the projection of :math:`\psi\, \mathbf b_0` with :math:`\mathbf b_0` oblique to the
+        grid (used in the parallel correction of
+        :class:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling`).
+
     References
     ----------
     R. E. Lynch, J. R. Rice and D. H. Thomas, Direct solution of partial difference equations by tensor product
@@ -827,9 +840,11 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
         stab: str | LinearOperator | None = None,
         stab_average: str | None = None,
         block_shapes: bool = False,
+        mid_offdiagonal: bool = False,
     ):
         derham = mass_ops.derham
         self._block_shapes = block_shapes
+        self._mid_offdiagonal = mid_offdiagonal
         ops = list(derivative) if isinstance(derivative, (list, tuple)) else [derivative]
         self._general = all(isinstance(op, KroneckerBlockOperator) for op in ops)
         if self._general:
@@ -864,6 +879,8 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
                             f"({op.codomain_space}) of its operator."
                         )
                 mid = mids[0]
+        elif mid_offdiagonal:
+            raise NotImplementedError("mid_offdiagonal is only supported for general operators.")
         elif len(ops) > 1 or not isinstance(derivative, str):
             raise TypeError("derivative must be 'grad', 'curl', 'div', a KroneckerBlockOperator or a list of these.")
         else:
@@ -1151,7 +1168,12 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
                         M_d = _zero_bc_dense(M_d, mid_bc[d])
                     mats.append(M_d)
                 mid_1d.append(mats)
-            pairs.append((L, mid_means, mid_1d))
+            # off-diagonal blocks of mid_i (optional): signed means and 1d mass matrices between the component bases
+            mid_offd = {}
+            if self._mid_offdiagonal:
+                largest = max(abs(m) for m in mid_means)
+                mid_offd = _offdiagonal_mid_blocks(mid_terms, mid_comps, mid_op, mid_bc, derham, largest)
+            pairs.append((L, mid_means, mid_1d, mid_offd))
 
         matrixblocks = []
         solverblocks = []
@@ -1174,7 +1196,24 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
 
             # terms of the diagonal block: sum_i sum_r sum_{a, b} c_a c_b mean_{i,r} F_a^T M_{mid_i,r} F_b
             terms, symmetric = [], []
-            for L, mid_means, mid_1d in pairs:
+            for L, mid_means, mid_1d, mid_offd in pairs:
+                # off-diagonal blocks (r, r2) of mid_i: c_a c_b mean_{i,rr2} F_a^T M_{mid_i,rr2} F_b (not symmetric
+                # on their own; only their diagonal in the eigenbasis enters)
+                for (r, r2), (mean_rr2, mats_rr2) in mid_offd.items():
+                    for ca, Fa in L.blocks.get((r, c), []):
+                        for cb, Fb in L.blocks.get((r2, c), []):
+                            coeff = mean_rr2 * ca * cb
+                            if coeff == 0.0:
+                                continue
+                            factors = []
+                            for d in range(3):
+                                left = mats_rr2[d] if Fa[d] is None else Fa[d].T @ mats_rr2[d]
+                                F = left if Fb[d] is None else left @ Fb[d]
+                                if has_bc[d]:
+                                    F = _zero_bc_dense(F, bc[d])
+                                factors.append(F)
+                            terms.append((coeff, factors))
+                            symmetric.append(False)
                 for r in range(len(mid_means)):
                     block = L.blocks.get((r, c), [])
                     for i, (ca, Fa) in enumerate(block):
@@ -1260,9 +1299,12 @@ def _polar_stiffness_preconditioner(
     stab: str | LinearOperator | None = None,
     stab_average: str | None = None,
     block_shapes: bool = False,
+    mid_offdiagonal: bool = False,
     **polar_kwargs,
 ) -> PolarStiffnessPreconditioner:
     """The PolarStiffnessPreconditioner for the arguments of StiffnessPreconditioner (plus its own options)."""
+    if mid_offdiagonal:
+        raise NotImplementedError("mid_offdiagonal is not implemented for polar splines.")
     return PolarStiffnessPreconditioner(
         mass_ops,
         derivative,
@@ -2968,6 +3010,72 @@ def _weight_profiles(weights: list, derham) -> tuple[list[list[xp.ndarray]], lis
     means = [0.0 if abs(m) <= 1e-12 * largest else m for m in means]
     assert all(m >= 0.0 for m in means), f"The weights must have non-negative means, got {means}."
     return profiles, means
+
+
+def _offdiagonal_mid_blocks(
+    mid_terms: list[tuple[float, WeightedMassOperator]],
+    mid_comps: list[TensorFemSpace],
+    mid_op: WeightedMassOperator,
+    mid_bc: list | None,
+    derham,
+    scale: float,
+) -> dict[tuple[int, int], tuple[float, list[np.ndarray]]]:
+    r"""
+    Separable approximation of the off-diagonal blocks :math:`(r, r')`, :math:`r \neq r'`, of a sum of mass operators
+    (for ``mid_offdiagonal`` of :class:`StiffnessPreconditioner`): the weight of the block is approximated by its mean
+    :math:`\bar w_{rr'}` (which may be negative) times the product of its 1d profiles divided by the mean, and the
+    block by :math:`\bar w_{rr'} \, M_{rr',1} \otimes M_{rr',2} \otimes M_{rr',3}` with the weighted 1d mass
+    matrices between the spline bases of the components :math:`r` (rows) and :math:`r'` (columns). Blocks whose mean
+    vanishes relative to ``scale`` are left out.
+
+    Returns
+    -------
+    dict
+        ``(r, r') -> (mean, [M_1, M_2, M_3])`` with dense 1d matrices (rows and columns of essential boundary
+        conditions set to zero).
+
+    Collective on ``derham.comm`` for array weights.
+    """
+    grids = [derham.H1_1d_serial[d].get_assembly_grids(derham.nquads[d])[0] for d in range(3)]
+    pts = [xp.asarray(np.ravel(g.points)) for g in grids]
+    wts = [xp.asarray(np.ravel(g.weights)) for g in grids]
+
+    out = {}
+    n = len(mid_comps)
+    for r in range(n):
+        for r2 in range(n):
+            if r == r2:
+                continue
+            w_terms = [(coeff, t.weights[r][r2]) for coeff, t in mid_terms if t.weights[r][r2] is not None]
+            if not w_terms:
+                continue
+            profiles = []
+            for d in range(3):
+                p_d = xp.zeros(pts[d].size, dtype=float)
+                for coeff, w_t in w_terms:
+                    p = _reduced_weight_1d(w_t, r, d, derham, "average")
+                    p_d = p_d + coeff * xp.asarray(p(pts[d]) if callable(p) else p, dtype=float)
+                profiles.append(p_d)
+            mean = float(xp.sum(profiles[0] * wts[0]) / xp.sum(wts[0]))
+            if abs(mean) <= 1e-12 * scale:
+                continue
+            mats = []
+            for d in range(3):
+                basis_row = mid_comps[r].spaces[d].basis
+                basis_col = mid_comps[r2].spaces[d].basis
+                M_d = mass_matrix_1d(derham, basis_row, basis_col, d, weight=xp.to_numpy(profiles[d] / mean))
+                if mid_bc is not None:
+                    if _has_essential_bc(mid_op, basis_row, r, d):
+                        for i, essential in zip((0, -1), mid_bc[d]):
+                            if essential:
+                                M_d[i, :] = 0.0
+                    if _has_essential_bc(mid_op, basis_col, r2, d):
+                        for j, essential in zip((0, -1), mid_bc[d]):
+                            if essential:
+                                M_d[:, j] = 0.0
+                mats.append(M_d)
+            out[(r, r2)] = (mean, mats)
+    return out
 
 
 def _dense_mass_1d(
