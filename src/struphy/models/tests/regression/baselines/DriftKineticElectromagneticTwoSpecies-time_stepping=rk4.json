@@ -1,5 +1,5 @@
 {
- "case": "DriftKineticElectromagneticTwoSpecies",
+ "case": "DriftKineticElectromagneticTwoSpecies-time_stepping=rk4",
  "ranks": {
   "1": {
    "commit": "8b41fbc09",

@@ -98,13 +98,14 @@ class DriftKineticParallelImplicit(Propagator):
     (kernel :func:`~struphy.pic.pushing.kernels.push_gc_parallel_implicit.push_gc_parallel_implicit_kernels.push_gc_parallel_implicit`),
     and :math:`\delta \mathbf B` from :math:`\mathbf a^{n+1}`
     (:class:`~struphy.propagators.utils.MagneticPerturbationProjection`). The energy :math:`W` (with the full-f
-    weights :math:`w_{0,p}` in the kinetic energy and :math:`\mu = 0`) is conserved exactly for any positions in
+    weights :math:`w_{0,p}` in the kinetic energy, :math:`\mu = 0` and without control variate) is conserved exactly for any positions in
     :math:`H_p`, also without iterating on them; the quasi-neutrality :math:`\mathbb Q \boldsymbol \phi^{n+1} =
     \boldsymbol \rho(\boldsymbol \eta^{n+1})` holds up to the error of the predictor (or exactly, with
     ``resolve_potential=True``, at the price of exact energy conservation). The implicitness acts as a parallel
     polarization :math:`(\Delta t/2)^2 \sum_p D_p \mathbf g_p \mathbf g_p^\top`: the scheme is stable for any
     :math:`\Delta t`, also for :math:`\alpha_\parallel = 0`. With the control variate, the right-hand side uses the
-    weights :math:`w_p` of :math:`f - f_0` and the matrix the full-f weights.
+    weights :math:`w_p` of :math:`f - f_0` and the matrix the full-f weights (the energy is then conserved up to the
+    noise of the background current). Supported: periodic marker boundary conditions, no pole, no polar splines.
 
     Parameters
     ----------
@@ -248,6 +249,7 @@ class DriftKineticParallelImplicit(Propagator):
             assert self.alpha_par >= 0.0, f"alpha_par must be >= 0, got {self.alpha_par}."
             assert isinstance(self.resolve_potential, bool)
             assert isinstance(self.precond, bool)
+            assert self.picard_tol > 0.0, f"picard_tol must be > 0, got {self.picard_tol}."
             assert isinstance(self.n_picard, int) and self.n_picard >= 1, f"n_picard must be >= 1, got {self.n_picard}."
             check_option(self.poisson_precond, LiteralOptions.OptsDiffusionPrecond)
             if self.solver_params is None:
@@ -274,6 +276,12 @@ class DriftKineticParallelImplicit(Propagator):
         derham = self.derham
         opts = self.options
         assert not derham.polar_splines, f"{self.__class__.__name__} does not support polar splines yet."
+        assert not self.domain.pole, f"{self.__class__.__name__} does not support a domain with a pole yet."
+        for var in (self.variables.ions, self.variables.electrons):
+            # boundary conditions act on the predicted positions; only periodic ones are consistent with the mid-point
+            assert all(b == "periodic" for b in var.particles.bc), (
+                f"{self.__class__.__name__} needs periodic marker boundary conditions, got {var.particles.bc}."
+            )
         assert self.rho_coeffs is not None and len(self.rho_coeffs) == 2, "rho_coeffs of ions and electrons needed."
 
         species = (self.variables.ions, self.variables.electrons)
@@ -580,6 +588,10 @@ class DriftKineticParallelImplicit(Propagator):
                 pusher.push_stage(dt, 1)
         info["niter"] = niter
         self._last_info = info
+        if not info["success"] and self.rank == 0:
+            logger.warning(
+                f"{self.__class__.__name__}: pcg not converged ({info}); the energy is not conserved in this step."
+            )
         for pusher in self._pushers:
             pusher.finish_push()
             if pusher.particles.control_variate:
