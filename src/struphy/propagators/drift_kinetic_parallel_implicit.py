@@ -54,7 +54,7 @@ class DriftKineticParallelImplicit(Propagator):
     |\nabla_\perp A_\parallel|^2` (and the magnetic-moment energy up to the frozen path).
 
     **Semi-discrete problem.** With :math:`\boldsymbol \phi, \mathbf a \in \mathbb R^{N_0}`, the markers
-    :math:`(\boldsymbol \eta_p, v_{\parallel,p}, w_p)`, :math:`\mathbb Q = rac{P}{arepsilon_i} \mathbb G^	op
+    :math:`(\boldsymbol \eta_p, v_{\parallel,p}, w_p)`, :math:`\mathbb Q = P\, \mathbb G^\top
     \mathbb M^1_{\perp,\alpha} \mathbb G` (the operator of
     :class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve`, scaled) and
     :math:`\mathbb S = \mathbb G^\top \mathbb M^1_\perp \mathbb G`
@@ -64,7 +64,9 @@ class DriftKineticParallelImplicit(Propagator):
     \Lambda^0(\boldsymbol \eta_p)`, :math:`\frac1\beta \mathbb S \mathbf a = \sum_p q_p w_p v_{\parallel,p}
     \Lambda^0(\boldsymbol \eta_p)`.
 
-    **Time discretization.** Implicit mid-point rule, linearized in the marker positions (one Picard step): the
+    **Time discretization.** The quasi-neutrality equation is solved for :math:`\boldsymbol \phi^n` at the current
+    positions (:class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve`, options
+    ``alpha_par``, ``poisson_precond``, ``poisson_solver_params``). Then the implicit mid-point rule, linearized in the marker positions (one Picard step): the
     predictor :math:`\boldsymbol \eta^*_p = \boldsymbol \eta^n_p + \Delta t\, v^n_{\parallel,p} \mathbf c_p`, the
     mid-point :math:`\bar{\boldsymbol \eta}_p = (\boldsymbol \eta^n_p + \boldsymbol \eta^*_p)/2`, and with
     :math:`g_{p,i} = \mathbf c_p \cdot \hat\nabla \Lambda^0_i(\bar{\boldsymbol \eta}_p)`,
@@ -487,6 +489,20 @@ class DriftKineticParallelImplicit(Propagator):
         return {"success": success, "niter": niter, "res_norm": float(xp.sqrt(rr) / max(norm_rhs, 1e-300))}
 
     @property
+    def poisson(self) -> GyrokineticPoissonSolve:
+        """The quasi-neutrality solve (at the start of each step)."""
+        return self._qn
+
+    def perp_quadratic_form(self, a) -> float:
+        r""":math:`\mathbf a^\top \mathbb S \mathbf a = \int |\nabla_\perp A_h|^2 \textrm d \mathbf x` (collective)."""
+        return a.inner(self._S.dot(a, out=self._tmp))
+
+    def update_b_field(self):
+        """Magnetic perturbation from ``a_par`` (collective)."""
+        self._delta_b.dot(self.variables.a_par.spline.vector, out=self.variables.b_field.spline.vector)
+        self.variables.b_field.spline.vector.update_ghost_regions()
+
+    @property
     def last_info(self) -> dict:
         """Solver info of the last step (``success``, ``niter``, ``res_norm``)."""
         return self._last_info
@@ -503,6 +519,8 @@ class DriftKineticParallelImplicit(Propagator):
     @profile
     def __call__(self, dt):
         half_dt = 0.5 * dt
+        # quasi-neutrality at the current positions (the markers moved in the other propagators)
+        self._qn(1.0)
         phi = self.variables.phi.spline.vector
         a = self.variables.a_par.spline.vector
         self._update_b_star()
@@ -552,8 +570,7 @@ class DriftKineticParallelImplicit(Propagator):
             self._qn(1.0)
         else:
             self.update_feec_variables(phi=phi_new, a_par=a_new)
-        self._delta_b.dot(self.variables.a_par.spline.vector, out=self.variables.b_field.spline.vector)
-        self.variables.b_field.spline.vector.update_ghost_regions()
+        self.update_b_field()
 
         if self._info and self.rank == 0:
             logger.info(f"{self.__class__.__name__}: {info}")
