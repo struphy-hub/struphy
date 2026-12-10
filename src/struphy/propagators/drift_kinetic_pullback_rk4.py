@@ -102,9 +102,7 @@ class DriftKineticPullbackRK4(Propagator):
     :math:`\mathbf b_0 \cdot \nabla \phi`. The first two systems are solved with
     :class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve` (without adiabatic electrons,
     ``which_geometry=None``) and :class:`~struphy.propagators.utils.ParallelAmpereSolver`, the projection with
-    :class:`~struphy.propagators.utils.ParallelGradientProjection` (the same building blocks as the split
-    propagators :class:`~struphy.propagators.ideal_ohm_apar.IdealOhmApar` and
-    :class:`~struphy.propagators.parallel_ampere_pullback.ParallelAmperePullback`). The markers move with the
+    :class:`~struphy.propagators.utils.ParallelGradientProjection`. The markers move with the
     kernel :func:`~struphy.pic.pushing.kernels.push_gc_em_pullback_stage.push_gc_em_pullback_stage_kernels.push_gc_em_pullback_stage`,
     which evaluates :math:`\partial_t A^s_\parallel` as the spline of :math:`\dot{\mathbf a}^s`. The skin term uses
     the density :math:`n_0` of the MHD equilibrium: the background densities of the species must be :math:`n_0`

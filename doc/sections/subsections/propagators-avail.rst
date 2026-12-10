@@ -302,12 +302,7 @@ Vlasov-Maxwell coupling
     :exclude-members: options, allocate
     :show-inheritance:
 
-.. automodule:: struphy.propagators.ideal_ohm_apar
-    :members:
-    :exclude-members: options, allocate
-    :show-inheritance:
-
-.. automodule:: struphy.propagators.parallel_ampere_pullback
+.. automodule:: struphy.propagators.drift_kinetic_parallel_implicit
     :members:
     :exclude-members: options, allocate
     :show-inheritance:

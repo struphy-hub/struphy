@@ -410,7 +410,7 @@ class SoundWaveSchurPreconditioner:
 # ---------------------------------------------------------------------------------------------------------------------
 # Electromagnetic drift kinetics with the potentials phi and A_par (mixed variables with pullback):
 # the parallel Ampere law for A^h, the projection of b0 . grad phi and the magnetic perturbation grad A_par x b0
-# (DriftKineticPullbackRK4, IdealOhmApar, ParallelAmperePullback)
+# (DriftKineticPullbackRK4)
 # ---------------------------------------------------------------------------------------------------------------------
 
 

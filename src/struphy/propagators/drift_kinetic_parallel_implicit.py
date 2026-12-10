@@ -66,7 +66,7 @@ class DriftKineticParallelImplicit(Propagator):
 
     **Time discretization.** The quasi-neutrality equation is solved for :math:`\boldsymbol \phi^n` at the current
     positions (:class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve`, options
-    ``alpha_par``, ``poisson_precond``, ``poisson_solver_params``). Then the implicit mid-point rule, linearized in the marker positions (one Picard step): the
+    ``alpha_par``, ``poisson_precond``, ``poisson_solver_params``). Then the implicit mid-point rule, with ``n_picard`` Picard iterations on the marker positions: the
     predictor :math:`\boldsymbol \eta^*_p = \boldsymbol \eta^n_p + \Delta t\, v^n_{\parallel,p} \mathbf c_p`, the
     mid-point :math:`\bar{\boldsymbol \eta}_p = (\boldsymbol \eta^n_p + \boldsymbol \eta^*_p)/2`, and with
     :math:`g_{p,i} = \mathbf c_p \cdot \hat\nabla \Lambda^0_i(\bar{\boldsymbol \eta}_p)`,
@@ -208,6 +208,11 @@ class DriftKineticParallelImplicit(Propagator):
         solver_params : SolverParameters, default=None
             Parameters of the matrix-free pcg of the implicit step (``tol`` relative to the right-hand side);
             ``None`` gives ``SolverParameters(tol=1e-10, maxiter=1000)``.
+        n_picard : int, default=3
+            Number of solves of the implicit step; after each, the predicted positions are replaced by
+            :math:`\boldsymbol \eta^n_p + \Delta t\, \bar v_{\parallel,p} \mathbf c_p` (Picard iteration on the
+            positions, warm-started pcg). The energy is conserved for any number; more iterations reduce the error of
+            the quasi-neutrality at the new positions (large for fast electrons with one solve).
         precond : bool, default=True
             Block-diagonal preconditioner of the pcg: :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` of
             :math:`\mathbb G^\top (P \mathbb M^1_{\perp,\alpha} + (\Delta t/2)^2 N \mathbb M^1_{\parallel}) \mathbb G`
@@ -228,6 +233,7 @@ class DriftKineticParallelImplicit(Propagator):
 
         alpha_par: float = 0.0
         solver_params: SolverParameters = None
+        n_picard: int = 3
         precond: bool = True
         resolve_potential: bool = False
         poisson_precond: LiteralOptions.OptsDiffusionPrecond = "MassMatrixPreconditioner"
@@ -238,6 +244,7 @@ class DriftKineticParallelImplicit(Propagator):
             assert self.alpha_par >= 0.0, f"alpha_par must be >= 0, got {self.alpha_par}."
             assert isinstance(self.resolve_potential, bool)
             assert isinstance(self.precond, bool)
+            assert isinstance(self.n_picard, int) and self.n_picard >= 1, f"n_picard must be >= 1, got {self.n_picard}."
             check_option(self.poisson_precond, LiteralOptions.OptsDiffusionPrecond)
             if self.solver_params is None:
                 self.solver_params = SolverParameters(tol=1e-10, maxiter=1000)
@@ -445,12 +452,14 @@ class DriftKineticParallelImplicit(Propagator):
     def _inner(x, y):
         return x[0].inner(y[0]) + x[1].inner(y[1])
 
-    def _pcg(self, half_dt):
-        """Matrix-free cg for (phi_bar, b) from the right-hand side self._rhs; initial guess (phi^n, 0)."""
+    def _pcg(self, half_dt, warm: bool = False):
+        """Matrix-free pcg for (phi_bar, b) from the right-hand side self._rhs; initial guess (phi^n, 0), or the last
+        solution for ``warm=True``."""
         sp = self.options.solver_params
         x = (self._phi_bar, self._b)
-        self.variables.phi.spline.vector.copy(out=self._phi_bar)
-        self._b *= 0.0
+        if not warm:
+            self.variables.phi.spline.vector.copy(out=self._phi_bar)
+            self._b *= 0.0
         r, p, ap, z = self._r, self._p, self._ap, self._zp
         self._apply(x, ap, half_dt)
         for k in range(2):
@@ -531,27 +540,37 @@ class DriftKineticParallelImplicit(Propagator):
             pusher.push_stage(dt, 0)
             pusher._sort_for_alpha(0.5)
 
-        # right-hand side (stores c and the mid-point in the marker columns)
-        acc_phi, acc_b = self._accumulate(0, half_dt)
-        rhs_phi, rhs_b = self._rhs
-        self._Q.dot(phi, out=rhs_phi)
-        rhs_phi += acc_phi
-        self._S.dot(a, out=rhs_b)
-        rhs_b *= -1.0 / self._beta
-        rhs_b += acc_b
-
-        # implicit step for (phi_bar, b = a_bar - a^n)
         self._build_precond(dt)
-        info = self._pcg(half_dt)
-        self._last_info = info
+        niter = 0
+        for k in range(self.options.n_picard):
+            if k > 0:
+                # new predictor eta^n + dt v_bar c (positions after the last update), sorted for the new mid-point
+                for pusher in self._pushers:
+                    pusher._sort_for_alpha(0.5)
 
-        # markers: v^{n+1}, eta^{n+1} (with phi_bar and b in the tensor-product buffers)
-        self._E0T.dot(self._phi_bar, out=self._x_phi_tp)
-        self._E0T.dot(self._b, out=self._x_b_tp)
-        self._x_phi_tp.update_ghost_regions()
-        self._x_b_tp.update_ghost_regions()
+            # right-hand side (stores c and the mid-point in the marker columns)
+            acc_phi, acc_b = self._accumulate(0, half_dt)
+            rhs_phi, rhs_b = self._rhs
+            self._Q.dot(phi, out=rhs_phi)
+            rhs_phi += acc_phi
+            self._S.dot(a, out=rhs_b)
+            rhs_b *= -1.0 / self._beta
+            rhs_b += acc_b
+
+            # implicit step for (phi_bar, b = a_bar - a^n)
+            info = self._pcg(half_dt, warm=k > 0)
+            niter += info["niter"]
+
+            # markers: v^{n+1}, eta^{n+1} (with phi_bar and b in the tensor-product buffers)
+            self._E0T.dot(self._phi_bar, out=self._x_phi_tp)
+            self._E0T.dot(self._b, out=self._x_b_tp)
+            self._x_phi_tp.update_ghost_regions()
+            self._x_b_tp.update_ghost_regions()
+            for pusher in self._pushers:
+                pusher.push_stage(dt, 1)
+        info["niter"] = niter
+        self._last_info = info
         for pusher in self._pushers:
-            pusher.push_stage(dt, 1)
             pusher.finish_push()
             if pusher.particles.control_variate:
                 pusher.particles.update_weights()
