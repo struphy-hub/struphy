@@ -2235,6 +2235,93 @@ class AuxiliarySpacePreconditioner(LinearOperator):
         return self
 
 
+class InexactInverse(LinearOperator):
+    r"""
+    Approximate inverse of a symmetric positive-definite operator :math:`A` by an iterative solve to a **relative**
+    tolerance: ``dot(r)`` returns :math:`\mathbf w` with :math:`\| A \mathbf w - \mathbf r \| \leq`
+    ``rtol`` :math:`\| \mathbf r \|` (or after ``maxiter`` iterations), starting from zero. Used as an inner solve
+    inside a preconditioner (e.g. the auxiliary space of :class:`AuxiliarySpacePreconditioner`). Since the result
+    depends nonlinearly on :math:`\mathbf r`, the outer solver must be flexible (``"fcg"`` or ``"fgmres"``).
+
+    Parameters
+    ----------
+    A : LinearOperator
+        The operator to invert (symmetric positive definite for ``solver="pcg"``).
+
+    pc : LinearOperator | None
+        Preconditioner of the inner solve.
+
+    rtol : float
+        Relative tolerance (the feectools solvers use an absolute one: the right-hand side is normalized).
+
+    maxiter : int
+        Maximum number of inner iterations.
+
+    solver : str
+        Inner solver, passed to ``feectools.linalg.solvers.inverse`` (default ``"pcg"``).
+    """
+
+    def __init__(
+        self, A: LinearOperator, pc: LinearOperator | None = None, rtol: float = 1e-2, maxiter: int = 20, solver="pcg"
+    ):
+        from feectools.linalg.solvers import inverse
+
+        assert A.domain == A.codomain
+        assert 0.0 < rtol < 1.0, f"rtol must be in (0, 1), got {rtol}."
+        self._A = A
+        self._space = A.domain
+        self._rtol = rtol
+        kwargs = dict(tol=rtol, maxiter=maxiter, recycle=False)
+        if pc is not None:
+            kwargs["pc"] = pc
+        self._solver = inverse(A, solver, **kwargs)
+        self._rhs = self._space.zeros()
+        self._niters = []
+
+    @property
+    def domain(self) -> VectorSpace:
+        return self._space
+
+    @property
+    def codomain(self) -> VectorSpace:
+        return self._space
+
+    @property
+    def dtype(self):
+        return self._space.dtype
+
+    @property
+    def niters(self) -> list[int]:
+        """The numbers of inner iterations of all applications so far."""
+        return self._niters
+
+    def tosparse(self):
+        raise NotImplementedError
+
+    def toarray(self):
+        raise NotImplementedError
+
+    def dot(self, v: Vector, out: Vector | None = None) -> Vector:
+        r"""Approximately solve :math:`A \mathbf w = \mathbf v` (relative tolerance ``rtol``)."""
+        assert v.space == self._space
+        if out is None:
+            out = self._space.zeros()
+        norm = float(xp.sqrt(v.inner(v)))
+        if norm == 0.0:
+            out *= 0.0
+            return out
+        v.copy(out=self._rhs)
+        self._rhs *= 1.0 / norm
+        self._solver.dot(self._rhs, out=out)
+        out *= norm
+        self._niters.append(int(self._solver.get_info()["niter"]))
+        return out
+
+    def transpose(self, conjugate: bool = False) -> InexactInverse:
+        """Symmetric for a symmetric A (and preconditioner), up to the inexact solve."""
+        return self
+
+
 class ShearAlfvenSchurPreconditioner:
     r"""
     Kronecker (fast diagonalization) preconditioner of the Schur operator of the implicit shear Alfven step,

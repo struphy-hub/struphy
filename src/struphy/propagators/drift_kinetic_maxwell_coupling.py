@@ -265,6 +265,17 @@ class DriftKineticMaxwellCoupling(Propagator):
     :math:`\mathbf b_0`), the weights are approximated by separable shapes; this breaks the cancellation between the
     blocks of :math:`\Pi^\top \mathbb M_E \Pi`, and the correction gains much less (e.g. a factor 2 in the
     iterations in a slightly deformed Colella mapping).
+
+    **Inner iterations** (``parallel_inner_iters > 0``). The correction then solves the parallel problem
+    :math:`\Pi^\top S_\textnormal{m} \Pi\, \mathbf w = \Pi^\top \mathbf r` approximately in every application,
+    with ``pcg`` preconditioned by :math:`K` to the relative tolerance ``parallel_inner_tol``
+    (:class:`~struphy.feec.preconditioner.InexactInverse`), where :math:`S_\textnormal{m} = \mathbb M_E +
+    \frac{\Delta t^2}{4} ( c_1\, \mathbb C^\top \mathbb M_2 \mathbb C + \sum_s c_{2,s} c_{3,s} \bar n_s\,
+    \mathbb M_1^\parallel )` is the model Schur operator (without markers, so the inner iterations are cheap).
+    This keeps the outer iterations independent of :math:`\Delta t` also in curved mappings and tokamak geometry,
+    where :math:`K` alone is not accurate. The preconditioner then changes between applications, so the outer
+    solver must be flexible: ``solver="fcg"`` (flexible CG, without the :math:`E \times B` current) or
+    ``solver="fgmres"``.
     """
 
     class Variables:
@@ -380,7 +391,9 @@ class DriftKineticMaxwellCoupling(Propagator):
 
         solver : OptsSolver, default="pbicgstab"
             Iterative solver of the Schur system, passed to ``feectools.linalg.solvers.inverse``. The symmetric
-            solvers ``"pcg"`` and ``"cg"`` need ``exb_current=False``.
+            solvers ``"pcg"``, ``"cg"`` and ``"fcg"`` need ``exb_current=False``. The flexible solvers ``"fcg"``
+            (flexible CG) and ``"fgmres"`` (flexible GMRES) accept a preconditioner that changes between
+            applications, as with ``parallel_inner_iters > 0``.
 
         precond : OptsPrecond, default="StiffnessPreconditioner"
             Preconditioner of the Schur system (only for ``"pcg"`` and ``"pbicgstab"``; set to ``None`` otherwise).
@@ -405,6 +418,18 @@ class DriftKineticMaxwellCoupling(Propagator):
             the setup (a density average). With two species, one value per species (the given ``n_ref`` for both),
             entering as :math:`\sum_s c_{2,s} c_{3,s} \bar n_s` in the preconditioner.
 
+        parallel_inner_iters : int, default=0
+            Only for ``precond="ParallelCorrection"``: maximum number of inner iterations (``pcg`` preconditioned
+            with the Kronecker approximation :math:`K`) for the parallel problem :math:`\Pi^\top S_\textnormal{m}
+            \Pi\, \mathbf w = \Pi^\top \mathbf r` in each application of the preconditioner (see the class
+            docstring). ``0`` applies :math:`K` once (no inner iteration). With inner iterations the preconditioner
+            changes between applications: use ``solver="fcg"`` (without the :math:`E \times B` current) or
+            ``solver="fgmres"``. Recommended for curved mappings and varying :math:`\mathbf b_0` (e.g. tokamaks),
+            where :math:`K` alone is not accurate.
+
+        parallel_inner_tol : float, default=1e-2
+            Relative tolerance of the inner iterations (see ``parallel_inner_iters``).
+
         matrix_free : bool, default=False
             Apply the particle matrices :math:`\mathbb A_\parallel` and :math:`\mathbb S` matrix-free, with their
             fillings stored per marker (:class:`~struphy.pic.accumulation.particles_to_grid.MarkerOperator`), instead
@@ -426,7 +451,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         """
 
         # specific literals
-        OptsSolver = Literal["pbicgstab", "bicgstab", "gmres", "pcg", "cg"]
+        OptsSolver = Literal["pbicgstab", "bicgstab", "gmres", "pcg", "cg", "fcg", "fgmres"]
         OptsAlgo = Literal["implicit", "explicit"]
         OptsPrecond = Literal[
             "StiffnessPreconditioner",
@@ -447,6 +472,8 @@ class DriftKineticMaxwellCoupling(Propagator):
         precond: OptsPrecond = "StiffnessPreconditioner"
         solver_params: SolverParameters = None
         n_ref: float = None
+        parallel_inner_iters: int = 0
+        parallel_inner_tol: float = 1e-2
         matrix_free: bool = False
         initial_projection: bool = True
         algo: OptsAlgo = "implicit"
@@ -483,10 +510,22 @@ class DriftKineticMaxwellCoupling(Propagator):
             assert isinstance(self.matrix_free, bool)
             assert isinstance(self.initial_projection, bool)
             if self.exb_current:
-                assert self.solver not in ("pcg", "cg"), (
+                assert self.solver not in ("pcg", "cg", "fcg"), (
                     f'solver="{self.solver}" needs a symmetric system: use a general solver or exb_current=False.'
                 )
-            if self.solver not in ("pcg", "pbicgstab") and self.precond is not None:
+            assert isinstance(self.parallel_inner_iters, int) and self.parallel_inner_iters >= 0, (
+                f"parallel_inner_iters must be an int >= 0, got {self.parallel_inner_iters}."
+            )
+            assert 0.0 < self.parallel_inner_tol < 1.0, (
+                f"parallel_inner_tol must be in (0, 1), got {self.parallel_inner_tol}."
+            )
+            if self.parallel_inner_iters > 0:
+                assert self.precond == "ParallelCorrection", "parallel_inner_iters needs precond='ParallelCorrection'."
+                assert self.solver in ("fcg", "fgmres"), (
+                    f'parallel_inner_iters > 0 changes the preconditioner between applications: use solver="fcg" or '
+                    f'"fgmres", got "{self.solver}".'
+                )
+            if self.solver not in ("pcg", "pbicgstab", "fcg", "fgmres") and self.precond is not None:
                 logger.warning(f'solver="{self.solver}" takes no preconditioner; ignoring precond="{self.precond}".')
                 self.precond = None
 
@@ -908,6 +947,14 @@ class DriftKineticMaxwellCoupling(Propagator):
             mid=[(dt**2 * self._c1 / 4) * self.mass_ops.M1perp, self._ME],
             mid_offdiagonal=True,
         )
+        if self.options.parallel_inner_iters > 0:
+            # inner pcg on the parallel Galerkin operator of the (marker-free) model Schur operator, preconditioned
+            # with K, to a relative tolerance
+            S_model = self._ME + (dt**2 * self._c1 / 4) * self._curl_curl + stab_coeff * self.mass_ops.M1para
+            G = self._Pi_par_T @ S_model @ self._Pi_par
+            K = preconditioner.InexactInverse(
+                G, pc=K, rtol=self.options.parallel_inner_tol, maxiter=self.options.parallel_inner_iters
+            )
         return preconditioner.AuxiliarySpacePreconditioner(P0, [(self._Pi_par, self._Pi_par_T, K)])
 
     def energies(self) -> tuple[float, float, float]:
