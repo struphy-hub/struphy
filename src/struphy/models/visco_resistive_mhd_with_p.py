@@ -75,10 +75,10 @@ class ViscoResistiveMHDWithP(MHDWithP):
             \partial_t \rho + \nabla \cdot (\rho \mathbf{u}) &= 0\,,
 
             \partial_t (\rho \mathbf{u}) + \nabla \cdot (\rho \mathbf{u} \otimes \mathbf{u})
-            + \frac{1}{\gamma - 1} \nabla p + \mathbf{B} \times \nabla \times \mathbf{B}
+            + \nabla p + \mathbf{B} \times \nabla \times \mathbf{B}
             - \nabla \cdot \left( (\mu + \mu_a(\mathbf{x})) \nabla \mathbf{u} \right) &= 0\,,
 
-            \partial_t p + \mathbf u \cdot \nabla p + \gamma p \nabla \cdot \mathbf u &= \frac{1}{\gamma - 1}
+            \partial_t p + \mathbf u \cdot \nabla p + \gamma p \nabla \cdot \mathbf u &= (\gamma - 1)
             \left( (\mu + \mu_a(\mathbf{x})) |\nabla \mathbf{u}|^2 + (\eta + \eta_a(\mathbf{x}))
             |\nabla \times \mathbf{B}|^2 \right),
 

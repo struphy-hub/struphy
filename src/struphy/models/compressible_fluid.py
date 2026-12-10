@@ -114,7 +114,11 @@ class CompressibleFluid(ColdFluid):
         projV3 = L2Projector("L2", Propagator.mass_ops)
         self._integrator = projV3(xp.vectorize(lambda e1, e2, e3: 1))
 
-        self._energy_evaluator = InternalEnergyEvaluator(Propagator.derham, self.propagators.variat_ent.options.gamma)
+        # the internal energy uses the gamma of both steps (the metric term of variat_dens, the evaluator of variat_ent)
+        gammas = {name: getattr(self.propagators, name).options.gamma for name in ("variat_dens", "variat_ent")}
+        if len(set(gammas.values())) > 1:
+            raise ValueError(f"{type(self).__name__}: the adiabatic index gamma must be the same in {gammas}.")
+        self._energy_evaluator = InternalEnergyEvaluator(Propagator.derham, gammas["variat_ent"])
 
         if self.params["divdiv_alpha"] > 0.0:
             self._divUv = Propagator.derham.div @ Propagator.basis_ops.Uv

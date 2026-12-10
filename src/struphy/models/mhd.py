@@ -2,6 +2,7 @@ from struphy.io.options import BaseUnits
 from struphy.models.compressible_fluid import CompressibleFluid
 from struphy.models.scalars import BilinearEnergyFEEC, FunctionScalarFEEC, Scalar
 from struphy.models.species import FieldSpecies
+from struphy.models.utils import div_b_squared
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
 from struphy.propagators.variational_mag_field_evolve import VariationalMagFieldEvolve
@@ -92,11 +93,8 @@ class MHD(CompressibleFluid):
         self._tmp_div_B = Propagator.derham.V3pol.zeros()
 
     def _compute_tot_div_B(self):
-        """The squared L2 norm of div B.
-
-        :meta private:"""
-        div_B = Propagator.derham.div.dot(self.em_fields.b_field.spline.vector, out=self._tmp_div_B)
-        return Propagator.mass_ops.M3.dot_inner(div_B, div_B)
+        """:meta private:"""
+        return div_b_squared(self.em_fields.b_field, self._tmp_div_B)
 
     ## abstract methods for documentation
 

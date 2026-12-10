@@ -74,11 +74,11 @@ class ViscoResistiveMHDWithQ(MHDWithQ):
             \partial_t \rho + \nabla \cdot (\rho \mathbf{u}) &= 0\,,
 
             \partial_t (\rho \mathbf{u}) + \nabla \cdot (\rho \mathbf{u} \otimes \mathbf{u})
-            + \frac{2 q}{\gamma - 1} \nabla q + \mathbf{B} \times \nabla \times \mathbf{B}
+            + 2 q \nabla q + \mathbf{B} \times \nabla \times \mathbf{B}
             - \nabla \cdot \left( (\mu + \mu_a(\mathbf{x})) \nabla \mathbf{u} \right) &= 0\,,
 
             \partial_t q + \nabla \cdot (q \mathbf{u}) + \left( \frac{\gamma}{2} - 1 \right) q \nabla \cdot \mathbf{u}
-            &= \frac{2 q}{\gamma - 1} \left( (\mu + \mu_a(\mathbf{x})) |\nabla \mathbf{u}|^2
+            &= \frac{\gamma - 1}{2 q} \left( (\mu + \mu_a(\mathbf{x})) |\nabla \mathbf{u}|^2
             + (\eta + \eta_a(\mathbf{x})) |\nabla \times \mathbf{B}|^2 \right),
 
             \partial_t \mathbf{B} + \nabla \times (\mathbf{B} \times \mathbf{u})

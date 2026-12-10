@@ -2,6 +2,7 @@ from struphy.io.options import BaseUnits
 from struphy.models.cold_fluid import ColdFluid
 from struphy.models.scalars import BilinearEnergyFEEC, FunctionScalarFEEC, Scalar
 from struphy.models.species import DiagnosticSpecies, FieldSpecies
+from struphy.models.utils import div_b_squared
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
 from struphy.propagators.variational_density_evolve import VariationalDensityEvolve
@@ -46,7 +47,7 @@ class MHDWithQ(ColdFluid):
             self.init_variables()
 
     class Diagnostics(DiagnosticSpecies):
-        """The divergence and the 2-form of the velocity."""
+        """The divergence and the 2-form of the velocity, computed by the q step."""
 
         def __init__(self):
             self.div_u = FEECVariable(space="L2")
@@ -61,14 +62,16 @@ class MHDWithQ(ColdFluid):
 
         Parameters
         ----------
+        div_u, u2 : FEECVariable, optional
+            Diagnostics: the divergence and the 2-form of the velocity.
         **kwargs
             Passed to :class:`ColdFluid.Propagators <struphy.models.ColdFluid.Propagators>`.
         """
 
-        def __init__(self, **kwargs):
+        def __init__(self, div_u: FEECVariable = None, u2: FEECVariable = None, **kwargs):
             super().__init__(**kwargs)
             self.variat_dens = VariationalDensityEvolve(model="full_q")
-            self.variat_qb = VariationalQBEvolve(model="full_q")
+            self.variat_qb = VariationalQBEvolve(div_u=div_u, u2=u2, model="full_q")
 
     # attribute types for IDEs and type checkers: the classes of this model, not those of the parent
     fluid: Fluid
@@ -90,6 +93,10 @@ class MHDWithQ(ColdFluid):
         super()._create_species()
         self.em_fields = self.EMFields()
         self.diagnostics = self.Diagnostics()
+
+    def _propagator_args(self) -> dict:
+        """:meta private:"""
+        return {**super()._propagator_args(), "div_u": self.diagnostics.div_u, "u2": self.diagnostics.u2}
 
     def _link_propagator_variables(self):
         """:meta private:"""
@@ -124,11 +131,8 @@ class MHDWithQ(ColdFluid):
         return 1.0 / (self.propagators.variat_qb.options.gamma - 1.0) * Propagator.mass_ops.M3.dot_inner(q, q)
 
     def _compute_tot_div_B(self):
-        """The squared L2 norm of div B.
-
-        :meta private:"""
-        div_B = Propagator.derham.div.dot(self.em_fields.b_field.spline.vector, out=self._tmp_div_B)
-        return Propagator.mass_ops.M3.dot_inner(div_B, div_B)
+        """:meta private:"""
+        return div_b_squared(self.em_fields.b_field, self._tmp_div_B)
 
     ## abstract methods for documentation
 
@@ -144,7 +148,7 @@ class MHDWithQ(ColdFluid):
             \partial_t \rho + \nabla \cdot (\rho \mathbf{u}) &= 0\,,
 
             \partial_t (\rho \mathbf{u}) + \nabla \cdot (\rho \mathbf{u} \otimes \mathbf{u})
-            + \frac{2 q}{\gamma - 1} \nabla q + \mathbf{B} \times \nabla \times \mathbf{B} &= 0\,,
+            + 2 q \nabla q + \mathbf{B} \times \nabla \times \mathbf{B} &= 0\,,
 
             \partial_t q + \nabla \cdot (q \mathbf{u}) + \left( \frac{\gamma}{2} - 1 \right) q \nabla \cdot \mathbf{u}
             &= 0\,,

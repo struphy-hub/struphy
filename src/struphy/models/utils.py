@@ -135,6 +135,30 @@ def generate_models_message() -> str:
 # models (no mixin classes). Short code stays in the models.
 # ------------------------------------------------------------------------------------------------------------------
 
+## fluid family (nonlinear variational models)
+
+
+def div_b_squared(b_field: FEECVariable, tmp) -> float:
+    """The squared L2 norm of div B, the scalar ``tot_div_B`` of the magnetic models of the fluid family (MHD,
+    MHDWithP, MHDWithQ and their children).
+
+    Parameters
+    ----------
+    b_field : FEECVariable
+        The magnetic field (2-form).
+    tmp : Vector
+        A temporary 3-form (``derham.V3pol.zeros()``, created in ``post_allocate`` of the model, i.e. after each
+        allocation).
+
+    Returns
+    -------
+    float
+        :math:`\\| \nabla \\cdot \\mathbf B \\|^2_{L^2}`.
+    """
+    div_B = Propagator.derham.div.dot(b_field.spline.vector, out=tmp)
+    return Propagator.mass_ops.M3.dot_inner(div_B, div_B)
+
+
 ## LinearEuler family (with p and with q = sqrt(p))
 
 

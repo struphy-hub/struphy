@@ -19,7 +19,7 @@ from struphy import (
     perturbations,
 )
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
-from struphy.models import MHDWithQ
+from struphy.models import ColdFluid
 from struphy.propagators.base import Propagator
 
 GAMMA = 5.0 / 3.0
@@ -91,8 +91,12 @@ def allocate_ideal(
     "frozen" in the sound step of the q model). Models must be
     allocated and run one after the other, since they share the class attributes of Propagator (derham, ...)."""
     equil, domain, num_elements, degree = setup
-    # the ideal models: MHDWithQ (full-f) has no dissipation flags
-    model = model_class() if model_class is MHDWithQ else model_class(with_viscosity=False, with_resistivity=False)
+    # the ideal models: the models of the fluid family (e.g. MHDWithQ, full-f) have no dissipation flags
+    cls = getattr(model_class, "func", model_class)
+    if isinstance(cls, type) and issubclass(cls, ColdFluid):
+        model = model_class()
+    else:
+        model = model_class(with_viscosity=False, with_resistivity=False)
     variant = _variant(model)
 
     model.propagators.variat_dens.options = model.propagators.variat_dens.Options(

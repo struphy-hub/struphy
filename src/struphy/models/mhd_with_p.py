@@ -3,6 +3,7 @@ from struphy.io.options import BaseUnits
 from struphy.models.cold_fluid import ColdFluid
 from struphy.models.scalars import BilinearEnergyFEEC, FunctionScalarFEEC, Scalar
 from struphy.models.species import DiagnosticSpecies, FieldSpecies
+from struphy.models.utils import div_b_squared
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
 from struphy.propagators.variational_density_evolve import VariationalDensityEvolve
@@ -133,11 +134,8 @@ class MHDWithP(ColdFluid):
         return p.inner(self._vol_dofs) / (self.propagators.variat_pb.options.gamma - 1.0)
 
     def _compute_tot_div_B(self):
-        """The squared L2 norm of div B.
-
-        :meta private:"""
-        div_B = Propagator.derham.div.dot(self.em_fields.b_field.spline.vector, out=self._tmp_div_B)
-        return Propagator.mass_ops.M3.dot_inner(div_B, div_B)
+        """:meta private:"""
+        return div_b_squared(self.em_fields.b_field, self._tmp_div_B)
 
     ## abstract methods for documentation
 
@@ -153,13 +151,14 @@ class MHDWithP(ColdFluid):
             \partial_t \rho + \nabla \cdot (\rho \mathbf{u}) &= 0\,,
 
             \partial_t (\rho \mathbf{u}) + \nabla \cdot (\rho \mathbf{u} \otimes \mathbf{u})
-            + \frac{1}{\gamma - 1} \nabla p + \mathbf{B} \times \nabla \times \mathbf{B} &= 0\,,
+            + \nabla p + \mathbf{B} \times \nabla \times \mathbf{B} &= 0\,,
 
             \partial_t p + \mathbf u \cdot \nabla p + \gamma p \nabla \cdot \mathbf u &= 0\,,
 
             \partial_t \mathbf{B} + \nabla \times (\mathbf{B} \times \mathbf{u}) &= 0\,,
 
-        with the adiabatic index :math:`\gamma`.
+        with the adiabatic index :math:`\gamma` (the pressure force is the variation of the internal energy
+        :math:`\int p/(\gamma - 1)` under the transport of :math:`p`).
 
         **Conserved quantities** (periodic boundary conditions, or :math:`\mathbf u = 0` and
         :math:`\mathbf B \cdot \mathbf n = 0` on the boundary):

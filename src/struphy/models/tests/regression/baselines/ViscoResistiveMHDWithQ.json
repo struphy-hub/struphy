@@ -2,8 +2,8 @@
  "case": "ViscoResistiveMHDWithQ",
  "ranks": {
   "1": {
-   "commit": "dcd2ba1cf",
-   "date": "2026-12-09",
+   "commit": "76b53cde9",
+   "date": "2026-12-10",
    "values": {
     "time": [
      0.0,
@@ -51,13 +51,13 @@
     "feec/fluid/density": 0.09682465752007054,
     "feec/fluid/velocity": 0.1499824455865071,
     "feec/fluid/sqrt_p": 0.09682652854813566,
-    "feec/diagnostics/div_u": 0.0,
-    "feec/diagnostics/u2": 0.0
+    "feec/diagnostics/div_u": 0.0063960307247384555,
+    "feec/diagnostics/u2": 0.006577102050078036
    }
   },
   "2": {
-   "commit": "dcd2ba1cf",
-   "date": "2026-12-09",
+   "commit": "76b53cde9",
+   "date": "2026-12-10",
    "values": {
     "time": [
      0.0,
@@ -105,8 +105,8 @@
     "feec/fluid/density": 0.09682465752007051,
     "feec/fluid/velocity": 0.14998244558650695,
     "feec/fluid/sqrt_p": 0.09682652854813567,
-    "feec/diagnostics/div_u": 0.0,
-    "feec/diagnostics/u2": 0.0
+    "feec/diagnostics/div_u": 0.00639603072473845,
+    "feec/diagnostics/u2": 0.0065771020500780325
    }
   }
  }
