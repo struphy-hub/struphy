@@ -50,9 +50,9 @@ def test_variational_mhd_divdiv_energy(divdiv_alpha, with_viscosity, tmp_path):
     """The total energy (with the div-div part of the kinetic energy) is conserved, also with viscous heating."""
     model = VariationalMHD(with_viscosity=with_viscosity, with_resistivity=False, divdiv_alpha=divdiv_alpha)
     props = model.propagators
-    props.variat_dens.options = props.variat_dens.Options(model="full")
+    props.variat_dens.options = props.variat_dens.Options()
     if with_viscosity:
-        props.variat_viscous.options = props.variat_viscous.Options(model="full", mu=0.05)
+        props.variat_viscous.options = props.variat_viscous.Options(mu=0.05)
     _init(model.mhd)
     model.em_fields.b_field.add_background(FieldsBackground(type="FluidEquilibrium", variable="b2"))
 
@@ -77,7 +77,7 @@ def test_compressible_fluid_divdiv_energy(tmp_path):
     results = {}
     for divdiv_alpha in (0.0, 0.5):
         model = VariationalCompressibleFluid(divdiv_alpha=divdiv_alpha)
-        model.propagators.variat_dens.options = model.propagators.variat_dens.Options(model="full")
+        model.propagators.variat_dens.options = model.propagators.variat_dens.Options()
         _init(model.fluid)
         sc = _run(model, tmp_path / f"alpha_{divdiv_alpha}").scalars
         en_tot = sc["en_tot"].values

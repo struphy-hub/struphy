@@ -38,7 +38,7 @@ class VariationalBarotropicFluid(StruphyModel):
 
     class Propagators:
         def __init__(self):
-            self.variat_dens = VariationalDensityEvolve()
+            self.variat_dens = VariationalDensityEvolve(model="barotropic")
             self.variat_mom = VariationalMomentumAdvection()
 
     ## abstract methods
@@ -90,11 +90,7 @@ class VariationalBarotropicFluid(StruphyModel):
         new_file = []
         with open(params_path, "r") as f:
             for line in f:
-                if "variat_dens.Options" in line:
-                    new_file += [
-                        "model.propagators.variat_dens.options = model.propagators.variat_dens.Options(model='barotropic')\n",
-                    ]
-                elif "variat_mom.Options" in line:
+                if "variat_mom.Options" in line:
                     # the Picard iteration of VariationalMomentumAdvection diverges for the default dt=0.01 with the
                     # default background flow (CFL-like convergence limit); Newton converges
                     new_file += [

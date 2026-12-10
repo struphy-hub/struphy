@@ -246,10 +246,10 @@ sim = Simulation(
 # ------------------
 # Propagator options
 # ------------------
-# linear=True needs the "linear_q" variants of the variational propagators, and "linear" for the Alfven step
-# (checked by the model)
+# with linear=True the model sets the "linear_q" variants of the variational propagators, and "linear" for the
+# Alfven step
 
-model.propagators.variat_dens.options = model.propagators.variat_dens.Options(model="linear_q", gamma=gamma)
+model.propagators.variat_dens.options = model.propagators.variat_dens.Options(gamma=gamma)
 if args.crank_nicolson:
     # one linear solve per substep, energy conserving (midpoint or frozen weights of the second-order terms)
     solver_params = SolverParameters(tol=args.tol)
@@ -260,16 +260,12 @@ if args.crank_nicolson:
         relative_tol=not args.abs_tol,
     )
     model.propagators.variat_lin_sound.options = model.propagators.variat_lin_sound.Options(
-        model="linear_q", gamma=gamma, weights="frozen", solver_params=solver_params, relative_tol=not args.abs_tol
+        gamma=gamma, weights="frozen", solver_params=solver_params, relative_tol=not args.abs_tol
     )
 else:
     # implicit_weights=False: first order in time, as the p model and LinearMHD (Lie-Trotter splitting)
-    model.propagators.variat_alfven.options = model.propagators.variat_alfven.Options(
-        model="linear", implicit_weights=False
-    )
-    model.propagators.variat_sound.options = model.propagators.variat_sound.Options(
-        model="linear_q", gamma=gamma, implicit_weights=False
-    )
+    model.propagators.variat_alfven.options = model.propagators.variat_alfven.Options(implicit_weights=False)
+    model.propagators.variat_sound.options = model.propagators.variat_sound.Options(gamma=gamma, implicit_weights=False)
 
 # ------------------
 # Initial conditions

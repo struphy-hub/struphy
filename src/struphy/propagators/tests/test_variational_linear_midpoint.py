@@ -57,14 +57,10 @@ def _setup(
     )
 
     lin = SolverParameters(tol=SOLVER_TOL, maxiter=3000)
-    variants = model.propagator_variants
     props = model.propagators
-    props.variat_dens.options = props.variat_dens.Options(model=variants["variat_dens"])
     props.variat_lin_alfven.options = props.variat_lin_alfven.Options(weights=weights or "midpoint", solver_params=lin)
     sound_weights = "frozen" if thermo == "q" else weights
-    props.variat_lin_sound.options = props.variat_lin_sound.Options(
-        model=variants["variat_lin_sound"], weights=sound_weights, solver_params=lin
-    )
+    props.variat_lin_sound.options = props.variat_lin_sound.Options(weights=sound_weights, solver_params=lin)
 
     model.mhd.density.add_background(FieldsBackground())
     thermo_var.add_background(FieldsBackground())
@@ -151,19 +147,28 @@ def test_midpoint_options(prop_name: str):
     rejects the symmetric ones; the frozen weight the symmetric one."""
     from struphy import propagators
 
-    Options = getattr(propagators, prop_name).Options
-    kwargs = {}
-    if prop_name == "VariationalLinearSoundEvolve":
-        assert Options().weights == "frozen" and Options().solver == "pcg"
-        with pytest.raises(AssertionError):
-            Options(model="linear_q", weights="midpoint")
-        kwargs = {"model": "linear_p"}
-    assert Options(**kwargs).weights == "midpoint" and Options(**kwargs).solver == "rpbicgstab"
-    assert Options(weights="frozen", **kwargs).solver == "pcg"
+    cls = getattr(propagators, prop_name)
+    Options = cls.Options
     with pytest.raises(AssertionError):
-        Options(weights="midpoint", solver="pcg", **kwargs)
+        Options(weights="midpoint", solver="pcg")
     with pytest.raises(AssertionError):
-        Options(weights="implicit", **kwargs)
+        Options(weights="implicit")
+    if prop_name == "VariationalLinearAlfvenEvolve":
+        assert Options().weights == "midpoint" and Options().solver == "rpbicgstab"
+        assert Options(weights="frozen").solver == "pcg"
+        return
+
+    # the sound step: the defaults depend on the variant (resolved in allocate)
+    def resolved(model: str, **options):
+        prop = cls(model=model)
+        prop.options = Options(**options)
+        return prop._resolve_weights_solver()
+
+    assert resolved("linear_q") == ("frozen", "pcg")
+    with pytest.raises(AssertionError):
+        resolved("linear_q", weights="midpoint")
+    assert resolved("linear_p") == ("midpoint", "rpbicgstab")
+    assert resolved("linear_p", weights="frozen") == ("frozen", "pcg")
 
 
 @pytest.mark.parametrize("dirichlet", [False, True])
