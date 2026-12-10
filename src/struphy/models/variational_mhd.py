@@ -72,7 +72,7 @@ class VariationalMHD(StruphyModel):
             with_resistivity: bool = True,
             divdiv_alpha: float = 0.0,
         ):
-            self.variat_dens = VariationalDensityEvolve(s=s, divdiv_alpha=divdiv_alpha)
+            self.variat_dens = VariationalDensityEvolve(s=s, divdiv_alpha=divdiv_alpha, model="full")
             self.variat_mom = VariationalMomentumAdvection(divdiv_alpha=divdiv_alpha)
             self.variat_ent = VariationalEntropyEvolve(rho=rho, divdiv_alpha=divdiv_alpha)
             self.variat_mag = VariationalMagFieldEvolve(divdiv_alpha=divdiv_alpha)
@@ -221,11 +221,7 @@ class VariationalMHD(StruphyModel):
         new_file = []
         with open(params_path, "r") as f:
             for line in f:
-                if "variat_dens.Options" in line:
-                    new_file += [
-                        "model.propagators.variat_dens.options = model.propagators.variat_dens.Options(model='full')\n",
-                    ]
-                elif "entropy.add_background" in line:
+                if "entropy.add_background" in line:
                     new_file += ["model.mhd.density.add_background(FieldsBackground())\n"]
                     new_file += [line]
                 else:

@@ -22,8 +22,8 @@ def _setup(u_space: str, amp_b: float = 2e-3, tol: float = 1e-13):
 
     model = VariationalPerturbativeMHD(u_space=u_space, with_viscosity=False, with_resistivity=False)
     props = model.propagators
-    props.variat_dens.options = props.variat_dens.Options(model="perturbative")
-    props.variat_lin_sound.options = props.variat_lin_sound.Options(model="linear_p")
+    props.variat_dens.options = props.variat_dens.Options()
+    props.variat_lin_sound.options = props.variat_lin_sound.Options()
     props.variat_nonlinear.options = props.variat_nonlinear.Options(
         nonlin_solver=NonlinearSolverParameters(tol=tol, maxiter=200)
     )

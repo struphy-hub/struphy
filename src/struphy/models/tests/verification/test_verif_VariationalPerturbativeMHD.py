@@ -53,16 +53,14 @@ def _model(
     props = model.propagators
     # tight tolerances of the coupled steps (tight=True): their energy is conserved up to the solver tolerances
     lin = SolverParameters(tol=1e-12, maxiter=3000) if tight else SolverParameters()
-    props.variat_dens.options = props.variat_dens.Options(model="perturbative")
+    props.variat_dens.options = props.variat_dens.Options()
     props.variat_lin_alfven.options = props.variat_lin_alfven.Options(weights=weights or "midpoint", solver_params=lin)
-    props.variat_lin_sound.options = props.variat_lin_sound.Options(
-        model="linear_p", weights=weights, solver_params=lin
-    )
+    props.variat_lin_sound.options = props.variat_lin_sound.Options(weights=weights, solver_params=lin)
     props.variat_nonlinear.options = props.variat_nonlinear.Options(
         nonlin_solver=NonlinearSolverParameters(tol=1e-12 if tight else 1e-10, maxiter=100)
     )
-    props.variat_viscous.options = props.variat_viscous.Options(model="full_p", mu=mu)
-    props.variat_resist.options = props.variat_resist.Options(model="full_p", eta=eta)
+    props.variat_viscous.options = props.variat_viscous.Options(mu=mu)
+    props.variat_resist.options = props.variat_resist.Options(eta=eta)
     model.mhd.velocity.add_perturbation(pert)
     sim.allocate()
     return model, domain

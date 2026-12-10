@@ -239,9 +239,9 @@ sim = Simulation(
 # ------------------
 # Propagator options
 # ------------------
-# the linear model needs the "linear" variants of the variational propagators (checked by the model)
+# the model sets the "linear" variants of the variational propagators
 
-model.propagators.variat_dens.options = model.propagators.variat_dens.Options(model="linear", gamma=gamma)
+model.propagators.variat_dens.options = model.propagators.variat_dens.Options(gamma=gamma)
 # one linear solve per substep, energy conserving (midpoint or frozen weights of the second-order terms)
 solver_params = SolverParameters(tol=args.tol)
 model.propagators.variat_lin_alfven.options = model.propagators.variat_lin_alfven.Options(
@@ -251,7 +251,7 @@ model.propagators.variat_lin_alfven.options = model.propagators.variat_lin_alfve
     relative_tol=not args.abs_tol,
 )
 model.propagators.variat_lin_sound.options = model.propagators.variat_lin_sound.Options(
-    model="linear_p", gamma=gamma, weights=args.weights, solver_params=solver_params, relative_tol=not args.abs_tol
+    gamma=gamma, weights=args.weights, solver_params=solver_params, relative_tol=not args.abs_tol
 )
 
 # ------------------

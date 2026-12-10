@@ -93,14 +93,14 @@ class VariationalLinearMHD(StruphyModel):
             with_viscosity: bool = True,
             with_resistivity: bool = True,
         ):
-            self.variat_dens = VariationalDensityEvolve()
+            self.variat_dens = VariationalDensityEvolve(model="linear")
             self.variat_lin_alfven = VariationalLinearAlfvenEvolve(bt2=bt2)
-            self.variat_lin_sound = VariationalLinearSoundEvolve(div_u=div_u, u2=u2, pt3=pt3)
+            self.variat_lin_sound = VariationalLinearSoundEvolve(div_u=div_u, u2=u2, pt3=pt3, model="linear_p")
             # the linear model heats the second-order pressure p-hat
             if with_viscosity:
-                self.variat_viscous = VariationalViscosity(rho=rho, pt3=pt3)
+                self.variat_viscous = VariationalViscosity(rho=rho, pt3=pt3, model="linear_p")
             if with_resistivity:
-                self.variat_resist = VariationalResistivity(rho=rho, pt3=pt3)
+                self.variat_resist = VariationalResistivity(rho=rho, pt3=pt3, model="linear_p")
 
     # attribute types for IDEs and type checkers: the classes of this model, not those of the parent
     em_fields: EMFields
@@ -195,26 +195,8 @@ class VariationalLinearMHD(StruphyModel):
     def velocity_scale(self):
         return "alfvén"
 
-    @property
-    def propagator_variants(self) -> dict:
-        """The values of the option ``model`` of the variational propagators of this model."""
-        return {
-            "variat_dens": "linear",
-            "variat_lin_sound": "linear_p",
-            "variat_viscous": "linear_p",
-            "variat_resist": "linear_p",
-        }
-
     def post_allocate(self):
         """:meta private:"""
-        # the propagator options must match the model
-        for name, variant in self.propagator_variants.items():
-            prop = getattr(self.propagators, name, None)
-            if prop is not None and prop.options.model != variant:
-                raise ValueError(
-                    f"{self.__class__.__name__} needs {name}.Options(model='{variant}'), got model='{prop.options.model}'."
-                )
-
         # the dissipative heating uses the gamma of the pressure propagator
         gamma = self.propagators.variat_lin_sound.options.gamma
         for name in ("variat_viscous", "variat_resist"):
@@ -247,16 +229,10 @@ class VariationalLinearMHD(StruphyModel):
                 f.write(line)
 
     def _edit_default_parameter_lines(self, lines: list) -> list:
-        """The options ``model`` of the variational propagators, and the density background."""
-        variants = self.propagator_variants
+        """The density background."""
         new_lines = []
         for line in lines:
-            name = next((n for n in variants if f"{n}.Options" in line), None)
-            if name is not None:
-                new_lines += [
-                    f"model.propagators.{name}.options = model.propagators.{name}.Options(model='{variants[name]}')\n",
-                ]
-            elif "pressure.add_background" in line:
+            if "pressure.add_background" in line:
                 new_lines += ["model.mhd.density.add_background(FieldsBackground())\n", line]
             else:
                 new_lines += [line]

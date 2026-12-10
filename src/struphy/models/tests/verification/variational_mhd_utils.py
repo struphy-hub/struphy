@@ -46,10 +46,8 @@ def linear_cn(model_class):
 
 
 def _variant(model):
-    """The option `model` of the variational density and pb/qb propagators for this model."""
-    if isinstance(model, VariationalMHD_with_q):
-        return "full_q"
-    return model.propagator_variants["variat_dens"]
+    """The variant `model` of the variational density and pb/qb propagators of this model."""
+    return model.propagators.variat_dens.model
 
 
 def sheared_slab(num_elements=16):
@@ -92,7 +90,7 @@ def allocate_ideal(
     variant = _variant(model)
 
     model.propagators.variat_dens.options = model.propagators.variat_dens.Options(
-        model=variant, solver_params=SOLVER, nonlin_solver=NONLIN
+        solver_params=SOLVER, nonlin_solver=NONLIN
     )
     if hasattr(model.propagators, "variat_mom"):
         model.propagators.variat_mom.options = model.propagators.variat_mom.Options(
@@ -105,23 +103,19 @@ def allocate_ideal(
             solver_params=SOLVER, schur_precond=schur_precond, **cn_weights
         )
         # the sound step of the q model has only the weights at t^n
-        sound_variant = model.propagator_variants["variat_lin_sound"]
-        sound_weights = {"weights": "frozen"} if sound_variant == "linear_q" else cn_weights
-        props.variat_lin_sound.options = props.variat_lin_sound.Options(
-            model=sound_variant, solver_params=SOLVER, **sound_weights
-        )
+        sound_weights = {"weights": "frozen"} if props.variat_lin_sound.model == "linear_q" else cn_weights
+        props.variat_lin_sound.options = props.variat_lin_sound.Options(solver_params=SOLVER, **sound_weights)
     if hasattr(props, "variat_pb"):
         props.variat_pb.options = props.variat_pb.Options(
-            model=variant, solver_params=SOLVER, nonlin_solver=NONLIN, schur_precond=schur_precond
+            solver_params=SOLVER, nonlin_solver=NONLIN, schur_precond=schur_precond
         )
     if hasattr(props, "variat_qb"):
         props.variat_qb.options = props.variat_qb.Options(
-            model=variant, solver_params=SOLVER, nonlin_solver=NONLIN, implicit_weights=implicit_weights
+            solver_params=SOLVER, nonlin_solver=NONLIN, implicit_weights=implicit_weights
         )
     # the two substeps of split_sound=True (the Alfven step does not depend on the thermodynamic variable)
     if hasattr(props, "variat_alfven"):
         props.variat_alfven.options = props.variat_alfven.Options(
-            model=variant.removesuffix("_q"),
             solver_params=SOLVER,
             nonlin_solver=NONLIN,
             implicit_weights=implicit_weights,
@@ -129,7 +123,7 @@ def allocate_ideal(
         )
     if hasattr(props, "variat_sound"):
         props.variat_sound.options = props.variat_sound.Options(
-            model=variant, solver_params=SOLVER, nonlin_solver=NONLIN, implicit_weights=implicit_weights
+            solver_params=SOLVER, nonlin_solver=NONLIN, implicit_weights=implicit_weights
         )
 
     if variant == "full_q":
