@@ -226,15 +226,26 @@ class DriftKineticParallelImplicit(Propagator):
             \mathbb M^1_{\parallel} \mathbb G & (\Delta t/2) \mathbb M_\parallel^\top \\ (\Delta t/2)
             \mathbb M_\parallel & \mathbb M^0_{n_0} \end{pmatrix}`, :math:`N = \sum_s m_s n_{0,s} /
             (\varepsilon_s^2 n_0)`, :math:`\mathbb M_\parallel = \mathbb M^{01}_{\mathbf b_0} \mathbb G` (weak
-            :math:`\mathbf b_0 \cdot \nabla`). ``"schur"``: block factorization of this FEEC analog
-            :math:`\tilde{\mathbb A}`, with :math:`\mathbb A_b = \mathbb S/\beta + N \mathbb M^0_{n_0}` applied by its
-            :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` :math:`\mathbb P_b` and an inner pcg (tolerance
-            ``precond_inner_tol``) for the Schur complement :math:`\mathbb A_\phi - (\Delta t/2)^2 N^2
-            \mathbb M_\parallel^\top \mathbb P_b \mathbb M_\parallel`, :math:`\mathbb A_\phi = \mathbb Q + (\Delta t/2)^2
-            N \mathbb G^\top \mathbb M^1_{\parallel} \mathbb G`, preconditioned by the stiffness preconditioner of
-            :math:`\mathbb A_\phi`. It captures the coupling of :math:`\bar{\boldsymbol \phi}` and :math:`\mathbf b` by the
-            electrons (few outer iterations for any :math:`\beta`, mass ratio and time step). ``"block"``: the two
-            stiffness preconditioners of :math:`\mathbb A_\phi` and :math:`\mathbb A_b` only (block diagonal).
+            :math:`\mathbf b_0 \cdot \nabla`), all with the weight :math:`n_0`. ``"schur"``: block factorization of
+            this FEEC analog :math:`\tilde{\mathbb A}`. Its blocks :math:`N \mathbb A_b^{-1} = (\mathbb M^0_{n_0} +
+            \epsilon \mathbb S)^{-1}`, :math:`\epsilon = 1/(\beta N)`, are applied by inner pcg (tolerance 1e-12,
+            preconditioned by the :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` of
+            :math:`\mathbb A_b`), and the Schur complement, written without the cancellation of the :math:`O(N)` terms
+            (:math:`N` is huge for real electrons),
+
+            .. math::
+
+                \mathbb Q + c N \left[ \mathbb G^\top \mathbb M^1_{n_0 \mathbf b_0 \mathbf b_0} \mathbb G
+                - \mathbb M_\parallel^\top (\mathbb M^0_{n_0})^{-1} \mathbb M_\parallel \right] + \frac{c}{\beta}
+                \mathbb M_\parallel^\top (\mathbb M^0_{n_0})^{-1} \mathbb S (\mathbb M^0_{n_0} + \epsilon
+                \mathbb S)^{-1} \mathbb M_\parallel\,,\qquad c = (\Delta t/2)^2\,,
+
+            by an inner pcg (tolerance ``precond_inner_tol``, preconditioned by the stiffness preconditioner of
+            :math:`\mathbb Q`, without the constants). It captures the coupling of :math:`\bar{\boldsymbol \phi}` and
+            :math:`\mathbf b` by the electrons (few outer iterations for any :math:`\beta`, mass ratio and time step);
+            needs no Dirichlet conditions for the 0-forms. ``"block"``: the stiffness preconditioners of the diagonal
+            blocks :math:`\mathbb Q + c N \mathbb G^\top \mathbb M^1_{n_0 \mathbf b_0 \mathbf b_0} \mathbb G` and
+            :math:`\mathbb A_b = \mathbb S/\beta + N \mathbb M^0_{n_0}` only.
         precond_inner_tol : float, default=1e-2
             Relative tolerance of the inner pcg of ``precond="schur"``.
         precond_inner_maxiter : int, default=100
@@ -349,6 +360,12 @@ class DriftKineticParallelImplicit(Propagator):
         self._pc_phi = None
         self._pc_b = None
         self._pc_m0n = None
+        self._pc_q = None
+        if opts.precond == "schur":
+            # the constant mode is removed in the inner solves: it must be the kernel of Q (no Dirichlet conditions)
+            assert all(bc == (False, False) for bc in derham.dirichlet_bc), (
+                f'{self.__class__.__name__}: precond="schur" needs 0-forms without Dirichlet conditions.'
+            )
         # the FEEC analog of the marker matrices, all with the weight n0 (consistent weights make the analog positive
         # definite: M_par^T (M0_n0)^-1 M_par <= G^T M1_n0bb G): weak b0 . grad (V0 -> V0) and the parallel stiffness
         eq = self.mass_ops.eq_mhd
@@ -512,26 +529,26 @@ class DriftKineticParallelImplicit(Propagator):
         """Preconditioner for the time step dt (rebuilt only if dt changes)."""
         if self.options.precond is None or dt == self._pc_dt:
             return
-        c = (0.5 * dt) ** 2 * self._n_coef
-        mid = self._pol * self._qn_mid + c * self._m1_nbb
-        # the constants are in the kernel of the phi block (sigma only regularizes the preconditioner)
-        self._pc_phi = preconditioner.StiffnessPreconditioner(self.mass_ops, "grad", sigma=1e-4, mid=mid)
         self._pc_b = preconditioner.StiffnessPreconditioner(
             self.mass_ops, "grad", sigma=self._beta * self._n_coef, mid="M1perp", stab="M0ad"
         )
-        self._a_phi = self._Q + c * self._par2
-        # N A_b = M0_n0 + eps S, eps = 1/(beta N): the Schur complement in a form without the cancellation of the
-        # O(N) terms (N ~ m_e/eps_e^2 is huge for real electrons)
-        self._eps_reg = 1.0 / (self._beta * self._n_coef)
-        self._m0n = self.mass_ops.M0ad
-        self._m0n_eps = self._m0n + self._eps_reg * self._S
-        if self._pc_m0n is None:
+        if self.options.precond == "block":
+            c = (0.5 * dt) ** 2 * self._n_coef
+            mid = self._pol * self._qn_mid + c * self._m1_nbb
+            # the constants are in the kernel of the phi block (sigma only regularizes the preconditioner)
+            self._pc_phi = preconditioner.StiffnessPreconditioner(self.mass_ops, "grad", sigma=1e-4, mid=mid)
+        elif self._pc_q is None:
+            # N A_b = M0_n0 + eps S, eps = 1/(beta N): the Schur complement in a form without the cancellation of the
+            # O(N) terms (N ~ m_e/eps_e^2 is huge for real electrons); independent of dt
+            self._eps_reg = 1.0 / (self._beta * self._n_coef)
+            self._m0n = self.mass_ops.M0ad
+            self._m0n_eps = self._m0n + self._eps_reg * self._S
             self._pc_m0n = preconditioner.MassMatrixPreconditioner(self._m0n)
-        # the inner pcg is preconditioned by the stiffness preconditioner of Q (the Schur complement removes most of
-        # the parallel term of A_phi for electromagnetic problems)
-        self._pc_q = preconditioner.StiffnessPreconditioner(
-            self.mass_ops, "grad", sigma=1e-4, mid=self._pol * self._qn_mid
-        )
+            # the inner pcg is preconditioned by the stiffness preconditioner of Q (the Schur complement removes most
+            # of the parallel term for electromagnetic problems)
+            self._pc_q = preconditioner.StiffnessPreconditioner(
+                self.mass_ops, "grad", sigma=1e-4, mid=self._pol * self._qn_mid
+            )
         self._pc_dt = dt
 
     def _apply_pb(self, r, out):
@@ -697,7 +714,9 @@ class DriftKineticParallelImplicit(Propagator):
         niter = 0
         success = False
         # restarts from the true residual: the recursive residual of the flexible cg can drift from it
-        for restart in range(4):
+        restart = 0
+        rr_last = None
+        while True:
             self._apply(x, ap, half_dt)
             for k in range(2):
                 rk = self._rhs[k].copy(out=r[k])
@@ -706,13 +725,17 @@ class DriftKineticParallelImplicit(Propagator):
             if rr <= tol2:
                 success = True
                 break
+            if niter >= sp.maxiter or (rr_last is not None and rr > 0.25 * rr_last):
+                # out of iterations, or the restarts stagnate
+                break
             if restart > 0:
-                logger.debug(f"{self.__class__.__name__}: restart {restart}, true residual {xp.sqrt(rr) / norm_rhs}")
+                logger.debug(f"{self.__class__.__name__}: restart {restart}, true residual {rr}")
+            rr_last = rr
+            restart += 1
             self._apply_precond(r, z, dt)
             for k in range(2):
                 z[k].copy(out=p[k])
             rz = self._inner(r, z)
-            converged = False
             while niter < sp.maxiter:
                 self._apply(p, ap, half_dt)
                 pap = self._inner(p, ap)
@@ -726,7 +749,6 @@ class DriftKineticParallelImplicit(Propagator):
                 rr = self._inner(r, r)
                 niter += 1
                 if rr <= tol2:
-                    converged = True
                     break
                 # flexible cg (Polak-Ribiere): the preconditioner with an inner solve varies between iterations
                 r_z_old = self._inner(r, z)
@@ -738,8 +760,6 @@ class DriftKineticParallelImplicit(Propagator):
                     pk = p[k]
                     pk *= beta
                     pk += z[k]
-            if not converged and niter >= sp.maxiter:
-                break
         if not success:
             # residual of the final iterate
             self._apply(x, ap, half_dt)
