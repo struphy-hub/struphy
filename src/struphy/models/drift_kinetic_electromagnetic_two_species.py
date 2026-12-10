@@ -15,9 +15,10 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
     codes).
 
     The mixed variables and the pullback after each time step follow :footcite:p:`Mishchenko2014,Kleiber2016`
-    (EUTERPE) and :footcite:p:`Mishchenko2019` (ORB5). The default time integration (``time_stepping="rk4"``) is
-    that of ORB5 :footcite:p:`Lanti2020`: explicit fourth-order Runge-Kutta for the markers and
-    :math:`A^s_\parallel`, with the potentials solved at every stage.
+    (EUTERPE) and :footcite:p:`Mishchenko2019` (ORB5). The default time integration (``time_stepping="split"``) is an
+    energy-conserving Poisson splitting with the parallel motion coupled implicitly to the potentials (stable for
+    large time steps); ``time_stepping="rk4"`` is that of ORB5 :footcite:p:`Lanti2020`: explicit fourth-order
+    Runge-Kutta for the markers and :math:`A^s_\parallel`, with the potentials solved at every stage.
 
     Extends :class:`~struphy.models.DriftKineticElectrostaticTwoSpecies` by the parallel vector potential: the
     magnetic perturbation :math:`\delta \mathbf B = \nabla A_\parallel \times \mathbf b_0` in the guiding-center
@@ -52,7 +53,7 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         Normalized cyclotron period of the second species (with the sign of its charge). If ``None``, computed from
         ``base_units`` and the charge/mass numbers.
     time_stepping : {"rk4", "split"}
-        Time discretization (default: ``"rk4"``). ``"rk4"``: one propagator, explicit Runge-Kutta for all unknowns
+        Time discretization (default: ``"split"``). ``"rk4"``: one propagator, explicit Runge-Kutta for all unknowns
         with the potentials solved at every stage (as in ORB5). ``"split"``: energy-conserving Poisson splitting into the
         :math:`E \times B` and magnetic drifts (pushers of :class:`~struphy.models.DriftKineticElectrostaticTwoSpecies`
         with the potential) and the parallel motion coupled implicitly to the potentials (implicit mid-point rule,
@@ -99,7 +100,7 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
 
         def __init__(
             self,
-            time_stepping: str = "rk4",
+            time_stepping: str = "split",
             j_par: list = None,
             j_coeffs: list = None,
             skin: float = 1.0,
@@ -147,7 +148,7 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         charge_number_e: int = -1,
         mass_number_e: float = 1.0 / 1836.15267343,
         epsilon_e: float = None,
-        time_stepping: str = "rk4",
+        time_stepping: str = "split",
     ):
         # 0. store input parameters
         assert time_stepping in self.OptsTimeStepping, (
@@ -462,22 +463,22 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
     @classmethod
     def doc_discretization(cls):
         r"""Mixed variables :math:`p_\parallel = v_\parallel + A^h_\parallel/\varepsilon_s` with
-        :math:`A_\parallel = A^s_\parallel + A^h_\parallel`. With ``time_stepping="rk4"`` (default) a single
+        :math:`A_\parallel = A^s_\parallel + A^h_\parallel`. With ``time_stepping="rk4"`` a single
         propagator integrates the markers of both species and :math:`A^s_\parallel` with an explicit Runge-Kutta
         method, the potentials solved at every stage, and applies the pullback after each step. With
         ``time_stepping="split"`` the propagators below act in sequence (Lie-Trotter): the :math:`E \times B` and
         magnetic drifts of both species (pushers with the potential, which conserve the guiding-center energy for the
         frozen potential) and the parallel motion of both species coupled implicitly to the quasi-neutrality equation
-        and the parallel Ampère law in the :math:`v_\parallel` formulation (implicit mid-point rule, linearized in the
-        marker positions; conserves the energy for :math:`\mu = 0` and is stable for any time step, also for
+        and the parallel Ampère law in the :math:`v_\parallel` formulation (implicit mid-point rule, with Picard iterations on
+        the marker positions; conserves the energy for :math:`\mu = 0` and is stable for any time step, also for
         ``alpha_par = 0``, where the explicit schemes are limited by the :math:`\omega_H` mode). It is a Poisson
         splitting: the guiding-center Poisson matrix is split into its perpendicular and parallel parts, each with the
         full energy gradient; the implicit step with :math:`\bar{\mathbf a} - \mathbf a^n` plays the role of
         :math:`A^h_\parallel` with its pullback."""
         doc = cls.propagators_doc()
-        # the default Propagators() are those of time_stepping="rk4": add the propagators of the split scheme
-        doc += '**With** ``time_stepping="split"``:\n\n'
-        split = cls.propagators_in_splitting_order(time_stepping="split")
+        # the default Propagators() are those of time_stepping="split": add the propagator of the rk4 scheme
+        doc += '**With** ``time_stepping="rk4"``:\n\n'
+        split = cls.propagators_in_splitting_order(time_stepping="rk4")
         for n, (name, prop) in enumerate(split.items(), start=1):
             prop_cls = type(prop)
             doc += f"**{n}. {name}** (:class:`~{prop_cls.__module__}.{prop_cls.__name__}`):\n\n"
@@ -492,10 +493,10 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         if kwargs:
             return super().propagators_links(**kwargs)
         return (
-            '``time_stepping="rk4"`` (default):\n\n'
-            + super().propagators_links(time_stepping="rk4")
-            + '\n\n``time_stepping="split"``:\n\n'
+            '``time_stepping="split"`` (default):\n\n'
             + super().propagators_links(time_stepping="split")
+            + '\n\n``time_stepping="rk4"``:\n\n'
+            + super().propagators_links(time_stepping="rk4")
         )
 
     @classmethod

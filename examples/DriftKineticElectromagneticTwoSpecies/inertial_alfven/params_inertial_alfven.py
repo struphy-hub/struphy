@@ -29,7 +29,7 @@ parser.add_argument(
 parser.add_argument(
     "--time-stepping",
     choices=("rk4", "split"),
-    default="rk4",
+    default="split",
     help="Time discretization: explicit RK4 for all unknowns, or energy-conserving splitting with an implicit parallel step.",
 )
 parser.add_argument("--dt", type=float, default=0.05, help="Time step.")

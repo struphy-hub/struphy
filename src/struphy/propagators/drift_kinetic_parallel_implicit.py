@@ -208,11 +208,14 @@ class DriftKineticParallelImplicit(Propagator):
         solver_params : SolverParameters, default=None
             Parameters of the matrix-free pcg of the implicit step (``tol`` relative to the right-hand side);
             ``None`` gives ``SolverParameters(tol=1e-10, maxiter=1000)``.
-        n_picard : int, default=3
+        n_picard : int, default=2
             Number of solves of the implicit step; after each, the predicted positions are replaced by
             :math:`\boldsymbol \eta^n_p + \Delta t\, \bar v_{\parallel,p} \mathbf c_p` (Picard iteration on the
             positions, warm-started pcg). The energy is conserved for any number; more iterations reduce the error of
             the quasi-neutrality at the new positions (large for fast electrons with one solve).
+        picard_tol : float, default=1e-6
+            Relative tolerance of the pcg in all but the last Picard iteration (these only predict the positions; the
+            last solve, with ``solver_params.tol``, gives the energy conservation).
         precond : bool, default=True
             Block-diagonal preconditioner of the pcg: :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` of
             :math:`\mathbb G^\top (P \mathbb M^1_{\perp,\alpha} + (\Delta t/2)^2 N \mathbb M^1_{\parallel}) \mathbb G`
@@ -233,7 +236,8 @@ class DriftKineticParallelImplicit(Propagator):
 
         alpha_par: float = 0.0
         solver_params: SolverParameters = None
-        n_picard: int = 3
+        n_picard: int = 2
+        picard_tol: float = 1e-6
         precond: bool = True
         resolve_potential: bool = False
         poisson_precond: LiteralOptions.OptsDiffusionPrecond = "MassMatrixPreconditioner"
@@ -452,7 +456,7 @@ class DriftKineticParallelImplicit(Propagator):
     def _inner(x, y):
         return x[0].inner(y[0]) + x[1].inner(y[1])
 
-    def _pcg(self, half_dt, warm: bool = False):
+    def _pcg(self, half_dt, warm: bool = False, tol: float = None):
         """Matrix-free pcg for (phi_bar, b) from the right-hand side self._rhs; initial guess (phi^n, 0), or the last
         solution for ``warm=True``."""
         sp = self.options.solver_params
@@ -471,7 +475,7 @@ class DriftKineticParallelImplicit(Propagator):
         rz = self._inner(r, z)
         rr = self._inner(r, r)
         norm_rhs = xp.sqrt(self._inner(self._rhs, self._rhs))
-        tol2 = (sp.tol * max(norm_rhs, 1e-300)) ** 2
+        tol2 = ((sp.tol if tol is None else tol) * max(norm_rhs, 1e-300)) ** 2
         niter = 0
         success = rr <= tol2
         while not success and niter < sp.maxiter:
@@ -558,7 +562,8 @@ class DriftKineticParallelImplicit(Propagator):
             rhs_b += acc_b
 
             # implicit step for (phi_bar, b = a_bar - a^n)
-            info = self._pcg(half_dt, warm=k > 0)
+            last = k == self.options.n_picard - 1
+            info = self._pcg(half_dt, warm=k > 0, tol=None if last else max(self.options.picard_tol, self.options.solver_params.tol))
             niter += info["niter"]
 
             # markers: v^{n+1}, eta^{n+1} (with phi_bar and b in the tensor-product buffers)
