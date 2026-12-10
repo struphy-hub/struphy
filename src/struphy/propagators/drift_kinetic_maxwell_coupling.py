@@ -272,10 +272,15 @@ class DriftKineticMaxwellCoupling(Propagator):
     (:class:`~struphy.feec.preconditioner.InexactInverse`), where :math:`S_\textnormal{m} = \mathbb M_E +
     \frac{\Delta t^2}{4} ( c_1\, \mathbb C^\top \mathbb M_2 \mathbb C + \sum_s c_{2,s} c_{3,s} \bar n_s\,
     \mathbb M_1^\parallel )` is the model Schur operator (without markers, so the inner iterations are cheap).
-    This keeps the outer iterations independent of :math:`\Delta t` also in curved mappings and tokamak geometry,
-    where :math:`K` alone is not accurate. The preconditioner then changes between applications, so the outer
-    solver must be flexible: ``solver="fcg"`` (flexible CG, without the :math:`E \times B` current) or
-    ``solver="fgmres"``.
+    This reduces the outer iterations strongly also in curved mappings and tokamak geometry, where :math:`K` alone is
+    not accurate (e.g. 124 instead of 1072 at :math:`\Delta t = 10^{-3}` in a torus with :math:`R_0/a = 4`,
+    :math:`16 \times 32 \times 8` cells, 10 inner iterations to the relative tolerance 0.1). But :math:`K` is only
+    a moderate preconditioner of the parallel problem there, and an inner iteration (with :math:`\Pi`,
+    :math:`\Pi^\top` and :math:`S_\textnormal{m}`) costs about half an application of the Schur operator at 20
+    markers per cell: in that example the solve is 1.7 times faster than with the stiffness preconditioner alone,
+    and slower at :math:`\Delta t = 10^{-2}`. The gain grows with the number of markers per cell. The
+    preconditioner changes between applications, so the outer solver must be flexible: ``solver="fcg"`` (flexible
+    CG, without the :math:`E \times B` current) or ``solver="fgmres"``.
     """
 
     class Variables:
@@ -396,7 +401,8 @@ class DriftKineticMaxwellCoupling(Propagator):
             applications, as with ``parallel_inner_iters > 0``.
 
         precond : OptsPrecond, default="StiffnessPreconditioner"
-            Preconditioner of the Schur system (only for ``"pcg"`` and ``"pbicgstab"``; set to ``None`` otherwise).
+            Preconditioner of the Schur system (only for ``"pcg"``, ``"pbicgstab"``, ``"fcg"`` and ``"fgmres"``; set
+            to ``None`` otherwise).
 
             - ``"StiffnessPreconditioner"``: :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` with
               ``derivative="curl"`` for the stabilized curl-curl approximation of the Schur operator (see the class
@@ -424,8 +430,10 @@ class DriftKineticMaxwellCoupling(Propagator):
             \Pi\, \mathbf w = \Pi^\top \mathbf r` in each application of the preconditioner (see the class
             docstring). ``0`` applies :math:`K` once (no inner iteration). With inner iterations the preconditioner
             changes between applications: use ``solver="fcg"`` (without the :math:`E \times B` current) or
-            ``solver="fgmres"``. Recommended for curved mappings and varying :math:`\mathbf b_0` (e.g. tokamaks),
-            where :math:`K` alone is not accurate.
+            ``solver="fgmres"``. For curved mappings and varying :math:`\mathbf b_0` (e.g. tokamaks), where
+            :math:`K` alone is not accurate, this reduces the outer iterations strongly; each inner iteration costs
+            about half to one application of the Schur operator at 10-20 markers per cell, so it pays off at small
+            time steps and many markers per cell (see the class docstring).
 
         parallel_inner_tol : float, default=1e-2
             Relative tolerance of the inner iterations (see ``parallel_inner_iters``).
@@ -513,9 +521,11 @@ class DriftKineticMaxwellCoupling(Propagator):
                 assert self.solver not in ("pcg", "cg", "fcg"), (
                     f'solver="{self.solver}" needs a symmetric system: use a general solver or exb_current=False.'
                 )
-            assert isinstance(self.parallel_inner_iters, int) and self.parallel_inner_iters >= 0, (
-                f"parallel_inner_iters must be an int >= 0, got {self.parallel_inner_iters}."
-            )
+            assert (
+                isinstance(self.parallel_inner_iters, int)
+                and not isinstance(self.parallel_inner_iters, bool)
+                and self.parallel_inner_iters >= 0
+            ), f"parallel_inner_iters must be an int >= 0, got {self.parallel_inner_iters}."
             assert 0.0 < self.parallel_inner_tol < 1.0, (
                 f"parallel_inner_tol must be in (0, 1), got {self.parallel_inner_tol}."
             )

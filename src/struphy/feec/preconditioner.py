@@ -2276,7 +2276,8 @@ class InexactInverse(LinearOperator):
             kwargs["pc"] = pc
         self._solver = inverse(A, solver, **kwargs)
         self._rhs = self._space.zeros()
-        self._niters = []
+        self._calls = 0
+        self._iterations = 0
 
     @property
     def domain(self) -> VectorSpace:
@@ -2291,9 +2292,19 @@ class InexactInverse(LinearOperator):
         return self._space.dtype
 
     @property
-    def niters(self) -> list[int]:
-        """The numbers of inner iterations of all applications so far."""
-        return self._niters
+    def calls(self) -> int:
+        """Number of applications since the last :meth:`reset_counters`."""
+        return self._calls
+
+    @property
+    def iterations(self) -> int:
+        """Total number of inner iterations since the last :meth:`reset_counters`."""
+        return self._iterations
+
+    def reset_counters(self) -> None:
+        """Reset :attr:`calls` and :attr:`iterations`."""
+        self._calls = 0
+        self._iterations = 0
 
     def tosparse(self):
         raise NotImplementedError
@@ -2306,15 +2317,18 @@ class InexactInverse(LinearOperator):
         assert v.space == self._space
         if out is None:
             out = self._space.zeros()
-        norm = float(xp.sqrt(v.inner(v)))
+        assert out.space == self._space
+        norm = float(xp.sqrt(xp.real(v.inner(v))))
         if norm == 0.0:
-            out *= 0.0
-            return out
+            # zero (also if out held NaN): the buffer only ever holds finite values
+            self._rhs *= 0.0
+            return self._rhs.copy(out=out)
         v.copy(out=self._rhs)
         self._rhs *= 1.0 / norm
         self._solver.dot(self._rhs, out=out)
         out *= norm
-        self._niters.append(int(self._solver.get_info()["niter"]))
+        self._calls += 1
+        self._iterations += int(self._solver.get_info()["niter"])
         return out
 
     def transpose(self, conjugate: bool = False) -> InexactInverse:

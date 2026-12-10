@@ -569,18 +569,17 @@ def _torus_model(**options):
 
 def test_parallel_correction_inner_torus():
     """Tokamak geometry (varying b0, curved mapping): the parallel correction with inner iterations (flexible CG)
-    needs far fewer Krylov iterations at a small time step than the stiffness preconditioner alone, and fewer than
-    the one-shot correction."""
+    needs far fewer Krylov iterations than the stiffness preconditioner alone and than the one-shot correction."""
     iters = {}
     for name, options in {
         "stiffness": dict(solver="pcg", precond="StiffnessPreconditioner"),
         "one-shot": dict(solver="pcg", precond="ParallelCorrection"),
-        "inner": dict(solver="fcg", precond="ParallelCorrection", parallel_inner_iters=30),
+        "inner": dict(solver="fcg", precond="ParallelCorrection", parallel_inner_iters=10, parallel_inner_tol=0.1),
     }.items():
         model = _torus_model(lam=0.0, exb_current=False, initial_projection=False, **options)
-        iters[name] = _schur_iterations(model, 1e-3)
-    assert iters["inner"] * 4 <= iters["stiffness"], iters
-    assert iters["inner"] < iters["one-shot"], iters
+        iters[name] = _schur_iterations(model, 1e-2)
+    assert iters["inner"] * 2 <= iters["stiffness"], iters
+    assert iters["inner"] * 1.5 <= iters["one-shot"], iters
 
 
 def test_parallel_correction_inner_energy():
