@@ -259,8 +259,9 @@ class DriftKineticMaxwellCoupling(Propagator):
     The term :math:`\Pi^\top \mathbb M_E \Pi` (the perpendicular remainder of the projection of
     :math:`\psi\, \mathbf b_0`, large for high wave numbers) is essential: without it, the correction degrades like
     the original preconditioner. In a uniform slab with oblique :math:`\mathbf b_0`, the Krylov iterations are then
-    independent of :math:`\Delta t` and of the mesh (about 25 for a relative tolerance :math:`10^{-10}`, versus
-    several thousand at :math:`\Delta t\, \Omega = 10^{-3}`). For curved mappings (or varying
+    independent of :math:`\Delta t` and of the mesh (about 25 for a tolerance :math:`10^{-10}`; e.g. 24 versus 4542
+    iterations with the stiffness preconditioner alone at :math:`\Delta t = 10^{-3}` on a :math:`16 \times 4 \times 16`
+    mesh with degrees :math:`(3, 2, 3)`). For curved mappings (or varying
     :math:`\mathbf b_0`), the weights are approximated by separable shapes; this breaks the cancellation between the
     blocks of :math:`\Pi^\top \mathbb M_E \Pi`, and the correction gains much less (e.g. a factor 2 in the
     iterations in a slightly deformed Colella mapping).

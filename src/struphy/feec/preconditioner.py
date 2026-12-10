@@ -802,9 +802,14 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
         General operators only: keep the off-diagonal blocks of ``mid`` (default False: neglected). Each block
         :math:`(r, r')` of :math:`\mathbb M_{\textrm{mid}}` adds the terms :math:`\mathbb L_{rc}^\top
         \mathbb M_{\textrm{mid}, rr'} \mathbb L_{r'c}` to the diagonal block :math:`c`, with the separable
-        approximation of the weight of the block (mean times shape, the mean may be negative) and the 1d mass
-        matrices between the spline bases of the components :math:`r` and :math:`r'`. Like all terms, they enter by
-        their diagonal in the eigenbasis of the fast diagonalization. Needed when the operator is small only through a
+        approximation :math:`\bar w_{rr'} \prod_d (p_d / \bar w_{rr'})` of the weight of the block (:math:`p_d` its
+        profile along :math:`\eta_d`, i.e. its mean over the other directions; the mean :math:`\bar w_{rr'}` may be
+        negative; each off-diagonal block has its own shape, the diagonal blocks the common one unless
+        ``block_shapes``) and the 1d mass matrices between the spline bases of the components :math:`r` and
+        :math:`r'`. Like all terms, they enter by their diagonal in the eigenbasis of the fast diagonalization; this
+        is exact for constant (or separable) weights on the logical cube, while for non-separable weights the
+        cancellation between the blocks is only approximate (and the approximation is not guaranteed to stay
+        positive definite). Needs ``weights="average"``. Needed when the operator is small only through a
         cancellation between the blocks, e.g. :math:`\mathbb L^\top \mathbb M^1_\perp \mathbb L` for
         :math:`\mathbb L` the projection of :math:`\psi\, \mathbf b_0` with :math:`\mathbf b_0` oblique to the
         grid (used in the parallel correction of
@@ -889,6 +894,10 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
             form_dom, form_mid = str(k), str(k + 1)
         assert sigma >= 0.0
         assert weights in ("unit", "average"), f"weights must be 'unit' or 'average', got {weights!r}."
+        if mid_offdiagonal and weights == "unit":
+            raise NotImplementedError(
+                'mid_offdiagonal needs weights="average" (the off-diagonal weights are averaged).'
+            )
         kernel_correction = kernel_correction and derivative != "grad"
         if kernel_correction and sigma == 0.0:
             raise ValueError("The kernel correction needs sigma > 0 (or kernel_correction=False).")
@@ -3022,11 +3031,32 @@ def _offdiagonal_mid_blocks(
 ) -> dict[tuple[int, int], tuple[float, list[np.ndarray]]]:
     r"""
     Separable approximation of the off-diagonal blocks :math:`(r, r')`, :math:`r \neq r'`, of a sum of mass operators
-    (for ``mid_offdiagonal`` of :class:`StiffnessPreconditioner`): the weight of the block is approximated by its mean
-    :math:`\bar w_{rr'}` (which may be negative) times the product of its 1d profiles divided by the mean, and the
-    block by :math:`\bar w_{rr'} \, M_{rr',1} \otimes M_{rr',2} \otimes M_{rr',3}` with the weighted 1d mass
-    matrices between the spline bases of the components :math:`r` (rows) and :math:`r'` (columns). Blocks whose mean
-    vanishes relative to ``scale`` are left out.
+    (for ``mid_offdiagonal`` of :class:`StiffnessPreconditioner`): the weight of the block is approximated by
+    :math:`\bar w_{rr'} \prod_d (p_d / \bar w_{rr'})`, with :math:`p_d` its profile along :math:`\eta_d` (the mean
+    over the other directions) and :math:`\bar w_{rr'}` its mean (which may be negative), and the block by
+    :math:`\bar w_{rr'} \, M_{rr',1} \otimes M_{rr',2} \otimes M_{rr',3}` with the 1d mass matrices weighted by
+    :math:`p_d / \bar w_{rr'}` between the spline bases of the components :math:`r` (rows) and :math:`r'` (columns).
+    Blocks whose mean vanishes relative to ``scale`` are left out.
+
+    Parameters
+    ----------
+    mid_terms : list
+        The ``(coefficient, WeightedMassOperator)`` terms of the sum.
+
+    mid_comps : list[TensorFemSpace]
+        The component spaces of the domain (= codomain) of the mass operators.
+
+    mid_op : WeightedMassOperator
+        A term of the sum (for its space and boundary conditions).
+
+    mid_bc : list | None
+        The essential boundary conditions per direction, or None.
+
+    derham : Derham
+        Discrete de Rham sequence (quadrature grid).
+
+    scale : float
+        Reference size of the means (the largest mean of the diagonal blocks).
 
     Returns
     -------

@@ -155,3 +155,59 @@ def test_general_stiffness_preconditioner_options():
     P = StiffnessPreconditioner(mass_ops, G, sigma=1.0)
     with pytest.raises(NotImplementedError):
         P.core_operator
+
+
+@pytest.mark.mpi_skip
+@pytest.mark.parametrize("bcs", [(None, None, None), (("dirichlet", "dirichlet"), None, ("dirichlet", "dirichlet"))])
+def test_general_stiffness_preconditioner_mid_offdiagonal(bcs):
+    """With mid_offdiagonal, the Kronecker approximation keeps the off-diagonal blocks of mid: for the constant but
+    oblique weight of M1perp (b0 in the eta1-eta3 plane), G^T M1perp G is reproduced exactly (on the interior degrees
+    of freedom with Dirichlet conditions); without them it is not."""
+    import numpy as np
+
+    from struphy import domains, equils
+    from struphy.feec.kronecker_block import derivative_operator
+    from struphy.feec.mass import WeightedMassOperators
+    from struphy.feec.preconditioner import StiffnessPreconditioner
+
+    derham = _derham([5, 2, 4], [2, 1, 3], bcs)
+    domain = domains.Cuboid(r1=2.0, r2=1.0, r3=3.0)
+    equil = equils.HomogenSlab(B0x=0.6, B0z=1.0)
+    equil.domain = domain
+    mass_ops = WeightedMassOperators(derham, domain, eq_mhd=equil)
+    G = derivative_operator(derham, "grad")
+
+    # exact: B0 G^T B1 M1perp B1 G B0 with the boundary operators B (identity for periodic directions)
+    Gd = _dense(derham.grad_bcfree, derham.coeff_spaces["0"])
+    V1 = derham.coeff_spaces["1"]
+    Md = _dense(mass_ops.M1.matrix, V1) - _dense(mass_ops.M1para.matrix, V1)  # M1perp without boundary operators
+    B1 = np.diag(_dense(derham.boundary_ops["1"], derham.coeff_spaces["1"]).diagonal())
+    exact = Gd.T @ B1 @ Md @ B1 @ Gd
+    interior = _dense(derham.boundary_ops["0"], derham.coeff_spaces["0"]).diagonal() == 1.0
+    exact = exact[np.ix_(interior, interior)]
+
+    approx = {}
+    for offdiag in (False, True):
+        P = StiffnessPreconditioner(mass_ops, G, sigma=0.0, mid="M1perp", mid_offdiagonal=offdiag)
+        approx[offdiag] = _dense(P.matrix, derham.coeff_spaces["0"])[np.ix_(interior, interior)]
+    scale = np.abs(exact).max()
+    assert np.abs(approx[True] - exact).max() < 1e-12 * scale
+    assert np.abs(approx[False] - exact).max() > 1e-2 * scale
+
+
+@pytest.mark.mpi_skip
+def test_mid_offdiagonal_options():
+    """mid_offdiagonal needs general operators and averaged weights."""
+    from struphy import domains
+    from struphy.feec.kronecker_block import derivative_operator
+    from struphy.feec.mass import WeightedMassOperators
+    from struphy.feec.preconditioner import StiffnessPreconditioner
+
+    derham = _derham([4, 2, 4], [2, 1, 2], (None, None, None))
+    mass_ops = WeightedMassOperators(derham, domains.Cuboid())
+    with pytest.raises(NotImplementedError, match="general operators"):
+        StiffnessPreconditioner(mass_ops, "grad", sigma=1.0, mid_offdiagonal=True)
+    with pytest.raises(NotImplementedError, match="average"):
+        StiffnessPreconditioner(
+            mass_ops, derivative_operator(derham, "grad"), sigma=1.0, weights="unit", mid_offdiagonal=True
+        )
