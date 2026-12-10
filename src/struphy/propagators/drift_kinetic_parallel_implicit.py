@@ -308,7 +308,10 @@ class DriftKineticParallelImplicit(Propagator):
         self._S = derham.grad.T @ self.mass_ops.M1perp @ derham.grad
 
         # equilibrium analog of the marker matrices: N = sum_s m_s n_0s / (eps_s^2 n_0), n_0s/n_0 = 1/|Z_s/Z_i| (electrons)
-        self._n_coef = sum(m / eps**2 / (abs(zr) if k > 0 else 1.0) for k, (m, eps, zr) in enumerate(zip(self._mass_s, self._eps_s, z_ratio)))
+        self._n_coef = sum(
+            m / eps**2 / (abs(zr) if k > 0 else 1.0)
+            for k, (m, eps, zr) in enumerate(zip(self._mass_s, self._eps_s, z_ratio))
+        )
         mid = self._qn._stiffness_mid()
         self._qn_mid = getattr(self.mass_ops, mid) if isinstance(mid, str) else mid
         self._pol = pol
@@ -563,7 +566,9 @@ class DriftKineticParallelImplicit(Propagator):
 
             # implicit step for (phi_bar, b = a_bar - a^n)
             last = k == self.options.n_picard - 1
-            info = self._pcg(half_dt, warm=k > 0, tol=None if last else max(self.options.picard_tol, self.options.solver_params.tol))
+            info = self._pcg(
+                half_dt, warm=k > 0, tol=None if last else max(self.options.picard_tol, self.options.solver_params.tol)
+            )
             niter += info["niter"]
 
             # markers: v^{n+1}, eta^{n+1} (with phi_bar and b in the tensor-product buffers)

@@ -4,8 +4,8 @@ from struphy.models.scalars import FunctionScalarFEEC
 from struphy.models.variables import FEECVariable
 from struphy.pic.accumulation.kernels.gc_current_0form import gc_current_0form
 from struphy.pic.accumulation.particles_to_grid import ParticlesToGrid
-from struphy.propagators.drift_kinetic_pullback_rk4 import DriftKineticPullbackRK4
 from struphy.propagators.drift_kinetic_parallel_implicit import DriftKineticParallelImplicit
+from struphy.propagators.drift_kinetic_pullback_rk4 import DriftKineticPullbackRK4
 
 
 class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies):

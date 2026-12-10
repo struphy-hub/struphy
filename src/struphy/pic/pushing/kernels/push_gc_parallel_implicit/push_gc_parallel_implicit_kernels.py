@@ -137,7 +137,11 @@ def push_gc_parallel_implicit(
                     for il3 in range(pn3 + 1):
                         i3 = span3 + il3 - starts[2]
                         lam = n1[il1] * n2[il2] * n3[il3]
-                        g = c1 * d1[il1] * n2[il2] * n3[il3] + c2 * n1[il1] * d2[il2] * n3[il3] + c3 * n1[il1] * n2[il2] * d3[il3]
+                        g = (
+                            c1 * d1[il1] * n2[il2] * n3[il3]
+                            + c2 * n1[il1] * d2[il2] * n3[il3]
+                            + c3 * n1[il1] * n2[il2] * d3[il3]
+                        )
                         s += 0.5 * dt * g * x_phi[i1, i2, i3] + lam * x_b[i1, i2, i3]
 
             v_bar = v0 - s / epsilon - 0.5 * dt * mirror

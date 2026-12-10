@@ -150,7 +150,11 @@ def dk_parallel_implicit(
                     for il3 in range(pn3 + 1):
                         i3 = span3 + il3 - starts[2]
                         lam = n1[il1] * n2[il2] * n3[il3]
-                        g = c1 * d1[il1] * n2[il2] * n3[il3] + c2 * n1[il1] * d2[il2] * n3[il3] + c3 * n1[il1] * n2[il2] * d3[il3]
+                        g = (
+                            c1 * d1[il1] * n2[il2] * n3[il3]
+                            + c2 * n1[il1] * d2[il2] * n3[il3]
+                            + c3 * n1[il1] * n2[il2] * d3[il3]
+                        )
                         s += half_dt * g * x_phi[i1, i2, i3] + lam * x_b[i1, i2, i3]
             # full-f weight w0 (column weights + 2)
             filling = mass / epsilon**2 * markers[weight_idx + 2, ip] * s
@@ -162,6 +166,10 @@ def dk_parallel_implicit(
                 for il3 in range(pn3 + 1):
                     i3 = span3 + il3 - starts[2]
                     lam = n1[il1] * n2[il2] * n3[il3]
-                    g = c1 * d1[il1] * n2[il2] * n3[il3] + c2 * n1[il1] * d2[il2] * n3[il3] + c3 * n1[il1] * n2[il2] * d3[il3]
+                    g = (
+                        c1 * d1[il1] * n2[il2] * n3[il3]
+                        + c2 * n1[il1] * d2[il2] * n3[il3]
+                        + c3 * n1[il1] * n2[il2] * d3[il3]
+                    )
                     vec_phi[i1, i2, i3] += filling * half_dt * g
                     vec_b[i1, i2, i3] += filling * lam
