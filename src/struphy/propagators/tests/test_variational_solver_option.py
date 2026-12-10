@@ -25,7 +25,7 @@ def test_variational_barotropic_solver_option(solver):
 
     prop_dens = model.propagators.variat_dens
     prop_mom = model.propagators.variat_mom
-    prop_dens.options = prop_dens.Options(model="barotropic", solver=solver)
+    prop_dens.options = prop_dens.Options(solver=solver)
     prop_mom.options = prop_mom.Options(solver=solver)
 
     model.fluid.density.add_background(FieldsBackground(values=(1.0,)))

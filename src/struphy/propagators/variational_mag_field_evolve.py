@@ -23,6 +23,7 @@ from struphy.linear_algebra.schur_solver import SchurSolverFull
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
+from struphy.propagators.utils import check_deprecated_model_option, warn_deprecated_model_option
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
@@ -109,16 +110,23 @@ class VariationalMagFieldEvolve(Propagator):
             assert new.space == "Hdiv"
             self._b = new
 
-    def __init__(self, divdiv_alpha: float = 0.0):
+    OptsModel = Literal["full", "full_p", "linear"]
+
+    def __init__(self, divdiv_alpha: float = 0.0, model: OptsModel = "full"):
         """
         Parameters
         ----------
         divdiv_alpha : float, default=0.0
             Coefficient of the div-div regularization of the kinetic energy (a parameter of the model, the same in
             all its variational propagators), see :func:`~struphy.feec.variational_utilities.kinetic_metric`.
+
+        model : {"full", "full_p", "linear"}, default="full"
+            Variant of the propagator, fixed by the model.
         """
         assert divdiv_alpha >= 0.0, f"divdiv_alpha must be non-negative, got {divdiv_alpha}."
+        check_option(model, self.OptsModel)
         self.variables = self.Variables()
+        self.model = model
         self.divdiv_alpha = divdiv_alpha
 
     @dataclass(repr=False)
@@ -127,8 +135,9 @@ class VariationalMagFieldEvolve(Propagator):
 
         Parameters
         ----------
-        model : {"full", "full_p", "linear"}, default="full"
-            Magnetic-field evolution model variant.
+        model : str, default=None
+            Deprecated and ignored: the variant is the constructor argument ``model``, set by the model. A value
+            that differs from it raises an error.
         solver : LiteralOptions.OptsSymmSolver, default="pcg"
             Linear solver for implicit substeps.
         precond : LiteralOptions.OptsMassPrecond, default="MassMatrixPreconditioner"
@@ -141,9 +150,8 @@ class VariationalMagFieldEvolve(Propagator):
             when it stagnates (with a warning).
         """
 
-        OptsModel = Literal["full", "full_p", "linear"]
         # propagator options
-        model: OptsModel = "full"
+        model: str = None
         solver: LiteralOptions.OptsSymmSolver = "pcg"
         precond: LiteralOptions.OptsMassPrecond = "MassMatrixPreconditioner"
         solver_params: SolverParameters = None
@@ -151,7 +159,7 @@ class VariationalMagFieldEvolve(Propagator):
 
         def __post_init__(self):
             # checks
-            check_option(self.model, self.OptsModel)
+            warn_deprecated_model_option(self)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsMassPrecond)
 
@@ -176,7 +184,8 @@ class VariationalMagFieldEvolve(Propagator):
 
     @profile
     def allocate(self):
-        self._model = self.options.model
+        check_deprecated_model_option(self)
+        self._model = self.model
         self._lin_solver = self.options.solver_params
         self._nonlin_solver = self.options.nonlin_solver
         self._linearize = self._nonlin_solver.linearize

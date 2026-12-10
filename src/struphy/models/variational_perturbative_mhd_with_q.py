@@ -100,23 +100,25 @@ class VariationalPerturbativeMHD_with_q(StruphyModel):
             split_sound: bool = True,
             crank_nicolson: bool = False,
         ):
-            self.variat_dens = VariationalDensityEvolve()
+            # the variants of the variational propagators: linear or perturbative, with q = sqrt(p)
+            variant = "linear_q" if linear else "perturbative_q"
+            self.variat_dens = VariationalDensityEvolve(model=variant)
             if not linear:
                 self.variat_mom = VariationalMomentumAdvection()
             if crank_nicolson:
                 # one linear solve per substep (linear model only)
                 self.variat_lin_alfven = VariationalLinearAlfvenEvolve(bt2=bt2)
-                self.variat_lin_sound = VariationalLinearSoundEvolve(div_u=div_u, u2=u2, pt3=qt3)
+                self.variat_lin_sound = VariationalLinearSoundEvolve(div_u=div_u, u2=u2, pt3=qt3, model="linear_q")
             elif split_sound:
                 # the shear-Alfven/fast waves (u, b) and the sound waves (u, q) in two substeps
-                self.variat_alfven = VariationalAlfvenEvolve(bt2=bt2)
-                self.variat_sound = VariationalSoundEvolve(div_u=div_u, u2=u2, qt3=qt3)
+                self.variat_alfven = VariationalAlfvenEvolve(bt2=bt2, model="linear" if linear else "perturbative")
+                self.variat_sound = VariationalSoundEvolve(div_u=div_u, u2=u2, qt3=qt3, model=variant)
             else:
-                self.variat_qb = VariationalQBEvolve(div_u=div_u, u2=u2, qt3=qt3, bt2=bt2)
+                self.variat_qb = VariationalQBEvolve(div_u=div_u, u2=u2, qt3=qt3, bt2=bt2, model=variant)
             if with_viscosity:
-                self.variat_viscous = VariationalViscosity(rho=rho, pt3=qt3)
+                self.variat_viscous = VariationalViscosity(rho=rho, pt3=qt3, model=variant)
             if with_resistivity:
-                self.variat_resist = VariationalResistivity(rho=rho, pt3=qt3)
+                self.variat_resist = VariationalResistivity(rho=rho, pt3=qt3, model=variant)
 
     ## abstract methods
 
@@ -218,27 +220,6 @@ class VariationalPerturbativeMHD_with_q(StruphyModel):
         return "alfvén"
 
     @property
-    def propagator_variants(self) -> dict:
-        """The values of the option ``model`` of the variational propagators of this model that match ``linear``
-        (``variat_lin_sound`` with ``crank_nicolson``, ``variat_alfven`` and ``variat_sound`` with ``split_sound``, else
-        ``variat_qb``; the dissipative propagators only if present). ``variat_alfven`` does not depend on the
-        thermodynamic variable, ``variat_lin_alfven`` has no option ``model``."""
-        variant = "linear_q" if self.params["linear"] else "perturbative_q"
-        alfven = "linear" if self.params["linear"] else "perturbative"
-        names = (
-            "variat_dens",
-            "variat_alfven",
-            "variat_sound",
-            "variat_qb",
-            "variat_lin_sound",
-            "variat_viscous",
-            "variat_resist",
-        )
-        return {
-            name: alfven if name == "variat_alfven" else variant for name in names if hasattr(self.propagators, name)
-        }
-
-    @property
     def _thermo_propagator(self):
         """The propagator of q (its options hold the adiabatic index)."""
         for name in ("variat_lin_sound", "variat_sound"):
@@ -248,15 +229,6 @@ class VariationalPerturbativeMHD_with_q(StruphyModel):
         return self.propagators.variat_qb
 
     def post_allocate(self):
-        # the propagator options must match the flag `linear`
-        for name, variant in self.propagator_variants.items():
-            prop = getattr(self.propagators, name, None)
-            if prop is not None and prop.options.model != variant:
-                raise ValueError(
-                    f"{self.__class__.__name__}(linear={self.params['linear']}) needs "
-                    f"{name}.Options(model='{variant}'), got model='{prop.options.model}'."
-                )
-
         projV3 = L2Projector("L2", Propagator.mass_ops)
 
         def f(e1, e2, e3):
@@ -286,17 +258,11 @@ class VariationalPerturbativeMHD_with_q(StruphyModel):
     # default parameters
     def generate_default_parameter_file(self, path=None, prompt=True):
         params_path = super().generate_default_parameter_file(path=path, prompt=prompt)
-        variants = self.propagator_variants
         linear = self.params["linear"]
         new_file = []
         with open(params_path, "r") as f:
             for line in f:
-                name = next((n for n in variants if f"{n}.Options" in line), None)
-                if name is not None:
-                    new_file += [
-                        f"model.propagators.{name}.options = model.propagators.{name}.Options(model='{variants[name]}')\n",
-                    ]
-                elif "sqrt_p.add_background" in line and linear:
+                if "sqrt_p.add_background" in line and linear:
                     new_file += ["model.mhd.density.add_background(FieldsBackground())\n"]
                     new_file += [line]
                 else:
@@ -444,7 +410,7 @@ class VariationalPerturbativeMHD_with_q(StruphyModel):
         5. :class:`~struphy.propagators.variational_viscosity.VariationalViscosity` (if :attr:`with_viscosity` is True)
         6. :class:`~struphy.propagators.variational_resistivity.VariationalResistivity` (if :attr:`with_resistivity` is True)
 
-        The option ``model`` of the variational propagators is ``"perturbative_q"``, or ``"linear_q"`` if
+        The variant ``model`` of the variational propagators (set by the model) is ``"perturbative_q"``, or ``"linear_q"`` if
         :attr:`linear` is True (``"perturbative"`` or ``"linear"`` for VariationalAlfvenEvolve). With
         ``u_space="Hdiv"`` the propagators use the velocity mass matrix
         :attr:`~struphy.feec.mass.WeightedMassOperators.M2n` and, for the equilibrium terms of the magnetic field and of

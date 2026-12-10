@@ -141,9 +141,9 @@ sim = Simulation(
 # Propagator options
 # ------------------
 
-model.propagators.variat_dens.options = model.propagators.variat_dens.Options(model="perturbative_q")
+model.propagators.variat_dens.options = model.propagators.variat_dens.Options()
 model.propagators.variat_mom.options = model.propagators.variat_mom.Options()
-model.propagators.variat_qb.options = model.propagators.variat_qb.Options(model="perturbative_q", gamma=gamma)
+model.propagators.variat_qb.options = model.propagators.variat_qb.Options(gamma=gamma)
 
 # ------------------
 # Initial conditions

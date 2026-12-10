@@ -21,6 +21,7 @@ from struphy.linear_algebra.schur_solver import SchurSolverFull
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
+from struphy.propagators.utils import check_deprecated_model_option, warn_deprecated_model_option
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
@@ -31,7 +32,7 @@ class VariationalAlfvenEvolve(Propagator):
     fast magnetosonic waves) of the variational MHD models: find :math:`\mathbf u \in (H^1)^3` and
     :math:`\mathbf B \in H(\textnormal{div})` such that, with the transport operator
     :math:`\mathcal T_{\bar{\mathbf B}}(\mathbf v) = \nabla \times (\bar{\mathbf B} \times \mathbf v)`, depending on the
-    option ``model``:
+    variant ``model`` (constructor argument, set by the model):
 
     * ``"full"`` (full MHD):
 
@@ -132,7 +133,9 @@ class VariationalAlfvenEvolve(Propagator):
             assert new.space == "Hdiv"
             self._b = new
 
-    def __init__(self, bt2: FEECVariable = None):
+    OptsModel = Literal["full", "linear", "perturbative"]
+
+    def __init__(self, bt2: FEECVariable = None, model: OptsModel = "full"):
         r"""
         Parameters
         ----------
@@ -140,8 +143,13 @@ class VariationalAlfvenEvolve(Propagator):
             Auxiliary second-order variable :math:`\hat{\mathbf B}` (``"Hdiv"`` space) of the linear and perturbative
             models, advanced with :math:`\partial_t \hat{\mathbf B} + \mathcal T_{\mathbf B}(\mathbf u) = 0`. It enters
             only the energy, not the momentum equation.
+
+        model : {"full", "linear", "perturbative"}, default="full"
+            Variant of the propagator, fixed by the model.
         """
+        check_option(model, self.OptsModel)
         self.variables = self.Variables()
+        self.model = model
         self.bt2 = bt2
 
     @dataclass(repr=False)
@@ -150,8 +158,9 @@ class VariationalAlfvenEvolve(Propagator):
 
         Parameters
         ----------
-        model : {"full", "linear", "perturbative"}, default="full"
-            Model variant.
+        model : str, default=None
+            Deprecated and ignored: the variant is the constructor argument ``model``, set by the model. A value
+            that differs from it raises an error.
         solver : LiteralOptions.OptsSymmSolver, default="pcg"
             Linear solver of the Schur system.
         precond : LiteralOptions.OptsMassPrecond, default="MassMatrixPreconditioner"
@@ -180,10 +189,9 @@ class VariationalAlfvenEvolve(Propagator):
         """
 
         # specific literals
-        OptsModel = Literal["full", "linear", "perturbative"]
         OptsSchurPrecond = Literal["MassMatrixPreconditioner", "StiffnessPreconditioner"]
         # propagator options
-        model: OptsModel = "full"
+        model: str = None
         solver: LiteralOptions.OptsSymmSolver = "pcg"
         precond: LiteralOptions.OptsMassPrecond = "MassMatrixPreconditioner"
         solver_params: SolverParameters = None
@@ -194,7 +202,7 @@ class VariationalAlfvenEvolve(Propagator):
 
         def __post_init__(self):
             # checks
-            check_option(self.model, self.OptsModel)
+            warn_deprecated_model_option(self)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsMassPrecond)
             check_option(self.schur_precond, self.OptsSchurPrecond)
@@ -204,8 +212,6 @@ class VariationalAlfvenEvolve(Propagator):
                 self.solver_params = SolverParameters()
             if self.nonlin_solver is None:
                 self.nonlin_solver = NonlinearSolverParameters()
-            if self.implicit_weights is None:
-                self.implicit_weights = self.model in ("linear", "perturbative")
 
     @property
     def options(self) -> Options:
@@ -221,11 +227,14 @@ class VariationalAlfvenEvolve(Propagator):
 
     @profile
     def allocate(self):
-        self._model = self.options.model
+        check_deprecated_model_option(self)
+        self._model = self.model
         self._lin_solver = self.options.solver_params
         self._nonlin_solver = self.options.nonlin_solver
         self._linearize = self.options.nonlin_solver.linearize
         self._implicit_weights = self.options.implicit_weights
+        if self._implicit_weights is None:
+            self._implicit_weights = self._model in ("linear", "perturbative")
         self._bt2 = None if self.bt2 is None else self.bt2.spline.vector
         self._rank = self.derham.comm.Get_rank() if self.derham.comm is not None else 0
         self._info = self._nonlin_solver.info and (self.rank == 0)

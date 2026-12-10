@@ -23,6 +23,7 @@ from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
+from struphy.propagators.utils import check_deprecated_model_option, warn_deprecated_model_option
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
@@ -112,7 +113,9 @@ class VariationalEntropyEvolve(Propagator):
             assert new.space == "H1vec"
             self._u = new
 
-    def __init__(self, rho: FEECVariable = None, divdiv_alpha: float = 0.0):
+    OptsModel = Literal["full"]
+
+    def __init__(self, rho: FEECVariable = None, divdiv_alpha: float = 0.0, model: OptsModel = "full"):
         """
         Parameters
         ----------
@@ -122,9 +125,14 @@ class VariationalEntropyEvolve(Propagator):
         divdiv_alpha : float, default=0.0
             Coefficient of the div-div regularization of the kinetic energy (a parameter of the model, the same in
             all its variational propagators), see :func:`~struphy.feec.variational_utilities.kinetic_metric`.
+
+        model : {"full"}, default="full"
+            Variant of the propagator, fixed by the model.
         """
         assert divdiv_alpha >= 0.0, f"divdiv_alpha must be non-negative, got {divdiv_alpha}."
+        check_option(model, self.OptsModel)
         self.variables = self.Variables()
+        self.model = model
         self.rho = rho
         self.divdiv_alpha = divdiv_alpha
 
@@ -134,8 +142,9 @@ class VariationalEntropyEvolve(Propagator):
 
         Parameters
         ----------
-        model : {"full"}, default="full"
-            Entropy-evolution model selection.
+        model : str, default=None
+            Deprecated and ignored: the variant is the constructor argument ``model``, set by the model. A value
+            that differs from it raises an error.
         gamma : float, default=5/3
             Adiabatic index.
         solver : LiteralOptions.OptsSymmSolver, default="pcg"
@@ -151,9 +160,8 @@ class VariationalEntropyEvolve(Propagator):
         """
 
         # specific literals
-        OptsModel = Literal["full"]
         # propagator options
-        model: OptsModel = "full"
+        model: str = None
         gamma: float = 5.0 / 3.0
         solver: LiteralOptions.OptsSymmSolver = "pcg"
         precond: LiteralOptions.OptsMassPrecond = "MassMatrixPreconditioner"
@@ -162,7 +170,7 @@ class VariationalEntropyEvolve(Propagator):
 
         def __post_init__(self):
             # checks
-            check_option(self.model, self.OptsModel)
+            warn_deprecated_model_option(self)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsMassPrecond)
 
@@ -187,10 +195,11 @@ class VariationalEntropyEvolve(Propagator):
 
     @profile
     def allocate(self):
-        if self.options.model == "full":
+        check_deprecated_model_option(self)
+        if self.model == "full":
             assert self.rho is not None
 
-        self._model = self.options.model
+        self._model = self.model
         self._gamma = self.options.gamma
         self._lin_solver = self.options.solver_params
         self._nonlin_solver = self.options.nonlin_solver

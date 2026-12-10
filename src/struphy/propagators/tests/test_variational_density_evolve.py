@@ -22,7 +22,7 @@ def test_variational_density_evolve_barotropic_newton():
     )
 
     prop = model.propagators.variat_dens
-    prop.options = prop.Options(model="barotropic")
+    prop.options = prop.Options()
 
     model.fluid.density.add_background(FieldsBackground(values=(1.0,)))
     model.fluid.density.add_perturbation(perturbations.ModesCos(ls=(1,), amps=(0.1,)))

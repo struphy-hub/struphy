@@ -69,14 +69,8 @@ def _variational_p_polar(
     """Allocated simulation of ``model`` (VariationalLinearMHD or VariationalPerturbativeMHD, ideal) on a polar cylinder
     with a screw pinch, with the propagator options of the model and a velocity perturbation; ``transport_projection``
     of the linear Alfven and sound steps, and further options ``sound_options`` of the sound step."""
-    for name, variant in model.propagator_variants.items():
-        prop = getattr(model.propagators, name, None)
-        if prop is not None:
-            kw = dict(model=variant)
-            if name == "variat_lin_sound":
-                kw["transport_projection"] = transport_projection
-                kw.update(sound_options or {})
-            prop.options = prop.Options(**kw)
+    sound = model.propagators.variat_lin_sound
+    sound.options = sound.Options(transport_projection=transport_projection, **(sound_options or {}))
     alfven = getattr(model.propagators, "variat_lin_alfven", None)
     if alfven is not None:
         alfven.options = alfven.Options(transport_projection=transport_projection)
@@ -203,10 +197,13 @@ def test_l2_transport_polar(mpi_out_folder):
 
 @pytest.mark.mpi_skip
 def test_l2_transport_options():
-    """The :math:`L^2` transport of the sound step is only available for the pressure model."""
+    """The :math:`L^2` transport of the sound step is only available for the pressure model (checked at the start of
+    ``allocate``, before anything is allocated)."""
+    prop = VariationalLinearSoundEvolve(model="linear_q")
+    prop.options = prop.Options(transport_projection="L2")
     with pytest.raises(AssertionError):
-        VariationalLinearSoundEvolve.Options(model="linear_q", transport_projection="L2")
-    VariationalLinearSoundEvolve.Options(model="linear_p", transport_projection="L2")
+        prop.allocate()
+    VariationalLinearSoundEvolve(model="linear_p").Options(transport_projection="L2")
 
 
 @pytest.mark.parametrize("transport_projection", ["commuting", "L2"])
