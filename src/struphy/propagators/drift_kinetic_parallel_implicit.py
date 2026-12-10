@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import cunumpy as xp
 from line_profiler import profile
 
+from struphy.feec import preconditioner
 from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable
@@ -53,7 +54,7 @@ class DriftKineticParallelImplicit(Propagator):
     |\nabla_\perp A_\parallel|^2` (and the magnetic-moment energy up to the frozen path).
 
     **Semi-discrete problem.** With :math:`\boldsymbol \phi, \mathbf a \in \mathbb R^{N_0}`, the markers
-    :math:`(\boldsymbol \eta_p, v_{\parallel,p}, w_p)`, :math:`\mathbb Q = \frac{P}{\varepsilon_i^2} \mathbb G^\top
+    :math:`(\boldsymbol \eta_p, v_{\parallel,p}, w_p)`, :math:`\mathbb Q = rac{P}{arepsilon_i} \mathbb G^	op
     \mathbb M^1_{\perp,\alpha} \mathbb G` (the operator of
     :class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve`, scaled) and
     :math:`\mathbb S = \mathbb G^\top \mathbb M^1_\perp \mathbb G`
@@ -205,6 +206,11 @@ class DriftKineticParallelImplicit(Propagator):
         solver_params : SolverParameters, default=None
             Parameters of the matrix-free pcg of the implicit step (``tol`` relative to the right-hand side);
             ``None`` gives ``SolverParameters(tol=1e-10, maxiter=1000)``.
+        precond : bool, default=True
+            Block-diagonal preconditioner of the pcg: :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` of
+            :math:`\mathbb G^\top (P \mathbb M^1_{\perp,\alpha} + (\Delta t/2)^2 N \mathbb M^1_{\parallel}) \mathbb G`
+            and of :math:`\mathbb S/\beta + N \mathbb M^0_{n_0}` (the marker matrices replaced by their analogs with
+            the equilibrium density, :math:`N = \sum_s m_s n_{0,s} / (\varepsilon_s^2 n_0)`).
         resolve_potential : bool, default=False
             Solve the quasi-neutrality equation at the new positions for :math:`\boldsymbol \phi^{n+1}` instead of
             :math:`2 \bar{\boldsymbol \phi} - \boldsymbol \phi^n` (exact quasi-neutrality, energy conserved only up
@@ -220,6 +226,7 @@ class DriftKineticParallelImplicit(Propagator):
 
         alpha_par: float = 0.0
         solver_params: SolverParameters = None
+        precond: bool = True
         resolve_potential: bool = False
         poisson_precond: LiteralOptions.OptsDiffusionPrecond = "MassMatrixPreconditioner"
         poisson_solver_params: SolverParameters = None
@@ -228,6 +235,7 @@ class DriftKineticParallelImplicit(Propagator):
         def __post_init__(self):
             assert self.alpha_par >= 0.0, f"alpha_par must be >= 0, got {self.alpha_par}."
             assert isinstance(self.resolve_potential, bool)
+            assert isinstance(self.precond, bool)
             check_option(self.poisson_precond, LiteralOptions.OptsDiffusionPrecond)
             if self.solver_params is None:
                 self.solver_params = SolverParameters(tol=1e-10, maxiter=1000)
@@ -281,9 +289,19 @@ class DriftKineticParallelImplicit(Propagator):
         )
         self._qn.variables.phi = self.variables.phi
         self._qn.allocate()
-        # Q = P/eps_i * (operator of the quasi-neutrality solve, sigma_3 = 1/eps_i times grad^T M grad)
-        self._Q = (pol / eps_i**2) * self._qn._diffusion_op
+        # Q = P grad^T M grad: the quasi-neutrality solve is grad^T M grad phi = sigma_3 sum_s c_s rho_s (sigma_3 = 1/eps_i
+        # on the right-hand side only) with c_s = (Z_s/Z_i)/P, and here Q phi = sum_s q_s rho_s, q_s = (Z_s/Z_i)/eps_i
+        self._Q = pol * self._qn._diffusion_op
         self._S = derham.grad.T @ self.mass_ops.M1perp @ derham.grad
+
+        # equilibrium analog of the marker matrices: N = sum_s m_s n_0s / (eps_s^2 n_0), n_0s/n_0 = 1/|Z_s/Z_i| (electrons)
+        self._n_coef = sum(m / eps**2 / (abs(zr) if k > 0 else 1.0) for k, (m, eps, zr) in enumerate(zip(self._mass_s, self._eps_s, z_ratio)))
+        mid = self._qn._stiffness_mid()
+        self._qn_mid = getattr(self.mass_ops, mid) if isinstance(mid, str) else mid
+        self._pol = pol
+        self._pc_dt = None
+        self._pc_phi = None
+        self._pc_b = None
 
         self._delta_b = MagneticPerturbationProjection(derham, self.mass_ops, opts.mass_solver_params)
 
@@ -356,6 +374,7 @@ class DriftKineticParallelImplicit(Propagator):
         self._p = (v0.zeros(), v0.zeros())
         self._ap = (v0.zeros(), v0.zeros())
         self._z = (v0.zeros(), v0.zeros())
+        self._zp = (v0.zeros(), v0.zeros())
         self._tmp = v0.zeros()
         self._phi_new = v0.zeros()
         self._a_new = v0.zeros()
@@ -389,11 +408,35 @@ class DriftKineticParallelImplicit(Propagator):
     def _apply(self, x, out, half_dt):
         """out = A x with the block operator of the implicit step (collective)."""
         acc_phi, acc_b = self._accumulate(1, half_dt, x[0], x[1])
-        self._Q.dot(x[0], out=out[0])
-        out[0] += acc_phi
-        self._S.dot(x[1], out=out[1])
-        out[1] *= 1.0 / self._beta
-        out[1] += acc_b
+        out_phi, out_b = out
+        self._Q.dot(x[0], out=out_phi)
+        out_phi += acc_phi
+        self._S.dot(x[1], out=out_b)
+        out_b *= 1.0 / self._beta
+        out_b += acc_b
+        return out
+
+    def _build_precond(self, dt):
+        """Block-diagonal preconditioner for the time step dt (rebuilt only if dt changes)."""
+        if not self.options.precond or dt == self._pc_dt:
+            return
+        mid = self._pol * self._qn_mid + (0.5 * dt) ** 2 * self._n_coef * self.mass_ops.M1para_MHDeq
+        # the constants are in the kernel of the phi block (sigma only regularizes the preconditioner)
+        self._pc_phi = preconditioner.StiffnessPreconditioner(self.mass_ops, "grad", sigma=1e-4, mid=mid)
+        self._pc_b = preconditioner.StiffnessPreconditioner(
+            self.mass_ops, "grad", sigma=self._beta * self._n_coef, mid="M1perp", stab="M0ad"
+        )
+        self._pc_dt = dt
+
+    def _apply_precond(self, r, out):
+        if self._pc_phi is None:
+            r[0].copy(out=out[0])
+            r[1].copy(out=out[1])
+            return out
+        self._pc_phi.solve(r[0], out=out[0])
+        self._pc_b.solve(r[1], out=out[1])
+        out_b = out[1]
+        out_b *= self._beta
         return out
 
     @staticmethod
@@ -404,14 +447,17 @@ class DriftKineticParallelImplicit(Propagator):
         """Matrix-free cg for (phi_bar, b) from the right-hand side self._rhs; initial guess (phi^n, 0)."""
         sp = self.options.solver_params
         x = (self._phi_bar, self._b)
-        self.variables.phi.spline.vector.copy(out=x[0])
-        x[1] *= 0.0
-        r, p, ap = self._r, self._p, self._ap
+        self.variables.phi.spline.vector.copy(out=self._phi_bar)
+        self._b *= 0.0
+        r, p, ap, z = self._r, self._p, self._ap, self._zp
         self._apply(x, ap, half_dt)
         for k in range(2):
-            self._rhs[k].copy(out=r[k])
-            r[k] -= ap[k]
-            r[k].copy(out=p[k])
+            rk = self._rhs[k].copy(out=r[k])
+            rk -= ap[k]
+        self._apply_precond(r, z)
+        for k in range(2):
+            z[k].copy(out=p[k])
+        rz = self._inner(r, z)
         rr = self._inner(r, r)
         norm_rhs = xp.sqrt(self._inner(self._rhs, self._rhs))
         tol2 = (sp.tol * max(norm_rhs, 1e-300)) ** 2
@@ -419,20 +465,23 @@ class DriftKineticParallelImplicit(Propagator):
         success = rr <= tol2
         while not success and niter < sp.maxiter:
             self._apply(p, ap, half_dt)
-            alpha = rr / self._inner(p, ap)
+            alpha = rz / self._inner(p, ap)
             for k in range(2):
                 x[k].mul_iadd(alpha, p[k])
                 r[k].mul_iadd(-alpha, ap[k])
-            rr_new = self._inner(r, r)
+            rr = self._inner(r, r)
             niter += 1
-            if rr_new <= tol2:
+            if rr <= tol2:
                 success = True
                 break
-            beta = rr_new / rr
-            rr = rr_new
+            self._apply_precond(r, z)
+            rz_new = self._inner(r, z)
+            beta = rz_new / rz
+            rz = rz_new
             for k in range(2):
-                p[k] *= beta
-                p[k] += r[k]
+                pk = p[k]
+                pk *= beta
+                pk += z[k]
         for v in x:
             v.update_ghost_regions()
         return {"success": success, "niter": niter, "res_norm": float(xp.sqrt(rr) / max(norm_rhs, 1e-300))}
@@ -474,6 +523,7 @@ class DriftKineticParallelImplicit(Propagator):
         rhs_b += acc_b
 
         # implicit step for (phi_bar, b = a_bar - a^n)
+        self._build_precond(dt)
         info = self._pcg(half_dt)
         self._last_info = info
 
