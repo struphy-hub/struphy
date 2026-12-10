@@ -18,7 +18,7 @@ from struphy import (
     perturbations,
     set_logging_level,
 )
-from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
+from struphy.linear_algebra.solver import NonlinearSolverParameters
 from struphy.models import BarotropicFluid
 
 set_logging_level()
@@ -34,11 +34,9 @@ def test_standing_sound_wave(mpi_out_folder: str):
     A cos(2 pi x) cos(omega t) with omega = 2 pi sqrt(rho0) (one period at t = 1); the energy oscillates between the
     kinetic and the internal energy, the total energy and the mass are conserved."""
     model = BarotropicFluid()
-    tol = SolverParameters(tol=1e-13)
-    nonlin = NonlinearSolverParameters(type="Newton", tol=1e-13, maxiter=50)
+    # the options of the default parameter file: Newton iteration of the momentum advection
     props = model.propagators
-    props.variat_dens.options = props.variat_dens.Options(solver_params=tol, nonlin_solver=nonlin)
-    props.variat_mom.options = props.variat_mom.Options(solver_params=tol, nonlin_solver=nonlin)
+    props.variat_mom.options = props.variat_mom.Options(nonlin_solver=NonlinearSolverParameters(type="Newton"))
     model.fluid.density.add_background(FieldsBackground(values=(RHO0,)))
     model.fluid.density.add_perturbation(perturbations.ModesCos(ls=(1,), amps=(AMP,)))
 
