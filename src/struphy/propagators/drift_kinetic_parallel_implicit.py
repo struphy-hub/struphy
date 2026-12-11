@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from typing import Literal
 
 import cunumpy as xp
+from feectools.linalg.basic import MatrixFreeLinearOperator
+from feectools.linalg.block import BlockVector, BlockVectorSpace
+from feectools.linalg.solvers import inverse
 from line_profiler import profile
 
 from struphy.feec import preconditioner
@@ -92,7 +95,9 @@ class DriftKineticParallelImplicit(Propagator):
         = \begin{pmatrix} \mathbb Q \boldsymbol \phi^n \\ -\mathbb S \mathbf a^n/\beta \end{pmatrix}
         + \sum_p \frac{m_s}{\varepsilon_s} w_p v^n_{\parallel,p} H_p^\top\,,
 
-    solved matrix-free with flexible pcg (one accumulation per iteration, kernel
+    solved matrix-free with the flexible cg of feectools
+    (:class:`~feectools.linalg.solvers.FlexibleConjugateGradient`, restarts from the true residual; inner solves of
+    the preconditioner by :class:`~feectools.linalg.solvers.PConjugateGradient`; one accumulation per iteration, kernel
     :func:`~struphy.pic.accumulation.kernels.dk_parallel_implicit.dk_parallel_implicit_kernels.dk_parallel_implicit`),
     preconditioned by the block factorization of its analog with the equilibrium density (option ``precond``),
     then
@@ -485,38 +490,38 @@ class DriftKineticParallelImplicit(Propagator):
             )
         self._args_b_star = args_b_star
 
-        # FE vectors
+        # FE vectors: the unknowns (phi_bar, b) and the right-hand side as block vectors of V0 x V0
         v0 = self.variables.phi.spline.vector.space
+        self._v0 = v0
+        v2 = BlockVectorSpace(v0, v0)
         self._phi_bar = v0.zeros()
         self._b = v0.zeros()
-        self._rhs = (v0.zeros(), v0.zeros())
-        self._r = (v0.zeros(), v0.zeros())
-        self._p = (v0.zeros(), v0.zeros())
-        self._ap = (v0.zeros(), v0.zeros())
+        self._x = BlockVector(v2, blocks=(self._phi_bar, self._b))
+        self._rhs = v2.zeros()
         self._z = (v0.zeros(), v0.zeros())
-        self._zp = (v0.zeros(), v0.zeros())
-        # buffers of the Schur preconditioner and its inner pcg
+        # buffers of the Schur preconditioner
         self._y_b = v0.zeros()
         self._r_phi = v0.zeros()
         self._t0 = v0.zeros()
         self._t1 = v0.zeros()
-        self._ir = v0.zeros()
-        self._ip = v0.zeros()
-        self._iap = v0.zeros()
-        self._iz = v0.zeros()
         self._t2 = v0.zeros()
         # the constants (kernel of Q, of the Schur complement for b0 . grad = 0 and of the phi block)
         self._ones = v0.zeros()
         self._ones._data[...] = 1.0
         self._ones.update_ghost_regions()
         self._n_ones = self._ones.inner(self._ones)
-        self._br = v0.zeros()
-        self._bp = v0.zeros()
-        self._bap = v0.zeros()
-        self._bz = v0.zeros()
         self._ab_its = 0
         self._inner_its = []
-        self._inner_breakdowns = 0
+        self._inner_not_converged = 0
+
+        # the implicit step: flexible cg of feectools (restarts from the true residual) on the matrix-free block
+        # operator, with the (variable, for "schur") preconditioner; tol and maxiter are set at each solve
+        self._half_dt = None
+        a_op = MatrixFreeLinearOperator(v2, v2, dot=lambda x, *, out=None: self._apply_block(x, out))
+        pc_op = None
+        if opts.precond is not None:
+            pc_op = MatrixFreeLinearOperator(v2, v2, dot=lambda r, *, out=None: self._apply_precond_block(r, out))
+        self._fcg = inverse(a_op, "fcg", pc=pc_op, x0=self._x, truncation=1)
         self._tmp = v0.zeros()
         self._phi_new = v0.zeros()
         self._a_new = v0.zeros()
@@ -582,6 +587,16 @@ class DriftKineticParallelImplicit(Propagator):
             self._pc_q = preconditioner.StiffnessPreconditioner(
                 self.mass_ops, "grad", sigma=1e-4, mid=self._pol * self._qn_mid
             )
+            # inner pcg solves (feectools): M0_n0, and the Schur complement (matrix-free, for the dt of the current
+            # step) preconditioned by the stiffness preconditioner of Q without the constants
+            v0 = self._v0
+            self._inv_m0n = inverse(self._m0n, "pcg", pc=self._pc_m0n, maxiter=200)
+            schur_op = MatrixFreeLinearOperator(v0, v0, dot=lambda u, *, out=None: self._schur_dot(u, out, self._pc_dt))
+            pc_q_op = MatrixFreeLinearOperator(v0, v0, dot=lambda r, *, out=None: self._pc_q_solve(r, out))
+            self._inv_schur = inverse(schur_op, "pcg", pc=pc_q_op, maxiter=self.options.precond_inner_maxiter)
+        if self.options.precond == "schur":
+            # N A_b^-1 = (M0_n0 + eps S)^-1 by pcg with the stiffness preconditioner of A_b, scaled by beta N
+            self._inv_m0n_eps = inverse(self._m0n_eps, "pcg", pc=(self._beta * self._n_coef) * self._pc_b, maxiter=200)
         self._pc_dt = dt
 
     def _apply_pb(self, r, out):
@@ -591,66 +606,27 @@ class DriftKineticParallelImplicit(Propagator):
         return out
 
     @staticmethod
-    def _small_pcg(apply, rhs, out, pc, tol, maxiter, buffers):
-        """pcg for one FE vector (initial guess 0), relative tolerance ``tol``; returns (iterations, breakdown)."""
-        x = out
-        r, p, ap, z = buffers
-        x *= 0.0
-        rhs.copy(out=r)
-        rr0 = r.inner(r)
-        if rr0 == 0.0:
+    def _solve_rel(solver, rhs, out, rtol):
+        """out = A^{-1} rhs with the feectools solver (initial guess 0) to the relative tolerance ``rtol``; a zero
+        right-hand side gives zero. Returns the info of the solve (collective)."""
+        norm = float(xp.sqrt(rhs.inner(rhs)))
+        if norm == 0.0:
             # zero right-hand side (e.g. markers at rest): the solution is zero
-            return 0, False
-        pc(r, z)
-        z.copy(out=p)
-        rz = r.inner(z)
-        tol2 = tol**2 * rr0
-        k = 0
-        while k < maxiter:
-            apply(p, ap)
-            pap = p.inner(ap)
-            if not pap > 0.0:
-                return k, True
-            alpha = rz / pap
-            x.mul_iadd(alpha, p)
-            r.mul_iadd(-alpha, ap)
-            k += 1
-            if r.inner(r) <= tol2:
-                break
-            pc(r, z)
-            rz_new = r.inner(z)
-            p *= rz_new / rz
-            p += z
-            rz = rz_new
-        return k, False
+            out *= 0.0
+            return {"niter": 0, "success": True}
+        solver.set_options(tol=rtol * norm)
+        solver.solve(rhs, out=out)
+        return solver.get_info()
 
     def _solve_m0n_eps(self, r, out):
         """out = (M0_n0 + eps S)^{-1} r = N A_b^{-1} r, pcg with the scaled stiffness preconditioner of A_b
         (collective)."""
-        scale = self._beta * self._n_coef
-
-        def pc(r_, z_):
-            self._pc_b.solve(r_, out=z_)
-            z_ *= scale
-
-        k, _ = self._small_pcg(
-            lambda u, o: self._m0n_eps.dot(u, out=o), r, out, pc, 1e-12, 200, (self._br, self._bp, self._bap, self._bz)
-        )
-        self._ab_its += k
+        self._ab_its += self._solve_rel(self._inv_m0n_eps, r, out, 1e-12)["niter"]
         return out
 
     def _solve_m0n(self, r, out):
         """out = M0_n0^{-1} r, pcg with the mass-matrix preconditioner (collective)."""
-        k, _ = self._small_pcg(
-            lambda u, o: self._m0n.dot(u, out=o),
-            r,
-            out,
-            lambda r_, z_: self._pc_m0n.solve(r_, out=z_),
-            1e-12,
-            200,
-            (self._br, self._bp, self._bap, self._bz),
-        )
-        self._ab_its += k
+        self._ab_its += self._solve_rel(self._inv_m0n, r, out, 1e-12)["niter"]
         return out
 
     def _schur_dot(self, u, out, dt):
@@ -685,22 +661,14 @@ class DriftKineticParallelImplicit(Propagator):
         """Stiffness preconditioner of Q, without the constants (they are in the kernel of the Schur complement)."""
         self._pc_q.solve(r, out=z)
         self._remove_constants(z)
+        return z
 
-    def _inner_pcg(self, rhs, out, dt):
+    def _inner_pcg(self, rhs, out):
         """Inner pcg for the Schur complement (initial guess 0), preconditioned by the stiffness preconditioner of
         A_phi; returns the number of iterations."""
-        opts = self.options
-        k, breakdown = self._small_pcg(
-            lambda u, o: self._schur_dot(u, o, dt),
-            rhs,
-            out,
-            self._pc_q_solve,
-            opts.precond_inner_tol,
-            opts.precond_inner_maxiter,
-            (self._ir, self._ip, self._iap, self._iz),
-        )
-        self._inner_breakdowns += int(breakdown)
-        return k
+        info = self._solve_rel(self._inv_schur, rhs, out, self.options.precond_inner_tol)
+        self._inner_not_converged += int(not info["success"])
+        return info["niter"]
 
     def _apply_precond(self, r, out, dt):
         precond = self.options.precond
@@ -719,7 +687,7 @@ class DriftKineticParallelImplicit(Propagator):
         r_phi = r[0].copy(out=self._r_phi)
         r_phi.mul_iadd(-half, self._m_par_t.dot(y_b, out=self._t0))
         self._remove_constants(r_phi)
-        self._inner_its.append(self._inner_pcg(r_phi, out[0], dt))
+        self._inner_its.append(self._inner_pcg(r_phi, out[0]))
         self._m_par.dot(out[0], out=self._t0)
         self._solve_m0n_eps(self._t0, self._t1)
         y_b.copy(out=out[1])
@@ -728,82 +696,36 @@ class DriftKineticParallelImplicit(Propagator):
         out_b.mul_iadd(-half, self._t1)
         return out
 
-    @staticmethod
-    def _inner(x, y):
-        return x[0].inner(y[0]) + x[1].inner(y[1])
+    def _apply_block(self, x, out):
+        """out = A x for the block vectors of the implicit step (operator of the flexible cg, collective)."""
+        self._apply(x.blocks, out.blocks, self._half_dt)
+        return out
 
-    def _pcg(self, half_dt, warm: bool = False, tol: float = None):
-        """Matrix-free flexible pcg for (phi_bar, b) from the right-hand side self._rhs; initial guess (phi^n, 0), or the last
-        solution for ``warm=True``."""
+    def _apply_precond_block(self, r, out):
+        """out = P r for the block vectors of the implicit step (preconditioner of the flexible cg, collective)."""
+        self._apply_precond(r.blocks, out.blocks, 2.0 * self._half_dt)
+        return out
+
+    def _solve(self, half_dt, warm: bool = False, tol: float = None):
+        """Flexible cg of feectools (:class:`~feectools.linalg.solvers.FlexibleConjugateGradient`, restarts from the
+        true residual) for (phi_bar, b) from the right-hand side self._rhs; initial guess (phi^n, 0), or the last
+        solution for ``warm=True``; ``tol`` relative to the right-hand side (default ``solver_params.tol``)."""
         sp = self.options.solver_params
-        x = (self._phi_bar, self._b)
         if not warm:
             self.variables.phi.spline.vector.copy(out=self._phi_bar)
             self._b *= 0.0
-        r, p, ap, z = self._r, self._p, self._ap, self._zp
-        dt = 2.0 * half_dt
-        norm_rhs = xp.sqrt(self._inner(self._rhs, self._rhs))
-        tol2 = ((sp.tol if tol is None else tol) * max(norm_rhs, 1e-300)) ** 2
-        niter = 0
-        success = False
-        # restarts from the true residual: the recursive residual of the flexible cg can drift from it
-        restart = 0
-        rr_last = None
-        while True:
-            self._apply(x, ap, half_dt)
-            for k in range(2):
-                rk = self._rhs[k].copy(out=r[k])
-                rk -= ap[k]
-            rr = self._inner(r, r)
-            if rr <= tol2:
-                success = True
-                break
-            if niter >= sp.maxiter or (rr_last is not None and rr > 0.25 * rr_last):
-                # out of iterations, or the restarts stagnate
-                break
-            if restart > 0:
-                logger.debug(f"{self.__class__.__name__}: restart {restart}, true residual {rr}")
-            rr_last = rr
-            restart += 1
-            self._apply_precond(r, z, dt)
-            for k in range(2):
-                z[k].copy(out=p[k])
-            rz = self._inner(r, z)
-            while niter < sp.maxiter:
-                self._apply(p, ap, half_dt)
-                pap = self._inner(p, ap)
-                if not pap > 0.0:
-                    # breakdown (only by rounding or a non-positive preconditioner): restart
-                    break
-                alpha = rz / pap
-                for k in range(2):
-                    x[k].mul_iadd(alpha, p[k])
-                    r[k].mul_iadd(-alpha, ap[k])
-                rr = self._inner(r, r)
-                niter += 1
-                if rr <= tol2:
-                    break
-                # flexible cg (Polak-Ribiere): the preconditioner with an inner solve varies between iterations
-                r_z_old = self._inner(r, z)
-                self._apply_precond(r, z, dt)
-                rz_new = self._inner(r, z)
-                beta = (rz_new - r_z_old) / rz
-                rz = rz_new
-                for k in range(2):
-                    pk = p[k]
-                    pk *= beta
-                    pk += z[k]
-        if not success:
-            # residual of the final iterate
-            self._apply(x, ap, half_dt)
-            for k in range(2):
-                rk = self._rhs[k].copy(out=r[k])
-                rk -= ap[k]
-            rr = self._inner(r, r)
-            success = rr <= tol2
-        for v in x:
-            v.update_ghost_regions()
-        return {"success": success, "niter": niter, "res_norm": float(xp.sqrt(rr) / max(norm_rhs, 1e-300))}
+        self._half_dt = half_dt
+        norm_rhs = max(float(xp.sqrt(self._rhs.inner(self._rhs))), 1e-300)
+        self._fcg.set_options(tol=(sp.tol if tol is None else tol) * norm_rhs, maxiter=sp.maxiter)
+        self._fcg.solve(self._rhs, out=self._x)
+        info = self._fcg.get_info()
+        self._x.update_ghost_regions()
+        return {
+            "success": bool(info["success"]),
+            "niter": info["niter"],
+            "res_norm": float(info["res_norm"]) / norm_rhs,
+            "nrestart": info["nrestart"],
+        }
 
     @property
     def poisson(self) -> GyrokineticPoissonSolve:
@@ -850,9 +772,10 @@ class DriftKineticParallelImplicit(Propagator):
 
         self._build_precond(dt)
         self._inner_its = []
-        self._inner_breakdowns = 0
+        self._inner_not_converged = 0
         self._ab_its = 0
         niter = 0
+        nrestart = 0
         for k in range(self.options.n_picard):
             if k > 0:
                 # new predictor eta^n + dt v_bar c (positions after the last update), sorted for the new mid-point
@@ -861,7 +784,7 @@ class DriftKineticParallelImplicit(Propagator):
 
             # right-hand side (stores c and the mid-point in the marker columns)
             acc_phi, acc_b = self._accumulate(0, half_dt)
-            rhs_phi, rhs_b = self._rhs
+            rhs_phi, rhs_b = self._rhs.blocks
             self._Q.dot(phi, out=rhs_phi)
             rhs_phi += acc_phi
             self._S.dot(a, out=rhs_b)
@@ -870,10 +793,11 @@ class DriftKineticParallelImplicit(Propagator):
 
             # implicit step for (phi_bar, b = a_bar - a^n)
             last = k == self.options.n_picard - 1
-            info = self._pcg(
+            info = self._solve(
                 half_dt, warm=k > 0, tol=None if last else max(self.options.picard_tol, self.options.solver_params.tol)
             )
             niter += info["niter"]
+            nrestart += info["nrestart"]
 
             # markers: v^{n+1}, eta^{n+1} (with phi_bar and b in the tensor-product buffers)
             self._E0T.dot(self._phi_bar, out=self._x_phi_tp)
@@ -883,8 +807,9 @@ class DriftKineticParallelImplicit(Propagator):
             for pusher in self._pushers:
                 pusher.push_stage(dt, 1)
         info["niter"] = niter
+        info["nrestart"] = nrestart
         info["inner_niter"] = sum(self._inner_its)
-        info["inner_breakdowns"] = self._inner_breakdowns
+        info["inner_not_converged"] = self._inner_not_converged
         info["ab_niter"] = self._ab_its
         info["inner_maxiter_hits"] = sum(k >= self.options.precond_inner_maxiter for k in self._inner_its)
         self._last_info = info
