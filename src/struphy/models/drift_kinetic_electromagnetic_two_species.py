@@ -263,9 +263,9 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         with the electric field, regularized quasi-neutrality ``alpha_par=1.0``, also in ``pullback`` for
         ``time_stepping="rk4"``). The initial :math:`A_\parallel` is zero (the background and perturbation lines of
         the fields are commented out): it is fixed by the currents, and an initial :math:`A_\parallel` needs the
-        electron current that carries it (velocities of order :math:`A_\parallel/\varepsilon_e`). The schemes are
-        explicit: with the real mass ratio, choose dt below the electron transit time of a cell and the inverse
-        :math:`\omega_H` frequency.
+        electron current that carries it (velocities of order :math:`A_\parallel/\varepsilon_e`). The default split
+        scheme is implicit in the parallel motion; with ``time_stepping="rk4"`` (explicit) and the real mass ratio,
+        choose dt below the electron transit time of a cell and the inverse :math:`\omega_H` frequency.
 
         :meta private:
         """
@@ -526,18 +526,19 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
             model = DriftKineticElectromagneticTwoSpecies(
                 epsilon=0.1, kappa=1.0, mass_number=1.0, mass_number_e=0.01, epsilon_e=-0.001
             )
-            prop = model.propagators.pullback
-            prop.options = prop.Options(alpha_par=1.0)
+            props = model.propagators
+            props.parallel.options = props.parallel.Options(alpha_par=1.0)
 
-        The same with the energy-conserving splitting (implicit parallel step, large time steps):
+        The default time stepping is the energy-conserving splitting (implicit parallel step, large time steps).
+        The same with the explicit Runge-Kutta scheme (one propagator, as in ORB5):
 
         .. code-block:: python
 
             model = DriftKineticElectromagneticTwoSpecies(
-                epsilon=0.1, kappa=1.0, mass_number_e=0.01, epsilon_e=-0.001, time_stepping="split"
+                epsilon=0.1, kappa=1.0, mass_number_e=0.01, epsilon_e=-0.001, time_stepping="rk4"
             )
-            props = model.propagators
-            props.parallel.options = props.parallel.Options(alpha_par=1.0)
+            prop = model.propagators.pullback
+            prop.options = prop.Options(alpha_par=1.0)
         """
 
     @classmethod
@@ -555,5 +556,6 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
 
         - compressional magnetic perturbations (:math:`\delta B_\parallel = 0`) and the fast magnetosonic wave
         - finite Larmor radius effects beyond the linearized long-wavelength polarization
-        - large time steps: the scheme is explicit (:math:`\omega_H` mode, electron transit)
+        - large time steps with ``time_stepping="rk4"``: the scheme is explicit (:math:`\omega_H` mode, electron
+          transit); use the default split scheme
         - ``alpha_par=0`` with a magnetic field along a periodic grid direction (singular quasi-neutrality operator)"""
