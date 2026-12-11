@@ -89,13 +89,10 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
             **kwargs,
         ):
             super().__init__(phi=phi, **kwargs)
-            # the electrons get the same fields as the ions (b_tilde, e_field and e_field_parallel are used by
-            # child models)
+            # the electrons get the same fields as the ions (b_tilde and e_field are used by child models)
             b_tilde = kwargs.get("b_tilde")
             self.push_bxe_e = PushGuidingCenterBxEstar(phi=phi, b_tilde=b_tilde, e_field=kwargs.get("e_field"))
-            self.push_parallel_e = PushGuidingCenterParallel(
-                phi=phi, b_tilde=b_tilde, e_field=kwargs.get("e_field_parallel")
-            )
+            self.push_parallel_e = PushGuidingCenterParallel(phi=phi, b_tilde=b_tilde)
             self.gc_poisson = GyrokineticPoissonSolve(
                 rho=rho, rho_coeffs=rho_coeffs, epsilon=epsilon, Z=Z, adiabatic_electrons=False
             )

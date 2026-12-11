@@ -4,9 +4,9 @@ Operators of a velocity 2-form weighted with the total density :math:`\\rho = \\
 perturbative models (density 3-form evolving in time), on the quadrature grid of the mass matrices
 (:class:`HdivDensityOperators`, :class:`VelocityMass`, :func:`velocity_mass`); the Kronecker preconditioner of the
 Schur complement of the sound wave steps (:class:`SoundWaveSchurPreconditioner`); the building blocks of
-electromagnetic drift kinetics with the potentials :math:`\\phi` and :math:`A_\\parallel` in mixed variables
-(:class:`ParallelAmpereSolver`, :class:`ParallelGradientProjection`, :class:`MagneticPerturbationProjection`,
-:class:`MarkerParallelShift`)."""
+electromagnetic drift kinetics with the potentials :math:`\\phi` and :math:`A_\\parallel` (in mixed variables:
+:class:`ParallelAmpereSolver`, :class:`ParallelGradientProjection`, :class:`MarkerParallelShift`; in both
+formulations: :class:`MagneticPerturbationProjection`)."""
 
 import logging
 
@@ -443,9 +443,9 @@ class SoundWaveSchurPreconditioner:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Electromagnetic drift kinetics with the potentials phi and A_par (mixed variables with pullback):
-# the parallel Ampere law for A^h, the projection of b0 . grad phi and the magnetic perturbation grad A_par x b0
-# (DriftKineticPullbackRK4, IdealOhmApar, ParallelAmperePullback)
+# Electromagnetic drift kinetics with the potentials phi and A_par: the parallel Ampere law for A^h, the projection
+# of b0 . grad phi and the marker shift (mixed variables with pullback, DriftKineticPullbackRK4), and the magnetic
+# perturbation grad A_par x b0 (also DriftKineticParallelImplicit)
 # ---------------------------------------------------------------------------------------------------------------------
 
 
