@@ -1,5 +1,6 @@
 """Inertial Alfvén wave of a cold ion-electron plasma with the DriftKineticElectromagneticTwoSpecies model
-(potentials phi and A_par, mixed variables with pullback, explicit RK4). `--kappa` sets beta, `--alpha-par` the
+(potentials phi and A_par). `--time-stepping` selects the energy-conserving split scheme in v_par with an implicit
+parallel step (default) or explicit RK4 in mixed variables with pullback; `--kappa` sets beta, `--alpha-par` the
 regularization of the quasi-neutrality operator."""
 
 import argparse
