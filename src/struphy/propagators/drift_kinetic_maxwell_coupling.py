@@ -965,7 +965,7 @@ class DriftKineticMaxwellCoupling(Propagator):
             # inner pcg on the parallel Galerkin operator of the (marker-free) model Schur operator, preconditioned
             # with K, to a relative tolerance
             # the mass matrices of S_m fused into one (M_E + stab_coeff M1para), plus the curl-curl operator
-            S_mass = fused_mass_operator(self._ME + stab_coeff * self.mass_ops.M1para, name="M_E_par")
+            S_mass = fused_mass_operator(self._ME_apply + stab_coeff * self.mass_ops.M1para, name="M_E_par")
             S_model = S_mass + (dt**2 * self._c1 / 4) * self._curl_curl
             G = self._Pi_par_T @ S_model @ self._Pi_par
             K = preconditioner.InexactInverse(

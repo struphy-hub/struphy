@@ -2931,9 +2931,14 @@ def fused_mass_operator(op: LinearOperator, name: str | None = None) -> LinearOp
     A sum or multiple of weighted mass operators with the same domain and codomain (e.g.
     ``chi * (M1_MHDeq - M1para_MHDeq) + c * M1para``) as **one** :class:`WeightedMassOperator`, whose (block) stencil
     matrix is the sum of the scaled matrices: one matrix-vector product instead of one per term. The result is a
-    snapshot; it does not follow later changes of the terms. Its weights are those of the first term, so it must not
-    be passed where the weights are read (e.g. as ``mid`` or ``stab`` of the Kronecker preconditioners): use it for
-    applying the operator only.
+    snapshot; it does not follow later changes of the terms. Its weights (and spline functions, symmetry, ...) are
+    those of the first term and do not describe the summed matrix, so it must not be passed where the weights are
+    read (e.g. as ``mid`` or ``stab`` of the Kronecker preconditioners), and ``assemble``, ``weight_values`` and
+    ``to_dict`` must not be used on it: use it for applying the operator only. The terms must share the boundary and
+    extraction operators.
+
+    Collective on the communicator of the Derham (copying a mass operator evaluates its weights); call it on all
+    ranks.
 
     Returns ``op`` itself if it is a single unscaled operator, if it is not such a sum, or if a term is matrix-free
     (no assembled matrix).
@@ -2962,10 +2967,14 @@ def fused_mass_operator(op: LinearOperator, name: str | None = None) -> LinearOp
         fused *= c0
     for c, t in rest:
         assert t.domain is fused.domain and t.codomain is fused.codomain, "The terms must share domain and codomain."
-        scaled = t.copy()
-        if c != 1.0:
+        for attr in ("_V_boundary_op", "_W_boundary_op", "_V_extraction_op", "_W_extraction_op"):
+            assert getattr(t, attr) is getattr(t0, attr), f"The terms must share {attr.lstrip('_')}."
+        if c == 1.0:
+            fused += t  # adds the matrix of t, t is not changed
+        else:
+            scaled = t.copy()
             scaled *= c
-        fused += scaled
+            fused += scaled
     return fused
 
 

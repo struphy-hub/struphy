@@ -1792,47 +1792,6 @@ def test_mass_preconditioner_diagonal_scaling_periodic_exact(num_elements, degre
     assert err < 1e-12, f"{space}, {num_elements=}, {degree=}: |P M v - v| / |v| = {err}"
 
 
-if __name__ == "__main__":
-    # test_mass(
-    #    num_elements=(32, 32, 32),
-    #    degree=(1, 1, 1),
-    #    bcs=(("dirichlet", "dirichlet"), None, None),
-    #    # bcs=(None, None, None),
-    #    map_and_equil=("Cuboid", "HomogenSlab"),
-    #    # map_and_equil=("Colella", "HomogenSlab"),
-    #    # map_and_equil=("HollowCylinder", "ScrewPinch"),
-    #    # map_and_equil=("HollowTorus", "AdhocTorus"),
-    #    matrix_free=False,
-    #    show_plots=True,
-    # )
-    test_rotation(
-        case="1-form",
-        num_elements=(32, 32, 32),
-        degree=(1, 1, 1),
-        bcs=(("dirichlet", "dirichlet"), None, None),
-        # bcs=(None, None, None),
-        # map_and_equil=("Cuboid", "HomogenSlab"),
-        # map_and_equil=("Colella", "HomogenSlab"),
-        # map_and_equil=("HollowCylinder", "ScrewPinch"),
-        map_and_equil=("HollowTorus", "AdhocTorus"),
-        eps=1.0,
-        matrix_free=False,
-        show_plots=True,
-    )
-    # test_average_operator(
-    #     num_elements=(12, 13, 14),
-    #     mpi_mask=(True, True, True),
-    #     degree=(2, 3, 4),
-    #     bcs=(("dirichlet", "dirichlet"), None, ("dirichlet", "dirichlet")),
-    #     show_plots=True,
-    # test_identity_mapping_equivalence(
-    #     num_elements=(3, 1, 1),
-    #     degree=(1, 1, 1),
-    #     bcs=(None, None, None),
-    #     # bcs=(("dirichlet", "dirichlet"), None, None),
-    # )
-
-
 @pytest.mark.parametrize("geometry", ["slab", "torus"])
 def test_fused_mass_operator(geometry):
     """fused_mass_operator: one WeightedMassOperator equal to the sum of the scaled terms (also when the terms have
@@ -1875,3 +1834,44 @@ def test_fused_mass_operator(geometry):
     assert xp.abs((y_ref2 - y_ref).toarray()).max() == 0.0
 
     assert fused_mass_operator(mass_ops.M1) is mass_ops.M1
+
+
+if __name__ == "__main__":
+    # test_mass(
+    #    num_elements=(32, 32, 32),
+    #    degree=(1, 1, 1),
+    #    bcs=(("dirichlet", "dirichlet"), None, None),
+    #    # bcs=(None, None, None),
+    #    map_and_equil=("Cuboid", "HomogenSlab"),
+    #    # map_and_equil=("Colella", "HomogenSlab"),
+    #    # map_and_equil=("HollowCylinder", "ScrewPinch"),
+    #    # map_and_equil=("HollowTorus", "AdhocTorus"),
+    #    matrix_free=False,
+    #    show_plots=True,
+    # )
+    test_rotation(
+        case="1-form",
+        num_elements=(32, 32, 32),
+        degree=(1, 1, 1),
+        bcs=(("dirichlet", "dirichlet"), None, None),
+        # bcs=(None, None, None),
+        # map_and_equil=("Cuboid", "HomogenSlab"),
+        # map_and_equil=("Colella", "HomogenSlab"),
+        # map_and_equil=("HollowCylinder", "ScrewPinch"),
+        map_and_equil=("HollowTorus", "AdhocTorus"),
+        eps=1.0,
+        matrix_free=False,
+        show_plots=True,
+    )
+    # test_average_operator(
+    #     num_elements=(12, 13, 14),
+    #     mpi_mask=(True, True, True),
+    #     degree=(2, 3, 4),
+    #     bcs=(("dirichlet", "dirichlet"), None, ("dirichlet", "dirichlet")),
+    #     show_plots=True,
+    # test_identity_mapping_equivalence(
+    #     num_elements=(3, 1, 1),
+    #     degree=(1, 1, 1),
+    #     bcs=(None, None, None),
+    #     # bcs=(("dirichlet", "dirichlet"), None, None),
+    # )
