@@ -473,3 +473,59 @@ def test_parallel_force_applied_once(algo, evaluate_e_field):
 def test_parallel_force_in_push_para_rejected():
     with pytest.raises(AssertionError):
         _cold_model(push_para_e_field=True)
+
+
+def _schur_iterations(model, dt, seed=7):
+    """Krylov iterations of the Schur solve of the coupling for the time step dt and a random right-hand side."""
+    prop = model.propagators.coupling
+    prop.prepare_time_step(dt)
+    rhs = prop._M1.dot(_random_v1(prop.derham, seed))
+    prop._solver.dot(rhs)
+    assert prop._solver._info["success"]
+    return prop._solver._info["niter"]
+
+
+@pytest.mark.parametrize("mapped", [False, True])
+def test_parallel_correction(mapped):
+    """Quasi-neutral limit lam=0, alpha_par=0 at a small time step: in the slab, the parallel correction keeps the
+    Krylov iterations of the Schur solve small (the stiffness preconditioner alone needs many more). In a curved mapping
+    its Kronecker approximation is less accurate, but it still reduces the iterations."""
+    from struphy import domains
+
+    domain = domains.Colella(Lx=4.0, Ly=2.0, alpha=0.05, Lz=4.0) if mapped else None
+    iters = {}
+    for precond in ("StiffnessPreconditioner", "ParallelCorrection"):
+        model = _model(
+            domain=domain,
+            lam=0.0,
+            exb_current=False,
+            solver="pcg",
+            precond=precond,
+            initial_projection=False,
+        )
+        prop = model.propagators.coupling
+        # relative tolerance 1e-10 (the default of _model, 1e-13, is near round-off)
+        prop._solver_kwargs.update(tol=1e-10, maxiter=5000)
+        prop._schur_dt = None
+        iters[precond] = _schur_iterations(model, 1e-3)
+    if mapped:
+        assert iters["ParallelCorrection"] < iters["StiffnessPreconditioner"], iters
+    else:
+        assert iters["ParallelCorrection"] <= 40, iters
+        assert iters["StiffnessPreconditioner"] >= 4 * iters["ParallelCorrection"], iters
+
+
+def test_parallel_correction_energy():
+    """With the parallel correction (and the E x B current, pbicgstab) the coupling step still conserves H."""
+    model = _model(lam=0.0, precond="ParallelCorrection", initial_projection=False)
+    prop = model.propagators.coupling
+    energy_0 = prop.energy()
+    for _ in range(3):
+        prop(0.01)
+        assert prop._solver._info["success"]
+    assert abs(prop.energy() - energy_0) < 1e-11 * energy_0
+
+
+def test_parallel_correction_polar_rejected():
+    with pytest.raises(NotImplementedError, match="polar"):
+        _model(lam=0.0, polar=True, precond="ParallelCorrection")
