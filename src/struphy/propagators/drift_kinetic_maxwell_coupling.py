@@ -10,7 +10,7 @@ from line_profiler import profile
 from maybempi import MPI
 
 from struphy.feec import preconditioner
-from struphy.io.options import LiteralOptions, OptionsBase
+from struphy.io.options import OptionsBase
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable
 from struphy.pic.accumulation.kernels.dk_maxwell import dk_maxwell
@@ -233,6 +233,38 @@ class DriftKineticMaxwellCoupling(Propagator):
     For a large parallel response (e.g. electrons with the real mass ratio,
     :math:`\Delta t^2 c_{2,e} c_{3,e} / 4 \gg \chi`) the noisy particle matrix dominates and the Krylov iterations grow
     with :math:`\Delta t`.
+
+    **Parallel correction** (``precond="ParallelCorrection"``). In the quasi-neutral limit (:math:`\lambda = 0`,
+    :math:`\alpha_\parallel = 0`) the fields parallel to :math:`\mathbf b_0` are fixed only by the
+    :math:`O(\Delta t^2)` terms, while the perpendicular block is :math:`O(\chi)`: the condition number of the Schur
+    operator grows like :math:`\chi / \Delta t^2`. The stiffness preconditioner contains the parallel term, but keeps
+    only the diagonal blocks of the components; for :math:`\mathbf b_0` oblique to the grid, the parallel fields live
+    in the off-diagonal blocks, and the Krylov iterations grow like :math:`1/\Delta t` (and with the mesh). The
+    parallel correction adds an auxiliary space (:class:`~struphy.feec.preconditioner.AuxiliarySpacePreconditioner`)
+    for the fields :math:`\psi\, \mathbf b_0`, :math:`\psi \in V^0_h`,
+
+    .. math::
+
+        P = P_\textnormal{stiff} + \Pi\, K\, \Pi^\top\,,\qquad
+        \Pi \psi = \hat \Pi^1 \big( \psi\, \hat{\mathbf b}^1_0 \big)\,,
+
+    with :math:`K` the Kronecker approximation (:class:`~struphy.feec.preconditioner.StiffnessPreconditioner` with
+    general operators and ``mid_offdiagonal=True``) of the inverse of
+
+    .. math::
+
+        \Pi^\top \mathbb M_E \Pi + \frac{\Delta t^2}{4} \left( c_1\, \mathbb G^\top \mathbb M_1^\perp \mathbb G
+        + \sum_s c_{2,s} c_{3,s} \bar n_s\, \mathbb M_0 \right) \approx \Pi^\top S\, \Pi\,.
+
+    The term :math:`\Pi^\top \mathbb M_E \Pi` (the perpendicular remainder of the projection of
+    :math:`\psi\, \mathbf b_0`, large for high wave numbers) is essential: without it, the correction degrades like
+    the original preconditioner. In a uniform slab with oblique :math:`\mathbf b_0`, the Krylov iterations are then
+    independent of :math:`\Delta t` and of the mesh (about 25 for a tolerance :math:`10^{-10}`; e.g. 24 versus 4542
+    iterations with the stiffness preconditioner alone at :math:`\Delta t = 10^{-3}` on a :math:`16 \times 4 \times 16`
+    mesh with degrees :math:`(3, 2, 3)`). For curved mappings (or varying
+    :math:`\mathbf b_0`), the weights are approximated by separable shapes; this breaks the cancellation between the
+    blocks of :math:`\Pi^\top \mathbb M_E \Pi`, and the correction gains much less (e.g. a factor 2 in the
+    iterations in a slightly deformed Colella mapping).
     """
 
     class Variables:
@@ -350,12 +382,15 @@ class DriftKineticMaxwellCoupling(Propagator):
             Iterative solver of the Schur system, passed to ``feectools.linalg.solvers.inverse``. The symmetric
             solvers ``"pcg"`` and ``"cg"`` need ``exb_current=False``.
 
-        precond : LiteralOptions.OptsMaxwellPrecond, default="StiffnessPreconditioner"
+        precond : OptsPrecond, default="StiffnessPreconditioner"
             Preconditioner of the Schur system (only for ``"pcg"`` and ``"pbicgstab"``; set to ``None`` otherwise).
 
             - ``"StiffnessPreconditioner"``: :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` with
               ``derivative="curl"`` for the stabilized curl-curl approximation of the Schur operator (see the class
               docstring), rebuilt when the time step changes.
+            - ``"ParallelCorrection"``: the stiffness preconditioner plus a correction on the fields parallel to
+              :math:`\mathbf b_0` (see the class docstring), for the quasi-neutral limit ``lam=0``,
+              ``alpha_par=0`` at small time steps. Not for polar splines.
             - ``"MassMatrixPreconditioner"``, ``"PolarMassMatrixPreconditioner"``: preconditioner of
               :math:`\mathbb M_1` (with polar splines, ``"MassMatrixPreconditioner"`` is replaced by
               ``"PolarMassMatrixPreconditioner"``).
@@ -393,6 +428,13 @@ class DriftKineticMaxwellCoupling(Propagator):
         # specific literals
         OptsSolver = Literal["pbicgstab", "bicgstab", "gmres", "pcg", "cg"]
         OptsAlgo = Literal["implicit", "explicit"]
+        OptsPrecond = Literal[
+            "StiffnessPreconditioner",
+            "ParallelCorrection",
+            "MassMatrixPreconditioner",
+            "PolarMassMatrixPreconditioner",
+            None,
+        ]
 
         lam: float = None
         chi: float = None
@@ -402,7 +444,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         c3: float = None
         exb_current: bool = True
         solver: OptsSolver = "pbicgstab"
-        precond: LiteralOptions.OptsMaxwellPrecond = "StiffnessPreconditioner"
+        precond: OptsPrecond = "StiffnessPreconditioner"
         solver_params: SolverParameters = None
         n_ref: float = None
         matrix_free: bool = False
@@ -421,7 +463,7 @@ class DriftKineticMaxwellCoupling(Propagator):
                     assert self.alpha_par > 0.0, (
                         'algo="explicit" needs a regular M_E: lam > 0 or alpha_par > 0 (with chi > 0).'
                     )
-            check_option(self.precond, LiteralOptions.OptsMaxwellPrecond)
+            check_option(self.precond, self.OptsPrecond)
             if self.lam is not None:
                 assert self.lam >= 0.0, f"lam must be >= 0, got {self.lam}."
             if self.chi is not None:
@@ -682,7 +724,9 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._precond = self.options.precond
         if self._precond == "MassMatrixPreconditioner" and self.derham.polar_splines:
             self._precond = "PolarMassMatrixPreconditioner"
-        if self._precond in (None, "StiffnessPreconditioner"):
+        if self._precond == "ParallelCorrection":
+            self._setup_parallel_correction()
+        if self._precond in (None, "StiffnessPreconditioner", "ParallelCorrection"):
             self._mass_pc = None
         else:
             pc_class = getattr(preconditioner, self._precond)
@@ -811,7 +855,7 @@ class DriftKineticMaxwellCoupling(Propagator):
             for c2, c3, A_lam in zip(self._c2s, self._c3s, self._A_lams):
                 schur = schur + (dt**2 * c2 * c3 / 4) * A_lam
 
-        if self._precond == "StiffnessPreconditioner":
+        if self._precond in ("StiffnessPreconditioner", "ParallelCorrection"):
             stab_coeff = sum(dt**2 * c2 * c3 * n_ref / 4 for c2, c3, n_ref in zip(self._c2s, self._c3s, self._n_refs))
             stab = self._ME + stab_coeff * self.mass_ops.M1para
             pc = preconditioner.StiffnessPreconditioner(
@@ -821,6 +865,8 @@ class DriftKineticMaxwellCoupling(Propagator):
                 mid=(dt**2 * self._c1 / 4) * self._M2,
                 stab=stab,
             )
+            if self._precond == "ParallelCorrection":
+                pc = self._parallel_correction(pc, dt, stab_coeff)
         else:
             pc = self._mass_pc
 
@@ -835,6 +881,34 @@ class DriftKineticMaxwellCoupling(Propagator):
         if not self._regular and self.options.initial_projection and not self._projected:
             self._project_onto_constraint(dt)
             self._projected = True
+
+    def _setup_parallel_correction(self):
+        """The map Pi: psi -> Pi^1(psi b0) from V0 to V1 of the parallel correction and the Kronecker approximations of
+        Pi and of the gradient (they do not depend on dt)."""
+        from struphy.feec.kronecker_block import basis_projection_operator, derivative_operator
+
+        if self.derham.polar_splines:
+            raise NotImplementedError('precond="ParallelCorrection" is not implemented for polar splines.')
+        eq = self.mass_ops.eq_mhd
+        self._Pi_par = self.basis_ops.create_basis_op(
+            [[eq.unit_b1_1], [eq.unit_b1_2], [eq.unit_b1_3]], "H1", "Hcurl", assemble=True, name="Pi_psi_b0"
+        )
+        self._Pi_par_T = self._Pi_par.T
+        self._kron_Pi_par = basis_projection_operator(self._Pi_par, self.derham)
+        self._kron_grad = derivative_operator(self.derham, "grad")
+
+    def _parallel_correction(self, P0, dt: float, stab_coeff: float):
+        r"""The parallel correction P0 + Pi K Pi^T of the preconditioner P0, with K the Kronecker approximation of the
+        inverse of Pi^T S Pi ~ dt^2/4 (c1 G^T M1perp G + sum_s c2_s c3_s n_s M0) + Pi^T M_E Pi (see the class
+        docstring)."""
+        K = preconditioner.StiffnessPreconditioner(
+            self.mass_ops,
+            [self._kron_grad, self._kron_Pi_par],
+            sigma=stab_coeff,
+            mid=[(dt**2 * self._c1 / 4) * self.mass_ops.M1perp, self._ME],
+            mid_offdiagonal=True,
+        )
+        return preconditioner.AuxiliarySpacePreconditioner(P0, [(self._Pi_par, self._Pi_par_T, K)])
 
     def energies(self) -> tuple[float, float, float]:
         r"""The three parts :math:`\frac{1}{2} \mathbf e^\top \mathbb M_E \mathbf e` (displacement and polarization),
