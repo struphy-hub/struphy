@@ -208,7 +208,7 @@ class CompressibleFluid(ColdFluid):
 
     @classmethod
     def doc_long_description(cls):
-        r"""The entropy-based compressible fluid of the fluid family. Its children add viscosity
+        r"""The entropy-based compressible fluid of the variational fluid family. Its children add viscosity
         (:class:`~struphy.models.ViscousFluid`) or the magnetic field (:class:`~struphy.models.MHD`)."""
 
     @classmethod

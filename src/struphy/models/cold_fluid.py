@@ -10,7 +10,7 @@ from struphy.propagators.variational_momentum_advection import VariationalMoment
 class ColdFluid(StruphyModel):
     r"""Cold (pressureless) fluid: free flow without forces, discretized with a variational method.
 
-    Root of the fluid family of nonlinear variational models (:class:`~struphy.models.BarotropicFluid`,
+    Root of the variational fluid family of nonlinear models (:class:`~struphy.models.BarotropicFluid`,
     :class:`~struphy.models.CompressibleFluid`, :class:`~struphy.models.ViscousFluid`, :class:`~struphy.models.MHD`,
     ...), which add forces (propagators) to the free flow. Formerly named ``VariationalPressurelessFluid``.
 

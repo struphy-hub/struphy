@@ -397,8 +397,8 @@ def test_sph_models_in_old_metadata():
 
 @pytest.mark.mpi_skip
 def test_fluid_family_inheritance():
-    """The fluid family: each child keeps the propagators of its parent (in their order) and adds its own; a child
-    that changes the variant of the density step replaces it under the same name."""
+    """The variational fluid family: each child keeps the propagators of its parent (in their order) and adds its
+    own; a child that changes the variant of the density step replaces it under the same name."""
     from struphy.models import (
         MHD,
         BarotropicFluid,

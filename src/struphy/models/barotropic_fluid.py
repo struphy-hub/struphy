@@ -90,8 +90,8 @@ class BarotropicFluid(ColdFluid):
 
     @classmethod
     def doc_long_description(cls):
-        r"""The simplest compressible model of the fluid family: density and velocity only, with a barotropic closure
-        instead of an equation for the entropy or the pressure."""
+        r"""The simplest compressible model of the variational fluid family: density and velocity only, with a
+        barotropic closure instead of an equation for the entropy or the pressure."""
 
     @classmethod
     def doc_examples(cls):

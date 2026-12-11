@@ -238,8 +238,8 @@ equations and inherits its species, propagators and scalars (see :ref:`model_ana
     :undoc-members:
     :show-inheritance:
 
-Fluid Family
-------------
+Variational Fluid Family
+------------------------
 
 Nonlinear fluid and MHD models discretized variationally (forces as the variations of a discrete Lagrangian, energy
 conserving time stepping). The root ``ColdFluid`` is the free flow of a pressureless fluid; each child adds forces

@@ -109,8 +109,8 @@ class ViscousFluid(CompressibleFluid):
 
     @classmethod
     def doc_long_description(cls):
-        r"""The viscous member of the fluid family: compressible hydrodynamics with entropy transport and viscous
-        heating, without magnetic field. The viscous heating keeps the total energy constant."""
+        r"""The viscous member of the variational fluid family: compressible hydrodynamics with entropy transport and
+        viscous heating, without magnetic field. The viscous heating keeps the total energy constant."""
 
     @classmethod
     def doc_examples(cls):

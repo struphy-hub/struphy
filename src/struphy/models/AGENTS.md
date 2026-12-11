@@ -49,7 +49,7 @@ and **ask whether to add it to that family** as a child, before writing code. Th
   `utils.py`). Shares the equilibrium scalars, the magnetic field and the energetic-ion scalars with the LinearEuler
   family through utilities in `utils.py`.
 - **Maxwell family**: `Maxwell` → `ColdPlasma` → `ColdPlasmaVlasov`.
-- **Fluid family** (nonlinear, variational discretization): `ColdFluid` (free flow) → `BarotropicFluid`;
+- **Variational fluid family** (nonlinear, variational discretization): `ColdFluid` (free flow) → `BarotropicFluid`;
   `ColdFluid` → `CompressibleFluid` (entropy) → `ViscousFluid`, → `MHD` → `ViscoResistiveMHD`; `ColdFluid` →
   `MHDWithP` → `ViscoResistiveMHDWithP`; `ColdFluid` → `MHDWithQ` → `ViscoResistiveMHDWithQ`. The variants of the
   variational propagators (constructor argument `model`) are set in the `Propagators` of each model; a child that

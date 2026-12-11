@@ -46,7 +46,8 @@ def linear_cn(model_class):
 
 
 def _fluid(model):
-    """The fluid species: ``fluid`` in the fluid family (MHDWithQ), ``mhd`` in the variational linear MHD models."""
+    """The fluid species: ``fluid`` in the variational fluid family (MHDWithQ), ``mhd`` in the variational linear MHD
+    models."""
     return model.fluid if hasattr(model, "fluid") else model.mhd
 
 
@@ -91,7 +92,7 @@ def allocate_ideal(
     "frozen" in the sound step of the q model). Models must be
     allocated and run one after the other, since they share the class attributes of Propagator (derham, ...)."""
     equil, domain, num_elements, degree = setup
-    # the ideal models: the models of the fluid family (e.g. MHDWithQ, full-f) have no dissipation flags
+    # the ideal models: the models of the variational fluid family (e.g. MHDWithQ, full-f) have no dissipation flags
     cls = getattr(model_class, "func", model_class)
     if isinstance(cls, type) and issubclass(cls, ColdFluid):
         model = model_class()

@@ -1,6 +1,6 @@
-"""Verification of ColdFluid, the parent model of the fluid family: a smooth 1D free flow (inviscid Burgers equation
-for the velocity, before the trajectories cross) against the exact solution, conservation of mass and energy, and the
-convergence in the time step."""
+"""Verification of ColdFluid, the parent model of the variational fluid family: a smooth 1D free flow (inviscid
+Burgers equation for the velocity, before the trajectories cross) against the exact solution, conservation of mass and
+energy, and the convergence in the time step."""
 
 import logging
 import os

@@ -135,12 +135,12 @@ def generate_models_message() -> str:
 # models (no mixin classes). Short code stays in the models.
 # ------------------------------------------------------------------------------------------------------------------
 
-## fluid family (nonlinear variational models)
+## variational fluid family (nonlinear)
 
 
 def div_b_squared(b_field: FEECVariable, tmp) -> float:
-    """The squared L2 norm of div B, the scalar ``tot_div_B`` of the magnetic models of the fluid family (MHD,
-    MHDWithP, MHDWithQ and their children).
+    """The squared L2 norm of div B, the scalar ``tot_div_B`` of the magnetic models of the variational fluid family
+    (MHD, MHDWithP, MHDWithQ and their children).
 
     Parameters
     ----------
