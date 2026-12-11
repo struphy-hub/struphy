@@ -115,11 +115,13 @@ class DriftKineticParallelImplicit(Propagator):
     and the marker current of the :math:`p_\parallel` formulation nearly cancel (cancellation problem) when the skin
     term uses the equilibrium density, but here the skin part :math:`\sum_p D_p \mathbf L_p \mathbf L_p^\top` of the
     matrix is assembled from the same markers as the current, so nothing cancels. Since the split of
-    :math:`A_\parallel` does not change the physical state, an Ohm's law step would only change the unknowns of the
-    linear system. Read in mixed variables, :math:`\mathbf b` is :math:`A^h_\parallel` (zero at the start of each
-    step), the term :math:`-\frac{1}{\varepsilon_s} \mathbf L_p^\top \mathbf b` in :math:`\bar v_{\parallel,p}` is its
-    pullback on the markers and
-    :math:`\mathbf a^{n+1} = \mathbf a^n + 2 \mathbf b` its pullback into the field, applied in every step.
+    :math:`A_\parallel` does not change the physical state (up to terms cubic in the perturbations), an Ohm's law
+    step would essentially only change the unknowns of the linear system. Read in mixed variables
+    (:math:`A^s_\parallel = \mathbf a^n` frozen in the step), :math:`\mathbf b` is :math:`A^h_\parallel` at the
+    mid-point (zero at the start of each step) and :math:`2 \mathbf b` its value at the end:
+    :math:`\mathbf a^{n+1} = \mathbf a^n + 2 \mathbf b` moves it into the field, and :math:`v^{n+1}_{\parallel,p} = 2
+    \bar v_{\parallel,p} - v^n_{\parallel,p}` contains the marker shift :math:`-\frac{2}{\varepsilon_s} \mathbf
+    L_p^\top \mathbf b`: the pullback, applied in every step.
 
     With the control variate, the right-hand side uses the
     weights :math:`w_p` of :math:`f - f_0` and the matrix the full-f weights (the energy is then conserved up to the

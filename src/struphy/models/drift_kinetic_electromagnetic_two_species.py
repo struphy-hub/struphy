@@ -424,14 +424,16 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         :math:`\partial_t A_\parallel` in the parallel force, so that an explicit scheme would need an extra
         (implicit) equation for it; the :math:`p_\parallel` formulation avoids this, but its skin term (with the
         equilibrium density) and its marker current nearly cancel (cancellation problem). The mixed variables with the
-        ideal Ohm's law keep :math:`A^h_\parallel` small and with it the cancellation error; the split of
-        :math:`A_\parallel` does not change the physical state (the energy does not depend on the Ohm's law). The
+        ideal Ohm's law keep :math:`A^h_\parallel` small and with it the cancellation error; the physical state and
+        the energy do not depend on the split of :math:`A_\parallel`, up to terms cubic in the perturbations. The
         implicit step of ``"split"`` has neither problem: :math:`\partial_t A_\parallel = 2 (\bar{\mathbf a} -
         \mathbf a^n)/\Delta t` comes out of the same linear system as the mid-point potential, and its skin term is
-        assembled from the same markers as the current, so nothing cancels. Read in mixed variables, the increment
-        :math:`\bar{\mathbf a} - \mathbf a^n` is :math:`A^h_\parallel` (zero at the start of each step) and the update
-        :math:`\mathbf a^{n+1} = \mathbf a^n + 2 (\bar{\mathbf a} - \mathbf a^n)` of the total :math:`A_\parallel` is
-        the pullback, applied in every step; no Ohm's law and no separate pullback are needed."""
+        assembled from the same markers as the current, so nothing cancels. Read in mixed variables
+        (:math:`A^s_\parallel = \mathbf a^n` frozen in the step), :math:`\bar{\mathbf a} - \mathbf a^n` is
+        :math:`A^h_\parallel` at the mid-point (zero at the start of each step) and twice it the value at the end; the
+        update :math:`\mathbf a^{n+1} = \mathbf a^n + 2 (\bar{\mathbf a} - \mathbf a^n)` of the total
+        :math:`A_\parallel`, with the corresponding shift of the marker velocities, is the pullback, applied in every
+        step; no Ohm's law and no separate pullback are needed."""
         doc = cls.propagators_doc()
         # the default Propagators() are those of time_stepping="split": add the propagator of the rk4 scheme
         doc += '**With** ``time_stepping="rk4"``:\n\n'

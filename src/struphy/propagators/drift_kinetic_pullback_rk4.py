@@ -84,7 +84,7 @@ class DriftKineticPullbackRK4(Propagator):
     :math:`A^s_\parallel` in the symplectic part) and :math:`\frac{v_\parallel^2}{2} = \frac{p_\parallel^2}{2} -
     \frac{p_\parallel A^h_\parallel}{\varepsilon_s} + \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2}`, where the last
     term is taken with the equilibrium densities :math:`n_{0,i} = n_0`, :math:`n_{0,e} = Z_i n_0 / |Z_e|`, like the
-    polarization term:
+    polarization term (polarization factor :math:`P = 1 + \frac{m_e n_{0,e}}{m_i n_{0,i}}`):
 
     .. math::
 
@@ -135,7 +135,8 @@ class DriftKineticPullbackRK4(Propagator):
     nearly cancel (cancellation problem, noise amplified by :math:`m_i/m_e`). The mixed variables with the ideal Ohm's
     law and the pullback keep :math:`A^h_\parallel`, hence the cancellation error, small, and need no
     :math:`\partial_t A_\parallel` beyond :math:`\partial_t A^s_\parallel = -\mathbf b_0 \cdot \nabla \phi`. The split
-    of :math:`A_\parallel` is a choice of representation, the physical state does not depend on it. An implicit scheme
+    of :math:`A_\parallel` is a choice of representation, the physical state does not depend on it up to the terms
+    above. An implicit scheme
     in :math:`v_\parallel` needs none of this, see
     :class:`~struphy.propagators.drift_kinetic_parallel_implicit.DriftKineticParallelImplicit`
     (``time_stepping="split"`` of the model).
