@@ -33,6 +33,7 @@ from scope_profiler import ProfileManager
 from struphy.feec.kronecker_block import KroneckerBlockOperator
 from struphy.feec.linear_operators import BoundaryOperator
 from struphy.feec.mass import WeightedAverageProjection, WeightedMassOperator, WeightedMassOperators
+from struphy.feec.mass import mass_terms as _mass_terms
 from struphy.polar.basic import PolarDerhamSpace
 from struphy.polar.kron_2dx1d import (
     ILU_DROP_TOL,
@@ -3359,17 +3360,6 @@ def _resolve_mass_operator(mass_ops: WeightedMassOperators, spec, default: Linea
         return getattr(mass_ops, spec)
     assert isinstance(spec, LinearOperator), f"Expected a name or a LinearOperator, got {type(spec).__name__}."
     return spec
-
-
-def _mass_terms(op: LinearOperator) -> list[tuple[float, WeightedMassOperator]]:
-    """``op`` (a WeightedMassOperator, or a sum or multiple of such) as list of ``(coefficient, operator)``."""
-    if isinstance(op, WeightedMassOperator):
-        return [(1.0, op)]
-    if isinstance(op, ScaledLinearOperator):
-        return [(op.scalar * c, t) for c, t in _mass_terms(op.operator)]
-    if isinstance(op, SumLinearOperator):
-        return [term for a in op.addends for term in _mass_terms(a)]
-    raise TypeError(f"Expected a WeightedMassOperator or a sum/multiple of such, got {type(op).__name__}.")
 
 
 def _terms_matrix(terms: list[tuple[float, WeightedMassOperator]]) -> LinearOperator:

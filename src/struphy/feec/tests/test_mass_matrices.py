@@ -1831,3 +1831,47 @@ if __name__ == "__main__":
     #     bcs=(None, None, None),
     #     # bcs=(("dirichlet", "dirichlet"), None, None),
     # )
+
+
+@pytest.mark.parametrize("geometry", ["slab", "torus"])
+def test_fused_mass_operator(geometry):
+    """fused_mass_operator: one WeightedMassOperator equal to the sum of the scaled terms (also when the terms have
+    different zero blocks, as M1_MHDeq and M1para in a torus), including the boundary operators; a single unscaled
+    operator is returned as is."""
+    import cunumpy as xp
+    from maybempi import MPI
+
+    from struphy import domains, equils
+    from struphy.feec.mass import WeightedMassOperator, WeightedMassOperators, fused_mass_operator
+    from struphy.feec.psydac_derham import Derham
+    from struphy.feec.utilities import create_equal_random_arrays
+    from struphy.io.options import DerhamOptions
+    from struphy.topology.grids import TensorProductGrid
+
+    if geometry == "slab":
+        domain = domains.Cuboid(r1=2.0, r2=1.0, r3=3.0)
+        equil = equils.HomogenSlab(B0x=0.4, B0z=1.0)
+        bcs = (None, None, None)
+    else:
+        domain = domains.HollowTorus(a1=0.1, a2=1.0, R0=4.0, tor_period=1)
+        equil = equils.AdhocTorus(a=1.0, R0=4.0, B0=1.0)
+        bcs = (("dirichlet", "dirichlet"), None, None)
+    equil.domain = domain
+    derham = Derham(
+        TensorProductGrid(num_elements=(6, 8, 4)), DerhamOptions(degree=(2, 2, 1), bcs=bcs), comm=MPI.COMM_WORLD
+    )
+    mass_ops = WeightedMassOperators(derham, domain, eq_mhd=equil)
+
+    op = 0.7 * (mass_ops.M1_MHDeq - mass_ops.M1para_MHDeq) + 0.3 * mass_ops.M1para
+    fused = fused_mass_operator(op, name="test")
+    assert isinstance(fused, WeightedMassOperator) and fused.name == "test"
+    x = create_equal_random_arrays(derham.fem_spaces["1"], seed=3)[1]
+    y_ref = op.dot(x)
+    y = fused.dot(x)
+    diff = (y - y_ref).toarray()
+    assert xp.abs(diff).max() < 1e-13 * xp.abs(y_ref.toarray()).max()
+    # the terms are unchanged
+    y_ref2 = op.dot(x)
+    assert xp.abs((y_ref2 - y_ref).toarray()).max() == 0.0
+
+    assert fused_mass_operator(mass_ops.M1) is mass_ops.M1
