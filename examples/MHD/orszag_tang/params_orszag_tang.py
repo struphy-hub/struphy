@@ -1,15 +1,13 @@
-"""Orszag-Tang vortex with the nonlinear variational ideal MHD model (VariationalMHD without viscosity and
-resistivity): conservation of mass, entropy, energy and div B in a nonlinear 2D flow."""
+"""Orszag-Tang vortex with the nonlinear variational ideal MHD model (MHD): conservation of mass, entropy, energy and div B in a nonlinear 2D flow."""
 
 # -----------------------------
 # Description of the simulation
 # -----------------------------
 
-name = "Orszag-Tang vortex (VariationalMHD)"
+name = "Orszag-Tang vortex (MHD)"
 description = """
-Orszag-Tang vortex, a standard nonlinear test of compressible MHD codes, computed with the variational MHD model
-VariationalMHD (density, entropy, velocity and magnetic field), here without viscosity and resistivity,
-i.e. ideal MHD.
+Orszag-Tang vortex, a standard nonlinear test of compressible MHD codes, computed with the variational ideal MHD model
+MHD (density, entropy, velocity and magnetic field).
 
 Physics. On the periodic square [0, 2 pi]^2 the initial state is
     rho = gamma^2,   p = gamma,   u = (-sin y, sin x, 0),   B = (-sin y, sin 2x, 0),
@@ -79,7 +77,7 @@ from struphy import (
     grids,
 )
 from struphy.fields_background.base import CartesianFluidEquilibriumWithB
-from struphy.models import VariationalMHD
+from struphy.models import MHD
 
 # ---------------------
 # Initial state
@@ -143,12 +141,12 @@ gamma = 5.0 / 3.0
 # ---------------------
 
 base_units = BaseUnits()
-model = VariationalMHD(base_units=base_units, with_viscosity=False, with_resistivity=False)
+model = MHD(base_units=base_units)
 
 model.em_fields.b_field.save_data = True
-model.mhd.density.save_data = True
-model.mhd.velocity.save_data = True
-model.mhd.entropy.save_data = True
+model.fluid.density.save_data = True
+model.fluid.velocity.save_data = True
+model.fluid.entropy.save_data = True
 
 # --------------------------
 # Instance of the simulation
@@ -195,9 +193,9 @@ model.propagators.variat_mag.options = model.propagators.variat_mag.Options()
 # ------------------
 
 # full-f model: all variables are initialized from the initial state
-model.mhd.density.add_background(FieldsBackground(type="FluidEquilibrium", variable="n3"))
-model.mhd.entropy.add_background(FieldsBackground(type="FluidEquilibrium", variable="s3_monoatomic"))
-model.mhd.velocity.add_background(FieldsBackground(type="FluidEquilibrium", variable="uv"))
+model.fluid.density.add_background(FieldsBackground(type="FluidEquilibrium", variable="n3"))
+model.fluid.entropy.add_background(FieldsBackground(type="FluidEquilibrium", variable="s3_monoatomic"))
+model.fluid.velocity.add_background(FieldsBackground(type="FluidEquilibrium", variable="uv"))
 model.em_fields.b_field.add_background(FieldsBackground(type="FluidEquilibrium", variable="b2"))
 
 if __name__ == "__main__":

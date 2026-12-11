@@ -87,13 +87,14 @@ def test_hybrid(mpi_out_folder: str, update_baselines: bool, test_profiling: boo
 
 @pytest.mark.models
 @pytest.mark.fluid
-def test_variational_mhd_with_p_default_options(tmp_path):
-    """The pressure-based model sets the pressure ('full_p') variants of its propagators."""
+def test_visco_resistive_mhd_with_p_default_options(tmp_path):
+    """The pressure-based model sets the pressure ('full_p') variants of its propagators (also in the model of its
+    default parameter file)."""
     from struphy.io.setup import import_parameters_py
-    from struphy.models.variational_mhd_with_p import VariationalMHD_with_p
+    from struphy.models import ViscoResistiveMHDWithP
 
-    path = os.path.join(tmp_path, "params_VariationalMHD_with_p.py")
-    VariationalMHD_with_p().generate_default_parameter_file(path=path, prompt=False)
+    path = os.path.join(tmp_path, "params_ViscoResistiveMHDWithP.py")
+    ViscoResistiveMHDWithP().generate_default_parameter_file(path=path, prompt=False)
     propagators = import_parameters_py(path).model.propagators
 
     for name in ("variat_dens", "variat_pb", "variat_viscous", "variat_resist"):

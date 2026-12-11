@@ -110,9 +110,9 @@ def main(path_out=DEFAULT_OUTPUT, save_figs=True):
     # fields on the line x = y = 0.5, at the cell centres in z
     nz = run.grid.num_elements[2]
     eta3 = (np.arange(nz) + 0.5) / nz
-    ux = run.evaluate("mhd/velocity", eta1=0.5, eta2=0.5, eta3=eta3, representation="v", component=0)
-    rho = run.evaluate("mhd/density", eta1=0.5, eta2=0.5, eta3=eta3, representation="0")
-    s = run.evaluate("mhd/entropy", eta1=0.5, eta2=0.5, eta3=eta3, representation="0")
+    ux = run.evaluate("fluid/velocity", eta1=0.5, eta2=0.5, eta3=eta3, representation="v", component=0)
+    rho = run.evaluate("fluid/density", eta1=0.5, eta2=0.5, eta3=eta3, representation="0")
+    s = run.evaluate("fluid/entropy", eta1=0.5, eta2=0.5, eta3=eta3, representation="0")
     t = ux.t.values
     ux = np.asarray(ux.transpose("t", "eta3").values)
     rho = np.asarray(rho.transpose("t", "eta3").values)
@@ -158,9 +158,9 @@ def main(path_out=DEFAULT_OUTPUT, save_figs=True):
     else:
         print(f"Only {len(t)} saved time steps, no spectra.")
 
-    energies = run.evaluate("scalars", variables=["en_U", "en_mag", "en_thermo", "en_tot"])
+    energies = run.evaluate("scalars", variables=["en_U", "en_B", "en_thermo", "en_tot"])
     fig, axs = plt.subplots(2, 1, sharex=True)
-    for name in ("en_U", "en_mag", "en_thermo"):
+    for name in ("en_U", "en_B", "en_thermo"):
         axs[0].plot(energies.t, energies[name] - energies[name][0], label=name)
     axs[0].set(ylabel="energy change")
     axs[0].legend()

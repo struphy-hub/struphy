@@ -19,7 +19,7 @@ from struphy import (
     perturbations,
 )
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
-from struphy.models import VariationalMHD_with_q
+from struphy.models import ColdFluid
 from struphy.propagators.base import Propagator
 
 GAMMA = 5.0 / 3.0
@@ -43,6 +43,12 @@ def linear_cn(model_class):
     constructor = functools.partial(model_class, linear=True, crank_nicolson=True)
     constructor.__name__ = f"{model_class.__name__}_linear_cn"
     return constructor
+
+
+def _fluid(model):
+    """The fluid species: ``fluid`` in the variational fluid family (MHDWithQ), ``mhd`` in the variational linear MHD
+    models."""
+    return model.fluid if hasattr(model, "fluid") else model.mhd
 
 
 def _variant(model):
@@ -86,7 +92,12 @@ def allocate_ideal(
     "frozen" in the sound step of the q model). Models must be
     allocated and run one after the other, since they share the class attributes of Propagator (derham, ...)."""
     equil, domain, num_elements, degree = setup
-    model = model_class(with_viscosity=False, with_resistivity=False)
+    # the ideal models: the models of the variational fluid family (e.g. MHDWithQ, full-f) have no dissipation flags
+    cls = getattr(model_class, "func", model_class)
+    if isinstance(cls, type) and issubclass(cls, ColdFluid):
+        model = model_class()
+    else:
+        model = model_class(with_viscosity=False, with_resistivity=False)
     variant = _variant(model)
 
     model.propagators.variat_dens.options = model.propagators.variat_dens.Options(
@@ -127,8 +138,8 @@ def allocate_ideal(
         )
 
     if variant == "full_q":
-        model.mhd.density.add_background(FieldsBackground(type="FluidEquilibrium", variable="n3"))
-        model.mhd.sqrt_p.add_background(FieldsBackground(type="FluidEquilibrium", variable="q3"))
+        _fluid(model).density.add_background(FieldsBackground(type="FluidEquilibrium", variable="n3"))
+        _fluid(model).sqrt_p.add_background(FieldsBackground(type="FluidEquilibrium", variable="q3"))
         model.em_fields.b_field.add_background(FieldsBackground(type="FluidEquilibrium", variable="b2"))
 
     if perturb is not None:
@@ -153,9 +164,10 @@ def allocate_ideal(
 
 def state(model):
     """Local coefficient arrays of (rho, u, q or p, B), comparable between different simulations."""
-    thermo = model.mhd.sqrt_p if hasattr(model.mhd, "sqrt_p") else model.mhd.pressure
+    thermo = _fluid(model).sqrt_p if hasattr(_fluid(model), "sqrt_p") else _fluid(model).pressure
     return [
-        var.spline.vector.toarray() for var in (model.mhd.density, model.mhd.velocity, thermo, model.em_fields.b_field)
+        var.spline.vector.toarray()
+        for var in (_fluid(model).density, _fluid(model).velocity, thermo, model.em_fields.b_field)
     ]
 
 
@@ -171,7 +183,7 @@ def perturb_velocity(amp, direction="x", L=1.0):
 
     def perturb(model):
         for comp, (mode, phase) in enumerate(((1, 0.0), (1, 1.0), (2, 2.0))):
-            model.mhd.velocity.add_perturbation(
+            _fluid(model).velocity.add_perturbation(
                 perturbations.ModesSin(
                     **{modes: (mode,)}, amps=(amp,), theta=(phase,), comp=comp, given_in_basis="physical", **lengths
                 )
@@ -203,19 +215,19 @@ def standing_wave(tmp_path, model_class, setup, Lz, comp, amp, dt, n_steps):
         model_class,
         setup,
         dt,
-        lambda m: m.mhd.velocity.add_perturbation(
+        lambda m: _fluid(m).velocity.add_perturbation(
             perturbations.ModesSin(ns=(1,), amps=(amp,), comp=comp, Lz=Lz, given_in_basis="physical")
         ),
     )
     Mv = Propagator.mass_ops.Mv
-    u0 = model.mhd.velocity.spline.vector.copy()
+    u0 = _fluid(model).velocity.spline.vector.copy()
     norm0 = Mv.dot_inner(u0, u0)
     proj = [1.0]
     for _ in range(n_steps):
         model.integrate(dt)
-        proj.append(Mv.dot_inner(model.mhd.velocity.spline.vector, u0) / norm0)
+        proj.append(Mv.dot_inner(_fluid(model).velocity.spline.vector, u0) / norm0)
     proj = xp.array(proj)
     i = int(xp.argmax(proj < 0.0))
     assert i > 0, f"no zero crossing of the projection in {n_steps} steps: {proj}"
     t_zero = dt * (i - 1 + proj[i - 1] / (proj[i - 1] - proj[i]))
-    return model.mhd.velocity.spline.vector.toarray(), xp.pi / 2 / t_zero
+    return _fluid(model).velocity.spline.vector.toarray(), xp.pi / 2 / t_zero

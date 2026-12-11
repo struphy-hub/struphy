@@ -3,7 +3,7 @@ import pytest
 from maybempi import MPI
 
 from struphy import EnvironmentOptions, FieldsBackground, Simulation, Time, domains, equils, grids, perturbations
-from struphy.models import VariationalMHD, VariationalPerturbativeMHD_with_q
+from struphy.models import VariationalPerturbativeMHD_with_q, ViscoResistiveMHD
 from struphy.models.variables import FEECVariable
 
 
@@ -20,7 +20,7 @@ def _run(model, tmp_path):
     sim.allocate()
     variables = [
         v
-        for species in (model.mhd, getattr(model, "em_fields", None))
+        for species in (getattr(model, "fluid", None) or model.mhd, getattr(model, "em_fields", None))
         if species is not None
         for v in vars(species).values()
         if isinstance(v, FEECVariable)
@@ -62,12 +62,12 @@ def test_linear_q_viscosity_resistivity(fast, tmp_path):
 @pytest.mark.fluid
 def test_full_viscosity_resistivity(tmp_path):
     """model="full" evaluates the density 3-form in VariationalViscosity (issue #446)."""
-    model = VariationalMHD()
+    model = ViscoResistiveMHD()
     props = model.propagators
     props.variat_dens.options = props.variat_dens.Options()
     props.variat_viscous.options = props.variat_viscous.Options(mu=0.1, mu_a=0.1)
     props.variat_resist.options = props.variat_resist.Options(eta=0.1, eta_a=0.1)
-    model.mhd.density.add_background(FieldsBackground())
-    model.mhd.entropy.add_background(FieldsBackground())
-    model.mhd.entropy.add_perturbation(perturbations.ModesCos(ls=(1,), amps=(0.1,)))
+    model.fluid.density.add_background(FieldsBackground())
+    model.fluid.entropy.add_background(FieldsBackground())
+    model.fluid.entropy.add_perturbation(perturbations.ModesCos(ls=(1,), amps=(0.1,)))
     _run(model, tmp_path)

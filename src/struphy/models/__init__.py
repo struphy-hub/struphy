@@ -9,9 +9,12 @@ from typing import TYPE_CHECKING
 
 # class name -> module defining it, resolved on first access by __getattr__ below
 _LAZY_IMPORTS = {
+    "BarotropicFluid": "struphy.models.barotropic_fluid",
     "ColdEulerSPH": "struphy.models.cold_euler_sph",
+    "ColdFluid": "struphy.models.cold_fluid",
     "ColdPlasma": "struphy.models.cold_plasma",
     "ColdPlasmaVlasov": "struphy.models.cold_plasma_vlasov",
+    "CompressibleFluid": "struphy.models.compressible_fluid",
     "CurlCurl": "struphy.models.curl_curl",
     "DeterministicParticleDiffusion": "struphy.models.deterministic_particle_diffusion",
     "DriftKineticElectromagneticTwoSpecies": "struphy.models.drift_kinetic_electromagnetic_two_species",
@@ -35,6 +38,9 @@ _LAZY_IMPORTS = {
     "LinearVlasovAmpereOneSpecies": "struphy.models.linear_vlasov_ampere_one_species",
     "LinearVlasovMaxwellOneSpecies": "struphy.models.linear_vlasov_maxwell_one_species",
     "Maxwell": "struphy.models.maxwell",
+    "MHD": "struphy.models.mhd",
+    "MHDWithP": "struphy.models.mhd_with_p",
+    "MHDWithQ": "struphy.models.mhd_with_q",
     "PerturbativeEulerWithQ": "struphy.models.perturbative_euler_with_q",
     "PerturbativeMHDWithQ": "struphy.models.perturbative_mhd_with_q",
     "PerturbativeMHDWithQDriftkineticCC": "struphy.models.perturbative_mhd_with_q_driftkinetic_cc",
@@ -45,15 +51,12 @@ _LAZY_IMPORTS = {
     "ShearAlfven": "struphy.models.shear_alfven",
     "ToyDrift": "struphy.models.toy_drift",
     "TwoFluidQuasiNeutralToy": "struphy.models.two_fluid_quasi_neutral_toy",
-    "VariationalBarotropicFluid": "struphy.models.variational_barotropic_fluid",
-    "VariationalCompressibleFluid": "struphy.models.variational_compressible_fluid",
     "VariationalLinearMHD": "struphy.models.variational_linear_mhd",
-    "VariationalMHD": "struphy.models.variational_mhd",
-    "VariationalMHD_with_p": "struphy.models.variational_mhd_with_p",
-    "VariationalMHD_with_q": "struphy.models.variational_mhd_with_q",
     "VariationalPerturbativeMHD": "struphy.models.variational_perturbative_mhd",
     "VariationalPerturbativeMHD_with_q": "struphy.models.variational_perturbative_mhd_with_q",
-    "VariationalPressurelessFluid": "struphy.models.variational_pressureless_fluid",
+    "ViscoResistiveMHD": "struphy.models.visco_resistive_mhd",
+    "ViscoResistiveMHDWithP": "struphy.models.visco_resistive_mhd_with_p",
+    "ViscoResistiveMHDWithQ": "struphy.models.visco_resistive_mhd_with_q",
     "ViscousEulerSPH": "struphy.models.viscous_euler_sph",
     "ViscousFluid": "struphy.models.viscous_fluid",
     "Vlasov": "struphy.models.vlasov",
@@ -66,9 +69,12 @@ _LAZY_IMPORTS = {
 }
 
 if TYPE_CHECKING:  # static analysis and IDEs see the eager imports
+    from struphy.models.barotropic_fluid import BarotropicFluid
     from struphy.models.cold_euler_sph import ColdEulerSPH
+    from struphy.models.cold_fluid import ColdFluid
     from struphy.models.cold_plasma import ColdPlasma
     from struphy.models.cold_plasma_vlasov import ColdPlasmaVlasov
+    from struphy.models.compressible_fluid import CompressibleFluid
     from struphy.models.curl_curl import CurlCurl
     from struphy.models.deterministic_particle_diffusion import DeterministicParticleDiffusion
     from struphy.models.drift_kinetic_electromagnetic_two_species import DriftKineticElectromagneticTwoSpecies
@@ -92,6 +98,9 @@ if TYPE_CHECKING:  # static analysis and IDEs see the eager imports
     from struphy.models.linear_vlasov_ampere_one_species import LinearVlasovAmpereOneSpecies
     from struphy.models.linear_vlasov_maxwell_one_species import LinearVlasovMaxwellOneSpecies
     from struphy.models.maxwell import Maxwell
+    from struphy.models.mhd import MHD
+    from struphy.models.mhd_with_p import MHDWithP
+    from struphy.models.mhd_with_q import MHDWithQ
     from struphy.models.perturbative_euler_with_q import PerturbativeEulerWithQ
     from struphy.models.perturbative_mhd_with_q import PerturbativeMHDWithQ
     from struphy.models.perturbative_mhd_with_q_driftkinetic_cc import PerturbativeMHDWithQDriftkineticCC
@@ -102,15 +111,12 @@ if TYPE_CHECKING:  # static analysis and IDEs see the eager imports
     from struphy.models.shear_alfven import ShearAlfven
     from struphy.models.toy_drift import ToyDrift
     from struphy.models.two_fluid_quasi_neutral_toy import TwoFluidQuasiNeutralToy
-    from struphy.models.variational_barotropic_fluid import VariationalBarotropicFluid
-    from struphy.models.variational_compressible_fluid import VariationalCompressibleFluid
     from struphy.models.variational_linear_mhd import VariationalLinearMHD
-    from struphy.models.variational_mhd import VariationalMHD
-    from struphy.models.variational_mhd_with_p import VariationalMHD_with_p
-    from struphy.models.variational_mhd_with_q import VariationalMHD_with_q
     from struphy.models.variational_perturbative_mhd import VariationalPerturbativeMHD
     from struphy.models.variational_perturbative_mhd_with_q import VariationalPerturbativeMHD_with_q
-    from struphy.models.variational_pressureless_fluid import VariationalPressurelessFluid
+    from struphy.models.visco_resistive_mhd import ViscoResistiveMHD
+    from struphy.models.visco_resistive_mhd_with_p import ViscoResistiveMHDWithP
+    from struphy.models.visco_resistive_mhd_with_q import ViscoResistiveMHDWithQ
     from struphy.models.viscous_euler_sph import ViscousEulerSPH
     from struphy.models.viscous_fluid import ViscousFluid
     from struphy.models.vlasov import Vlasov
@@ -122,9 +128,12 @@ if TYPE_CHECKING:  # static analysis and IDEs see the eager imports
     from struphy.models.vlasov_poisson_adiabatic_pauli import VlasovPoissonAdiabaticPauli
 
 __all__ = [
+    "BarotropicFluid",
     "ColdEulerSPH",
+    "ColdFluid",
     "ColdPlasma",
     "ColdPlasmaVlasov",
+    "CompressibleFluid",
     "CurlCurl",
     "DeterministicParticleDiffusion",
     "DriftKineticElectromagneticTwoSpecies",
@@ -148,6 +157,9 @@ __all__ = [
     "LinearVlasovAmpereOneSpecies",
     "LinearVlasovMaxwellOneSpecies",
     "Maxwell",
+    "MHD",
+    "MHDWithP",
+    "MHDWithQ",
     "PerturbativeEulerWithQ",
     "PerturbativeMHDWithQ",
     "PerturbativeMHDWithQDriftkineticCC",
@@ -158,15 +170,12 @@ __all__ = [
     "ShearAlfven",
     "ToyDrift",
     "TwoFluidQuasiNeutralToy",
-    "VariationalBarotropicFluid",
-    "VariationalCompressibleFluid",
     "VariationalLinearMHD",
-    "VariationalMHD",
-    "VariationalMHD_with_p",
-    "VariationalMHD_with_q",
     "VariationalPerturbativeMHD",
     "VariationalPerturbativeMHD_with_q",
-    "VariationalPressurelessFluid",
+    "ViscoResistiveMHD",
+    "ViscoResistiveMHDWithP",
+    "ViscoResistiveMHDWithQ",
     "ViscousEulerSPH",
     "ViscousFluid",
     "Vlasov",
