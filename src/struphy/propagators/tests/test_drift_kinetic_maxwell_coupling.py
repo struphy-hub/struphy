@@ -529,3 +529,81 @@ def test_parallel_correction_energy():
 def test_parallel_correction_polar_rejected():
     with pytest.raises(NotImplementedError, match="polar"):
         _model(lam=0.0, polar=True, precond="ParallelCorrection")
+
+
+def _torus_model(**options):
+    """DriftKineticMaxwell coupling in a hollow torus (R0/a = 4) with the ad hoc tokamak equilibrium, full-f markers
+    refilled at the radial boundaries, Dirichlet conditions in eta_1."""
+    from struphy import (
+        BoundaryParameters,
+        DerhamOptions,
+        LoadingParameters,
+        Simulation,
+        domains,
+        equils,
+        grids,
+        maxwellians,
+        models,
+    )
+    from struphy.linear_algebra.solver import SolverParameters
+
+    model = models.DriftKineticMaxwell(epsilon=0.5, lam=2.0, kappa=2.0)
+    model.kinetic_ions.set_markers(
+        loading_params=LoadingParameters(ppc=10, seed=1234),
+        boundary_params=BoundaryParameters(bc=("refill", "periodic", "periodic")),
+        bufsize=2.0,
+    )
+    model.kinetic_ions.var.add_background(maxwellians.GyroMaxwellian2D(n=(1.0, None)))
+    prop = model.propagators.coupling
+    prop.options = prop.Options(solver_params=SolverParameters(tol=1e-10, maxiter=5000), **options)
+    sim = Simulation(
+        model=model,
+        domain=domains.HollowTorus(a1=0.1, a2=1.0, R0=4.0, sfl=False, tor_period=1),
+        equil=equils.AdhocTorus(a=1.0, R0=4.0, B0=1.0),
+        grid=grids.TensorProductGrid(num_elements=(6, 12, 4)),
+        derham_opts=DerhamOptions(degree=(2, 2, 2), bcs=(("dirichlet", "dirichlet"), None, None)),
+    )
+    sim.allocate()
+    return model
+
+
+def test_parallel_correction_inner_torus():
+    """Tokamak geometry (varying b0, curved mapping): the parallel correction with inner iterations (flexible CG)
+    needs far fewer Krylov iterations than the stiffness preconditioner alone and than the one-shot correction."""
+    iters = {}
+    for name, options in {
+        "stiffness": dict(solver="pcg", precond="StiffnessPreconditioner"),
+        "one-shot": dict(solver="pcg", precond="ParallelCorrection"),
+        "inner": dict(solver="fcg", precond="ParallelCorrection", parallel_inner_iters=10, parallel_inner_tol=0.1),
+    }.items():
+        model = _torus_model(lam=0.0, exb_current=False, initial_projection=False, **options)
+        iters[name] = _schur_iterations(model, 1e-2)
+    assert iters["inner"] * 2 <= iters["stiffness"], iters
+    assert iters["inner"] * 1.5 <= iters["one-shot"], iters
+
+
+def test_parallel_correction_inner_energy():
+    """With inner iterations (and the E x B current, flexible GMRES) the coupling step still conserves H."""
+    model = _model(
+        lam=0.0, solver="fgmres", precond="ParallelCorrection", parallel_inner_iters=20, initial_projection=False
+    )
+    prop = model.propagators.coupling
+    energy_0 = prop.energy()
+    for _ in range(3):
+        prop(0.01)
+        assert prop._solver._info["success"]
+    assert abs(prop.energy() - energy_0) < 1e-11 * energy_0
+
+
+@pytest.mark.mpi_skip
+def test_parallel_inner_options():
+    from struphy.propagators.drift_kinetic_maxwell_coupling import DriftKineticMaxwellCoupling
+
+    Options = DriftKineticMaxwellCoupling.Options
+    with pytest.raises(AssertionError, match="fcg"):
+        Options(precond="ParallelCorrection", parallel_inner_iters=10, exb_current=False, solver="pcg")
+    with pytest.raises(AssertionError, match="ParallelCorrection"):
+        Options(parallel_inner_iters=10, solver="fgmres")
+    with pytest.raises(AssertionError, match="symmetric"):
+        Options(solver="fcg")
+    Options(precond="ParallelCorrection", parallel_inner_iters=10, solver="fgmres")
