@@ -20,13 +20,13 @@ _LAZY_IMPORTS = {
     "CurrentCoupling6DDensity": "struphy.propagators.current_coupling_6d_density",
     "CurrentCoupling6DDensity1form": "struphy.propagators.current_coupling_6d_density_1form",
     "DriftKineticMaxwellCoupling": "struphy.propagators.drift_kinetic_maxwell_coupling",
+    "DriftKineticParallelImplicit": "struphy.propagators.drift_kinetic_parallel_implicit",
     "DriftKineticPullbackRK4": "struphy.propagators.drift_kinetic_pullback_rk4",
     "EfieldWeightsCoupling": "struphy.propagators.efield_weights_coupling",
     "FaradayExtended": "struphy.propagators.faraday_extended",
     "GyrokineticPoissonSolve": "struphy.propagators.gyrokinetic_poisson_solve",
     "Hall": "struphy.propagators.hall",
     "HasegawaWakataniStep": "struphy.propagators.hasegawa_wakatani_step",
-    "IdealOhmApar": "struphy.propagators.ideal_ohm_apar",
     "ImplicitDiffusion": "struphy.propagators.implicit_diffusion",
     "JxBCold": "struphy.propagators.jxb_cold",
     "Magnetosonic": "struphy.propagators.magnetosonic",
@@ -35,7 +35,6 @@ _LAZY_IMPORTS = {
     "MaxwellWeakAmpere": "struphy.propagators.maxwell_weak_ampere",
     "MomentumAdvection": "struphy.propagators.momentum_advection",
     "OhmCold": "struphy.propagators.ohm_cold",
-    "ParallelAmperePullback": "struphy.propagators.parallel_ampere_pullback",
     "PoissonSolve": "struphy.propagators.poisson_solve",
     "PressureCoupling6D": "struphy.propagators.pressure_coupling_6d",
     "PushDeterministicDiffusion": "struphy.propagators.push_deterministic_diffusion",
@@ -98,13 +97,13 @@ if TYPE_CHECKING:  # static analysis and IDEs see the eager imports
     from struphy.propagators.current_coupling_6d_density import CurrentCoupling6DDensity
     from struphy.propagators.current_coupling_6d_density_1form import CurrentCoupling6DDensity1form
     from struphy.propagators.drift_kinetic_maxwell_coupling import DriftKineticMaxwellCoupling
+    from struphy.propagators.drift_kinetic_parallel_implicit import DriftKineticParallelImplicit
     from struphy.propagators.drift_kinetic_pullback_rk4 import DriftKineticPullbackRK4
     from struphy.propagators.efield_weights_coupling import EfieldWeightsCoupling
     from struphy.propagators.faraday_extended import FaradayExtended
     from struphy.propagators.gyrokinetic_poisson_solve import GyrokineticPoissonSolve
     from struphy.propagators.hall import Hall
     from struphy.propagators.hasegawa_wakatani_step import HasegawaWakataniStep
-    from struphy.propagators.ideal_ohm_apar import IdealOhmApar
     from struphy.propagators.implicit_diffusion import ImplicitDiffusion
     from struphy.propagators.jxb_cold import JxBCold
     from struphy.propagators.magnetosonic import Magnetosonic
@@ -113,7 +112,6 @@ if TYPE_CHECKING:  # static analysis and IDEs see the eager imports
     from struphy.propagators.maxwell_weak_ampere import MaxwellWeakAmpere
     from struphy.propagators.momentum_advection import MomentumAdvection
     from struphy.propagators.ohm_cold import OhmCold
-    from struphy.propagators.parallel_ampere_pullback import ParallelAmperePullback
     from struphy.propagators.poisson_solve import PoissonSolve
     from struphy.propagators.pressure_coupling_6d import PressureCoupling6D
     from struphy.propagators.push_deterministic_diffusion import PushDeterministicDiffusion
@@ -175,13 +173,13 @@ __all__ = [
     "CurrentCoupling6DDensity",
     "CurrentCoupling6DDensity1form",
     "DriftKineticMaxwellCoupling",
+    "DriftKineticParallelImplicit",
     "DriftKineticPullbackRK4",
     "EfieldWeightsCoupling",
     "FaradayExtended",
     "GyrokineticPoissonSolve",
     "Hall",
     "HasegawaWakataniStep",
-    "IdealOhmApar",
     "ImplicitDiffusion",
     "JxBCold",
     "Magnetosonic",
@@ -190,7 +188,6 @@ __all__ = [
     "MaxwellWeakAmpere",
     "MomentumAdvection",
     "OhmCold",
-    "ParallelAmperePullback",
     "PoissonSolve",
     "PressureCoupling6D",
     "PushDeterministicDiffusion",

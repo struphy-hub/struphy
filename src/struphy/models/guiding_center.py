@@ -47,9 +47,6 @@ class GuidingCenter(StruphyModel):
         e_field : FEECVariable, optional
             Electric field (1-form) in the E* x b drift of ``push_bxe`` only; the parallel electric force is then
             applied elsewhere (default: None).
-        e_field_parallel : FEECVariable, optional
-            Electric field (1-form) in :math:`\mathbf B^* \cdot \mathbf E^*` of ``push_parallel`` (instead of
-            ``phi``, which must then be ``None``; default: None).
         """
 
         def __init__(
@@ -57,10 +54,9 @@ class GuidingCenter(StruphyModel):
             phi: FEECVariable = None,
             b_tilde: FEECVariable = None,
             e_field: FEECVariable = None,
-            e_field_parallel: FEECVariable = None,
         ):
             self.push_bxe = PushGuidingCenterBxEstar(phi=phi, b_tilde=b_tilde, e_field=e_field)
-            self.push_parallel = PushGuidingCenterParallel(phi=phi, b_tilde=b_tilde, e_field=e_field_parallel)
+            self.push_parallel = PushGuidingCenterParallel(phi=phi, b_tilde=b_tilde)
 
     # attribute types for IDEs and type checkers: the classes of this model, not those of the parent
     kinetic_ions: KineticIons
