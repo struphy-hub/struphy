@@ -595,8 +595,10 @@ class DriftKineticParallelImplicit(Propagator):
             pc_q_op = MatrixFreeLinearOperator(v0, v0, dot=lambda r, *, out=None: self._pc_q_solve(r, out))
             self._inv_schur = inverse(schur_op, "pcg", pc=pc_q_op)
         if self.options.precond == "schur":
-            # N A_b^-1 = (M0_n0 + eps S)^-1 by pcg with the stiffness preconditioner of A_b, scaled by beta N
-            self._inv_m0n_eps = inverse(self._m0n_eps, "pcg", pc=(self._beta * self._n_coef) * self._pc_b, maxiter=201)
+            # N A_b^-1 = (M0_n0 + eps S)^-1 by pcg with the stiffness preconditioner of A_b. Not scaled by beta N (pcg
+            # is invariant to a scaling of the preconditioner): the scaling would multiply the stale ghost regions of
+            # the reused pcg buffers by beta N at every application, until they overflow to inf and NaN
+            self._inv_m0n_eps = inverse(self._m0n_eps, "pcg", pc=self._pc_b, maxiter=201)
         self._pc_dt = dt
 
     def _apply_pb(self, r, out):
