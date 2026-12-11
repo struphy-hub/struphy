@@ -2,11 +2,16 @@
 
 import logging
 from dataclasses import dataclass
+from typing import Literal
 
 import cunumpy as xp
+from feectools.linalg.basic import MatrixFreeLinearOperator
+from feectools.linalg.block import BlockVector, BlockVectorSpace
+from feectools.linalg.solvers import inverse
 from line_profiler import profile
 
 from struphy.feec import preconditioner
+from struphy.feec.utilities import LocalProjectionMatrix
 from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable
@@ -90,8 +95,11 @@ class DriftKineticParallelImplicit(Propagator):
         = \begin{pmatrix} \mathbb Q \boldsymbol \phi^n \\ -\mathbb S \mathbf a^n/\beta \end{pmatrix}
         + \sum_p \frac{m_s}{\varepsilon_s} w_p v^n_{\parallel,p} H_p^\top\,,
 
-    solved matrix-free with pcg (one accumulation per iteration, kernel
+    solved matrix-free with the flexible cg of feectools
+    (:class:`~feectools.linalg.solvers.FlexibleConjugateGradient`, restarts from the true residual; inner solves of
+    the preconditioner by :class:`~feectools.linalg.solvers.PConjugateGradient`; one accumulation per iteration, kernel
     :func:`~struphy.pic.accumulation.kernels.dk_parallel_implicit.dk_parallel_implicit_kernels.dk_parallel_implicit`),
+    preconditioned by the block factorization of its analog with the equilibrium density (option ``precond``),
     then
 
     .. math::
@@ -250,11 +258,36 @@ class DriftKineticParallelImplicit(Propagator):
         picard_tol : float, default=1e-6
             Relative tolerance of the pcg in all but the last Picard iteration (these only predict the positions; the
             last solve, with ``solver_params.tol``, gives the energy conservation).
-        precond : bool, default=True
-            Block-diagonal preconditioner of the pcg: :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` of
-            :math:`\mathbb G^\top (P \mathbb M^1_{\perp,\alpha} + (\Delta t/2)^2 N \mathbb M^1_{\parallel}) \mathbb G`
-            and of :math:`\mathbb S/\beta + N \mathbb M^0_{n_0}` (the marker matrices replaced by their analogs with
-            the equilibrium density, :math:`N = \sum_s m_s n_{0,s} / (\varepsilon_s^2 n_0)`).
+        precond : {"schur", "block", None}, default="schur"
+            Preconditioner of the (flexible) cg. Both replace the marker matrices by their analogs with the equilibrium
+            density, :math:`\sum_p D_p H_p^\top H_p \approx N \begin{pmatrix} (\Delta t/2)^2 \mathbb G^\top
+            \mathbb M^1_{\parallel} \mathbb G & (\Delta t/2) \mathbb M_\parallel^\top \\ (\Delta t/2)
+            \mathbb M_\parallel & \mathbb M^0_{n_0} \end{pmatrix}`, :math:`N = \sum_s m_s n_{0,s} /
+            (\varepsilon_s^2 n_0)`, :math:`\mathbb M_\parallel = \mathbb M^{01}_{\mathbf b_0} \mathbb G` (weak
+            :math:`\mathbf b_0 \cdot \nabla`), all with the weight :math:`n_0`. ``"schur"``: block factorization of
+            this FEEC analog :math:`\tilde{\mathbb A}`. Its blocks :math:`N \mathbb A_b^{-1} = (\mathbb M^0_{n_0} +
+            \epsilon \mathbb S)^{-1}`, :math:`\epsilon = 1/(\beta N)`, are applied by inner pcg (tolerance 1e-12,
+            preconditioned by the :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` of
+            :math:`\mathbb A_b`), and the Schur complement, written without the cancellation of the :math:`O(N)` terms
+            (:math:`N` is huge for real electrons),
+
+            .. math::
+
+                \mathbb Q + c N \left[ \mathbb G^\top \mathbb M^1_{n_0 \mathbf b_0 \mathbf b_0} \mathbb G
+                - \mathbb M_\parallel^\top (\mathbb M^0_{n_0})^{-1} \mathbb M_\parallel \right] + \frac{c}{\beta}
+                \mathbb M_\parallel^\top (\mathbb M^0_{n_0})^{-1} \mathbb S (\mathbb M^0_{n_0} + \epsilon
+                \mathbb S)^{-1} \mathbb M_\parallel\,,\qquad c = (\Delta t/2)^2\,,
+
+            by an inner pcg (tolerance ``precond_inner_tol``, preconditioned by the stiffness preconditioner of
+            :math:`\mathbb Q`, without the constants). It captures the coupling of :math:`\bar{\boldsymbol \phi}` and
+            :math:`\mathbf b` by the electrons (few outer iterations for any :math:`\beta`, mass ratio and time step);
+            needs no Dirichlet conditions for the 0-forms. ``"block"``: the stiffness preconditioners of the diagonal
+            blocks :math:`\mathbb Q + c N \mathbb G^\top \mathbb M^1_{n_0 \mathbf b_0 \mathbf b_0} \mathbb G` and
+            :math:`\mathbb A_b = \mathbb S/\beta + N \mathbb M^0_{n_0}` only.
+        precond_inner_tol : float, default=1e-2
+            Relative tolerance of the inner pcg of ``precond="schur"``.
+        precond_inner_maxiter : int, default=100
+            Maximum number of iterations of the inner pcg of ``precond="schur"``.
         resolve_potential : bool, default=False
             Solve the quasi-neutrality equation at the new positions for :math:`\boldsymbol \phi^{n+1}` instead of
             :math:`2 \bar{\boldsymbol \phi} - \boldsymbol \phi^n` (exact quasi-neutrality, energy conserved only up
@@ -272,7 +305,9 @@ class DriftKineticParallelImplicit(Propagator):
         solver_params: SolverParameters = None
         n_picard: int = 2
         picard_tol: float = 1e-6
-        precond: bool = True
+        precond: Literal["schur", "block", None] = "schur"
+        precond_inner_tol: float = 1e-2
+        precond_inner_maxiter: int = 100
         resolve_potential: bool = False
         poisson_precond: LiteralOptions.OptsDiffusionPrecond = "MassMatrixPreconditioner"
         poisson_solver_params: SolverParameters = None
@@ -281,7 +316,10 @@ class DriftKineticParallelImplicit(Propagator):
         def __post_init__(self):
             assert self.alpha_par >= 0.0, f"alpha_par must be >= 0, got {self.alpha_par}."
             assert isinstance(self.resolve_potential, bool)
-            assert isinstance(self.precond, bool)
+            assert self.precond in ("schur", "block", None), (
+                f"precond must be 'schur', 'block' or None, got {self.precond}."
+            )
+            assert self.precond_inner_tol > 0.0 and self.precond_inner_maxiter >= 1
             assert self.picard_tol > 0.0, f"picard_tol must be > 0, got {self.picard_tol}."
             assert isinstance(self.n_picard, int) and self.n_picard >= 1, f"n_picard must be >= 1, got {self.n_picard}."
             check_option(self.poisson_precond, LiteralOptions.OptsDiffusionPrecond)
@@ -359,6 +397,36 @@ class DriftKineticParallelImplicit(Propagator):
         self._pc_dt = None
         self._pc_phi = None
         self._pc_b = None
+        self._pc_m0n = None
+        self._pc_q = None
+        if opts.precond == "schur":
+            # the constant mode is removed in the inner solves: it must be the kernel of Q (no Dirichlet conditions)
+            assert all(bc == (False, False) for bc in derham.dirichlet_bc), (
+                f'{self.__class__.__name__}: precond="schur" needs 0-forms without Dirichlet conditions.'
+            )
+        # the FEEC analog of the marker matrices, all with the weight n0 (consistent weights make the analog positive
+        # definite: M_par^T (M0_n0)^-1 M_par <= G^T M1_n0bb G): weak b0 . grad (V0 -> V0) and the parallel stiffness
+        eq = self.mass_ops.eq_mhd
+        m01b = self.mass_ops.create_weighted_mass(
+            "Hcurl",
+            "H1",
+            weights=[
+                [
+                    lambda *e: eq.n0(*e) * eq.unit_b2_1(*e),
+                    lambda *e: eq.n0(*e) * eq.unit_b2_2(*e),
+                    lambda *e: eq.n0(*e) * eq.unit_b2_3(*e),
+                ]
+            ],
+            name="M01n0b0",
+            assemble=True,
+        )
+        bb = LocalProjectionMatrix(eq.unit_bv_1, eq.unit_bv_2, eq.unit_bv_3)
+        self._m1_nbb = self.mass_ops.create_weighted_mass(
+            "Hcurl", "Hcurl", weights=(bb, lambda *e: eq.n0(*e), "sqrt_g"), name="M1n0bb", assemble=True
+        )
+        self._m_par = m01b @ derham.grad
+        self._m_par_t = derham.grad.T @ m01b.T
+        self._par2 = derham.grad.T @ self._m1_nbb @ derham.grad
 
         self._delta_b = MagneticPerturbationProjection(derham, self.mass_ops, opts.mass_solver_params)
 
@@ -422,16 +490,37 @@ class DriftKineticParallelImplicit(Propagator):
             )
         self._args_b_star = args_b_star
 
-        # FE vectors
+        # FE vectors: the unknowns (phi_bar, b) and the right-hand side as block vectors of V0 x V0
         v0 = self.variables.phi.spline.vector.space
+        self._v0 = v0
+        v2 = BlockVectorSpace(v0, v0)
         self._phi_bar = v0.zeros()
         self._b = v0.zeros()
-        self._rhs = (v0.zeros(), v0.zeros())
-        self._r = (v0.zeros(), v0.zeros())
-        self._p = (v0.zeros(), v0.zeros())
-        self._ap = (v0.zeros(), v0.zeros())
+        self._x = BlockVector(v2, blocks=(self._phi_bar, self._b))
+        self._rhs = v2.zeros()
         self._z = (v0.zeros(), v0.zeros())
-        self._zp = (v0.zeros(), v0.zeros())
+        # buffers of the Schur preconditioner
+        self._y_b = v0.zeros()
+        self._r_phi = v0.zeros()
+        self._t0 = v0.zeros()
+        self._t1 = v0.zeros()
+        self._t2 = v0.zeros()
+        # the constants (kernel of Q, of the Schur complement for b0 . grad = 0 and of the phi block)
+        self._ones = v0.zeros()
+        self._ones._data[...] = 1.0
+        self._ones.update_ghost_regions()
+        self._n_ones = self._ones.inner(self._ones)
+        self._ab_its = 0
+        self._inner_its = []
+        self._inner_not_converged = 0
+
+        # the implicit step: flexible cg of feectools (restarts from the true residual) on the matrix-free block
+        # operator, with the (variable, for "schur") preconditioner; tol and maxiter are set at each solve
+        self._half_dt = None
+        a_op = MatrixFreeLinearOperator(v2, v2, dot=lambda x, *, out=None: self._apply_block(x, out))
+        # the preconditioner is the identity for precond=None (_apply_precond), so the option may change later
+        pc_op = MatrixFreeLinearOperator(v2, v2, dot=lambda r, *, out=None: self._apply_precond_block(r, out))
+        self._fcg = inverse(a_op, "fcg", pc=pc_op, x0=self._x, truncation=1)
         self._tmp = v0.zeros()
         self._phi_new = v0.zeros()
         self._a_new = v0.zeros()
@@ -474,76 +563,176 @@ class DriftKineticParallelImplicit(Propagator):
         return out
 
     def _build_precond(self, dt):
-        """Block-diagonal preconditioner for the time step dt (rebuilt only if dt changes)."""
-        if not self.options.precond or dt == self._pc_dt:
+        """Preconditioner for the time step dt (rebuilt only if dt changes)."""
+        if self.options.precond is None or dt == self._pc_dt:
             return
-        mid = self._pol * self._qn_mid + (0.5 * dt) ** 2 * self._n_coef * self.mass_ops.M1para_MHDeq
-        # the constants are in the kernel of the phi block (sigma only regularizes the preconditioner)
-        self._pc_phi = preconditioner.StiffnessPreconditioner(self.mass_ops, "grad", sigma=1e-4, mid=mid)
         self._pc_b = preconditioner.StiffnessPreconditioner(
             self.mass_ops, "grad", sigma=self._beta * self._n_coef, mid="M1perp", stab="M0ad"
         )
+        if self.options.precond == "block":
+            c = (0.5 * dt) ** 2 * self._n_coef
+            mid = self._pol * self._qn_mid + c * self._m1_nbb
+            # the constants are in the kernel of the phi block (sigma only regularizes the preconditioner)
+            self._pc_phi = preconditioner.StiffnessPreconditioner(self.mass_ops, "grad", sigma=1e-4, mid=mid)
+        elif self._pc_q is None:
+            # N A_b = M0_n0 + eps S, eps = 1/(beta N): the Schur complement in a form without the cancellation of the
+            # O(N) terms (N ~ m_e/eps_e^2 is huge for real electrons); independent of dt
+            self._eps_reg = 1.0 / (self._beta * self._n_coef)
+            self._m0n = self.mass_ops.M0ad
+            self._m0n_eps = self._m0n + self._eps_reg * self._S
+            self._pc_m0n = preconditioner.MassMatrixPreconditioner(self._m0n)
+            # the inner pcg is preconditioned by the stiffness preconditioner of Q (the Schur complement removes most
+            # of the parallel term for electromagnetic problems)
+            self._pc_q = preconditioner.StiffnessPreconditioner(
+                self.mass_ops, "grad", sigma=1e-4, mid=self._pol * self._qn_mid
+            )
+            # inner pcg solves (feectools): M0_n0, and the Schur complement (matrix-free, for the dt of the current
+            # step) preconditioned by the stiffness preconditioner of Q without the constants
+            v0 = self._v0
+            # (maxiter of feectools pcg includes the initial residual: + 1 for 200 cg updates)
+            self._inv_m0n = inverse(self._m0n, "pcg", pc=self._pc_m0n, maxiter=201)
+            schur_op = MatrixFreeLinearOperator(v0, v0, dot=lambda u, *, out=None: self._schur_dot(u, out, self._pc_dt))
+            pc_q_op = MatrixFreeLinearOperator(v0, v0, dot=lambda r, *, out=None: self._pc_q_solve(r, out))
+            self._inv_schur = inverse(schur_op, "pcg", pc=pc_q_op)
+        if self.options.precond == "schur":
+            # N A_b^-1 = (M0_n0 + eps S)^-1 by pcg with the stiffness preconditioner of A_b. Not scaled by beta N (pcg
+            # is invariant to a scaling of the preconditioner): the scaling would multiply the stale ghost regions of
+            # the reused pcg buffers by beta N at every application, until they overflow to inf and NaN
+            self._inv_m0n_eps = inverse(self._m0n_eps, "pcg", pc=self._pc_b, maxiter=201)
         self._pc_dt = dt
 
-    def _apply_precond(self, r, out):
-        if self._pc_phi is None:
-            r[0].copy(out=out[0])
-            r[1].copy(out=out[1])
-            return out
-        self._pc_phi.solve(r[0], out=out[0])
-        self._pc_b.solve(r[1], out=out[1])
-        out_b = out[1]
-        out_b *= self._beta
+    def _apply_pb(self, r, out):
+        """out = P_b r, the stiffness preconditioner of A_b = S/beta + N M0_n0 (collective)."""
+        self._pc_b.solve(r, out=out)
+        out *= self._beta
         return out
 
     @staticmethod
-    def _inner(x, y):
-        return x[0].inner(y[0]) + x[1].inner(y[1])
+    def _solve_rel(solver, rhs, out, rtol, **options):
+        """out = A^{-1} rhs with the feectools pcg (initial guess 0) to the relative tolerance ``rtol``; a zero
+        right-hand side gives zero. Returns ``success`` and ``niter``, the number of cg updates (feectools pcg counts
+        the initial residual as an iteration) (collective)."""
+        norm = float(xp.sqrt(rhs.inner(rhs)))
+        if norm == 0.0:
+            # zero right-hand side (e.g. markers at rest): the solution is zero
+            out *= 0.0
+            return {"niter": 0, "success": True}
+        solver.set_options(tol=rtol * norm, **options)
+        solver.solve(rhs, out=out)
+        info = solver.get_info()
+        return {"niter": max(info["niter"] - 1, 0), "success": bool(info["success"])}
 
-    def _pcg(self, half_dt, warm: bool = False, tol: float = None):
-        """Matrix-free pcg for (phi_bar, b) from the right-hand side self._rhs; initial guess (phi^n, 0), or the last
-        solution for ``warm=True``."""
+    def _solve_m0n_eps(self, r, out):
+        """out = (M0_n0 + eps S)^{-1} r = N A_b^{-1} r, pcg with the scaled stiffness preconditioner of A_b
+        (collective)."""
+        self._ab_its += self._solve_rel(self._inv_m0n_eps, r, out, 1e-12)["niter"]
+        return out
+
+    def _solve_m0n(self, r, out):
+        """out = M0_n0^{-1} r, pcg with the mass-matrix preconditioner (collective)."""
+        self._ab_its += self._solve_rel(self._inv_m0n, r, out, 1e-12)["niter"]
+        return out
+
+    def _schur_dot(self, u, out, dt):
+        r"""out = S_phi u with the Schur complement of the FEEC analog, written without cancellation,
+        :math:`\mathbb Q + c N [\mathbb G^\top \mathbb M^1_{n_0 bb} \mathbb G - \mathbb M_\parallel^\top
+        (\mathbb M^0_{n_0})^{-1} \mathbb M_\parallel] + \frac{c}{\beta} \mathbb M_\parallel^\top
+        (\mathbb M^0_{n_0})^{-1} \mathbb S (\mathbb M^0_{n_0} + \epsilon \mathbb S)^{-1} \mathbb M_\parallel`,
+        :math:`c = (\Delta t/2)^2`, :math:`\epsilon = 1/(\beta N)` (collective)."""
+        c = (0.5 * dt) ** 2
+        w = self._m_par.dot(u, out=self._t2)
+        # c N (par2 u - M_par^T M0^-1 M_par u): the projection residual of b0 . grad (O(1), positive semi-definite)
+        self._par2.dot(u, out=out)
+        self._m_par_t.dot(self._solve_m0n(w, self._t0), out=self._t1)
+        out -= self._t1
+        out *= c * self._n_coef
+        # + Q u
+        out += self._Q.dot(u, out=self._t1)
+        # + c/beta M_par^T M0^-1 S (M0 + eps S)^-1 M_par u
+        self._solve_m0n_eps(w, self._t0)
+        self._S.dot(self._t0, out=self._t1)
+        self._solve_m0n(self._t1, self._t0)
+        self._m_par_t.dot(self._t0, out=self._t1)
+        out.mul_iadd(c / self._beta, self._t1)
+        return out
+
+    def _remove_constants(self, v):
+        """Remove the constant mode (Euclidean projection) from the V0 vector v (collective)."""
+        v.mul_iadd(-v.inner(self._ones) / self._n_ones, self._ones)
+        return v
+
+    def _pc_q_solve(self, r, z):
+        """Stiffness preconditioner of Q, without the constants (they are in the kernel of the Schur complement)."""
+        self._pc_q.solve(r, out=z)
+        self._remove_constants(z)
+        return z
+
+    def _inner_pcg(self, rhs, out):
+        """Inner pcg for the Schur complement (initial guess 0), preconditioned by the stiffness preconditioner of
+        A_phi; returns the number of iterations."""
+        opts = self.options
+        info = self._solve_rel(
+            self._inv_schur, rhs, out, opts.precond_inner_tol, maxiter=opts.precond_inner_maxiter + 1
+        )
+        self._inner_not_converged += int(not info["success"])
+        return info["niter"]
+
+    def _apply_precond(self, r, out, dt):
+        precond = self.options.precond
+        if precond is None:
+            r[0].copy(out=out[0])
+            r[1].copy(out=out[1])
+            return out
+        if precond == "block":
+            self._pc_phi.solve(r[0], out=out[0])
+            self._apply_pb(r[1], out[1])
+            return out
+        # block factorization of the FEEC analog, with N A_b^-1 = (M0_n0 + eps S)^-1:
+        # y_b = A_b^-1 r_b, Schur solve for z_phi from r_phi - dt/2 N M_par^T y_b, z_b = y_b - dt/2 N A_b^-1 M_par z_phi
+        half = 0.5 * dt
+        y_b = self._solve_m0n_eps(r[1], self._y_b)  # = N A_b^-1 r_b
+        r_phi = r[0].copy(out=self._r_phi)
+        r_phi.mul_iadd(-half, self._m_par_t.dot(y_b, out=self._t0))
+        self._remove_constants(r_phi)
+        self._inner_its.append(self._inner_pcg(r_phi, out[0]))
+        self._m_par.dot(out[0], out=self._t0)
+        self._solve_m0n_eps(self._t0, self._t1)
+        y_b.copy(out=out[1])
+        out_b = out[1]
+        out_b *= 1.0 / self._n_coef
+        out_b.mul_iadd(-half, self._t1)
+        return out
+
+    def _apply_block(self, x, out):
+        """out = A x for the block vectors of the implicit step (operator of the flexible cg, collective)."""
+        self._apply(x.blocks, out.blocks, self._half_dt)
+        return out
+
+    def _apply_precond_block(self, r, out):
+        """out = P r for the block vectors of the implicit step (preconditioner of the flexible cg, collective)."""
+        self._apply_precond(r.blocks, out.blocks, 2.0 * self._half_dt)
+        return out
+
+    def _solve(self, half_dt, warm: bool = False, tol: float = None):
+        """Flexible cg of feectools (:class:`~feectools.linalg.solvers.FlexibleConjugateGradient`, restarts from the
+        true residual) for (phi_bar, b) from the right-hand side self._rhs; initial guess (phi^n, 0), or the last
+        solution for ``warm=True``; ``tol`` relative to the right-hand side (default ``solver_params.tol``)."""
         sp = self.options.solver_params
-        x = (self._phi_bar, self._b)
         if not warm:
             self.variables.phi.spline.vector.copy(out=self._phi_bar)
             self._b *= 0.0
-        r, p, ap, z = self._r, self._p, self._ap, self._zp
-        self._apply(x, ap, half_dt)
-        for k in range(2):
-            rk = self._rhs[k].copy(out=r[k])
-            rk -= ap[k]
-        self._apply_precond(r, z)
-        for k in range(2):
-            z[k].copy(out=p[k])
-        rz = self._inner(r, z)
-        rr = self._inner(r, r)
-        norm_rhs = xp.sqrt(self._inner(self._rhs, self._rhs))
-        tol2 = ((sp.tol if tol is None else tol) * max(norm_rhs, 1e-300)) ** 2
-        niter = 0
-        success = rr <= tol2
-        while not success and niter < sp.maxiter:
-            self._apply(p, ap, half_dt)
-            alpha = rz / self._inner(p, ap)
-            for k in range(2):
-                x[k].mul_iadd(alpha, p[k])
-                r[k].mul_iadd(-alpha, ap[k])
-            rr = self._inner(r, r)
-            niter += 1
-            if rr <= tol2:
-                success = True
-                break
-            self._apply_precond(r, z)
-            rz_new = self._inner(r, z)
-            beta = rz_new / rz
-            rz = rz_new
-            for k in range(2):
-                pk = p[k]
-                pk *= beta
-                pk += z[k]
-        for v in x:
-            v.update_ghost_regions()
-        return {"success": success, "niter": niter, "res_norm": float(xp.sqrt(rr) / max(norm_rhs, 1e-300))}
+        self._half_dt = half_dt
+        norm_rhs = max(float(xp.sqrt(self._rhs.inner(self._rhs))), 1e-300)
+        self._fcg.set_options(tol=(sp.tol if tol is None else tol) * norm_rhs, maxiter=sp.maxiter)
+        self._fcg.solve(self._rhs, out=self._x)
+        info = self._fcg.get_info()
+        self._x.update_ghost_regions()
+        return {
+            "success": bool(info["success"]),
+            "niter": info["niter"],
+            "res_norm": float(info["res_norm"]) / norm_rhs,
+            "nrestart": info["nrestart"],
+        }
 
     @property
     def poisson(self) -> GyrokineticPoissonSolve:
@@ -589,7 +778,11 @@ class DriftKineticParallelImplicit(Propagator):
             pusher._sort_for_alpha(0.5)
 
         self._build_precond(dt)
+        self._inner_its = []
+        self._inner_not_converged = 0
+        self._ab_its = 0
         niter = 0
+        nrestart = 0
         for k in range(self.options.n_picard):
             if k > 0:
                 # new predictor eta^n + dt v_bar c (positions after the last update), sorted for the new mid-point
@@ -598,7 +791,7 @@ class DriftKineticParallelImplicit(Propagator):
 
             # right-hand side (stores c and the mid-point in the marker columns)
             acc_phi, acc_b = self._accumulate(0, half_dt)
-            rhs_phi, rhs_b = self._rhs
+            rhs_phi, rhs_b = self._rhs.blocks
             self._Q.dot(phi, out=rhs_phi)
             rhs_phi += acc_phi
             self._S.dot(a, out=rhs_b)
@@ -607,10 +800,11 @@ class DriftKineticParallelImplicit(Propagator):
 
             # implicit step for (phi_bar, b = a_bar - a^n)
             last = k == self.options.n_picard - 1
-            info = self._pcg(
+            info = self._solve(
                 half_dt, warm=k > 0, tol=None if last else max(self.options.picard_tol, self.options.solver_params.tol)
             )
             niter += info["niter"]
+            nrestart += info["nrestart"]
 
             # markers: v^{n+1}, eta^{n+1} (with phi_bar and b in the tensor-product buffers)
             self._E0T.dot(self._phi_bar, out=self._x_phi_tp)
@@ -620,6 +814,10 @@ class DriftKineticParallelImplicit(Propagator):
             for pusher in self._pushers:
                 pusher.push_stage(dt, 1)
         info["niter"] = niter
+        info["nrestart"] = nrestart
+        info["inner_niter"] = sum(self._inner_its)
+        info["inner_not_converged"] = self._inner_not_converged
+        info["ab_niter"] = self._ab_its
         self._last_info = info
         if not info["success"] and self.rank == 0:
             logger.warning(
