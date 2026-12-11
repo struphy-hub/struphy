@@ -43,8 +43,9 @@ class DriftKineticParallelImplicit(Propagator):
     .. math::
 
         -\nabla \cdot \left( P \frac{n_0}{|\mathbf B_0|^2} (\nabla_\perp + \alpha_\parallel \nabla_\parallel)
-        \phi \right) = \sum_s q_s n_s\,,\qquad
-        -\frac{1}{\beta} \nabla \cdot \nabla_\perp A_\parallel = \sum_s q_s n_s u_{\parallel,s}\,,\qquad
+        \phi \right) &= \sum_s q_s n_s\,,
+        \\
+        -\frac{1}{\beta} \nabla \cdot \nabla_\perp A_\parallel &= \sum_s q_s n_s u_{\parallel,s}\,,\qquad
         \beta = \varepsilon_i^2 \kappa_i^2\,.
 
     This is the parallel sub-flow of the Poisson splitting of the drift-kinetic system with :math:`\phi` and
