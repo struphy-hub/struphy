@@ -27,7 +27,7 @@ dependencies = [
     "cunumpy>=0.6.3, <=0.7.0",
     "pyccel>=2.2.0, <=2.2.3",
     "maybempi>=0.1.2, <=0.1.2",
-    "feectools>=0.10.0, <=0.10.0",
+    "feectools>=0.10.0, <=0.11.0",
     "scipy<=1.18.0",
     "threadpoolctl>=3.7.0, <=3.8.0",
     "h5py<=3.16.0",
