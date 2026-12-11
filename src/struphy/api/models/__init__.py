@@ -1,6 +1,9 @@
+from struphy.models.barotropic_fluid import BarotropicFluid
 from struphy.models.cold_euler_sph import ColdEulerSPH
+from struphy.models.cold_fluid import ColdFluid
 from struphy.models.cold_plasma import ColdPlasma
 from struphy.models.cold_plasma_vlasov import ColdPlasmaVlasov
+from struphy.models.compressible_fluid import CompressibleFluid
 from struphy.models.curl_curl import CurlCurl
 from struphy.models.deterministic_particle_diffusion import (
     DeterministicParticleDiffusion,
@@ -30,6 +33,9 @@ from struphy.models.linear_vlasov_maxwell_one_species import (
     LinearVlasovMaxwellOneSpecies,
 )
 from struphy.models.maxwell import Maxwell
+from struphy.models.mhd import MHD
+from struphy.models.mhd_with_p import MHDWithP
+from struphy.models.mhd_with_q import MHDWithQ
 from struphy.models.perturbative_euler_with_q import PerturbativeEulerWithQ
 from struphy.models.perturbative_mhd_with_q import PerturbativeMHDWithQ
 from struphy.models.perturbative_mhd_with_q_driftkinetic_cc import PerturbativeMHDWithQDriftkineticCC
@@ -40,17 +46,14 @@ from struphy.models.random_particle_diffusion import RandomParticleDiffusion
 from struphy.models.shear_alfven import ShearAlfven
 from struphy.models.toy_drift import ToyDrift
 from struphy.models.two_fluid_quasi_neutral_toy import TwoFluidQuasiNeutralToy
-from struphy.models.variational_barotropic_fluid import VariationalBarotropicFluid
-from struphy.models.variational_compressible_fluid import VariationalCompressibleFluid
 from struphy.models.variational_linear_mhd import VariationalLinearMHD
-from struphy.models.variational_mhd import VariationalMHD
-from struphy.models.variational_mhd_with_p import VariationalMHD_with_p
-from struphy.models.variational_mhd_with_q import VariationalMHD_with_q
 from struphy.models.variational_perturbative_mhd import VariationalPerturbativeMHD
 from struphy.models.variational_perturbative_mhd_with_q import (
     VariationalPerturbativeMHD_with_q,
 )
-from struphy.models.variational_pressureless_fluid import VariationalPressurelessFluid
+from struphy.models.visco_resistive_mhd import ViscoResistiveMHD
+from struphy.models.visco_resistive_mhd_with_p import ViscoResistiveMHDWithP
+from struphy.models.visco_resistive_mhd_with_q import ViscoResistiveMHDWithQ
 from struphy.models.viscous_euler_sph import ViscousEulerSPH
 from struphy.models.viscous_fluid import ViscousFluid
 from struphy.models.vlasov import Vlasov
@@ -62,9 +65,12 @@ from struphy.models.vlasov_poisson_adiabatic import VlasovPoissonAdiabatic
 from struphy.models.vlasov_poisson_adiabatic_pauli import VlasovPoissonAdiabaticPauli
 
 __all__ = [
+    "BarotropicFluid",
     "ColdEulerSPH",
+    "ColdFluid",
     "ColdPlasma",
     "ColdPlasmaVlasov",
+    "CompressibleFluid",
     "CurlCurl",
     "DeterministicParticleDiffusion",
     "DriftKineticElectromagneticTwoSpecies",
@@ -93,20 +99,20 @@ __all__ = [
     "LinearVlasovAmpereOneSpecies",
     "LinearVlasovMaxwellOneSpecies",
     "Maxwell",
+    "MHD",
+    "MHDWithP",
+    "MHDWithQ",
     "Poisson",
     "RandomParticleDiffusion",
     "ShearAlfven",
     "ToyDrift",
     "TwoFluidQuasiNeutralToy",
-    "VariationalBarotropicFluid",
-    "VariationalCompressibleFluid",
-    "VariationalMHD",
-    "VariationalMHD_with_p",
-    "VariationalMHD_with_q",
     "VariationalLinearMHD",
     "VariationalPerturbativeMHD",
     "VariationalPerturbativeMHD_with_q",
-    "VariationalPressurelessFluid",
+    "ViscoResistiveMHD",
+    "ViscoResistiveMHDWithP",
+    "ViscoResistiveMHDWithQ",
     "ViscousEulerSPH",
     "ViscousFluid",
     "Vlasov",
