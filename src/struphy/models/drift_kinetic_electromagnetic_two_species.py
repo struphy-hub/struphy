@@ -11,14 +11,14 @@ from struphy.propagators.drift_kinetic_pullback_rk4 import DriftKineticPullbackR
 class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies):
     r"""Electromagnetic drift-kinetic model for ions and kinetic electrons in terms of the potentials
     :math:`\phi` and :math:`A_\parallel` (quasi-neutrality and parallel Ampère law), in the thermal normalization of
-    the ions, solved in the mixed-variable formulation with pullback (as in standard gyrokinetic particle-in-cell
-    codes).
+    the ions, with the physical parallel velocity :math:`v_\parallel` (symplectic formulation).
 
-    The mixed variables and the pullback after each time step follow :footcite:p:`Mishchenko2014,Kleiber2016`
-    (EUTERPE) and :footcite:p:`Mishchenko2019` (ORB5). The default time integration (``time_stepping="split"``) is an
-    energy-conserving Poisson splitting with the parallel motion coupled implicitly to the potentials (stable for
-    large time steps); ``time_stepping="rk4"`` is that of ORB5 :footcite:p:`Lanti2020`: explicit fourth-order
-    Runge-Kutta for the markers and :math:`A^s_\parallel`, with the potentials solved at every stage.
+    The default time integration (``time_stepping="split"``) is an energy-conserving Poisson splitting in
+    :math:`v_\parallel`, with the parallel motion coupled implicitly to the potentials (stable for large time steps).
+    ``time_stepping="rk4"`` is the explicit scheme of ORB5 :footcite:p:`Lanti2020`: fourth-order Runge-Kutta in the
+    mixed variables with pullback after each step :footcite:p:`Mishchenko2014,Kleiber2016,Mishchenko2019`, which an
+    explicit scheme needs (see
+    :class:`~struphy.propagators.drift_kinetic_pullback_rk4.DriftKineticPullbackRK4`).
 
     Extends :class:`~struphy.models.DriftKineticElectrostaticTwoSpecies` by the parallel vector potential: the
     magnetic perturbation :math:`\delta \mathbf B = \nabla A_\parallel \times \mathbf b_0` in the guiding-center
@@ -171,7 +171,7 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         :math:`n_e = Z_i n_i / |Z_e|`; :math:`1 + \frac{|Z_e|}{Z_i} \frac{m_i}{m_e}` for consistent
         :math:`\varepsilon_s`. It is computed from the :math:`\varepsilon_s` of the species (those of the pushers),
         such that the skin term cancels the part :math:`-n_s A^h_\parallel/\varepsilon_s` of the marker current in
-        the mixed variables exactly."""
+        the mixed variables exactly (only used with ``time_stepping="rk4"``)."""
         Z_i, Z_e = self.params["charge_number"], self.params["charge_number_e"]
         eps_i = self.kinetic_ions.equation_params.epsilon
         eps_e = self.kinetic_electrons.equation_params.epsilon
@@ -227,11 +227,12 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         }
 
     def post_allocate(self):
-        """Initial solve of the potentials and pullback: the loaded parallel velocities are taken as the mixed
-        variable relative to the initial ``a_par`` (:math:`A^s_\\parallel`); the pullback makes the state consistent
-        with the parallel Ampère law (velocities shifted by :math:`-A^h_\\parallel/\\varepsilon_s`, negligible for
-        :math:`A_\\parallel(0) = 0` and no initial current) and :math:`A^s_\\parallel` the total
-        :math:`A_\\parallel`.
+        """Initial solve of the potentials. ``"split"``: quasi-neutrality for :math:`\\phi` and the magnetic
+        perturbation of the initial ``a_par`` (the loaded velocities are :math:`v_\\parallel`, ``a_par`` the total
+        :math:`A_\\parallel`). ``"rk4"``: the loaded velocities are taken as the mixed variable relative to the
+        initial ``a_par`` (:math:`A^s_\\parallel`); the pullback makes the state consistent with the parallel Ampère
+        law (velocities shifted by :math:`-A^h_\\parallel/\\varepsilon_s`, negligible for :math:`A_\\parallel(0) = 0`
+        and no initial current) and :math:`A^s_\\parallel` the total :math:`A_\\parallel`.
 
         :meta private:
         """
@@ -249,7 +250,7 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         return 0.5 * self.polarization_factor * poisson.quadratic_form(self.em_fields.phi.spline.vector)
 
     def _compute_en_A(self):
-        # |grad_perp A_par|^2 / (2 eps^2 kappa^2) with A_par = A^s (after the pullback)
+        # |grad_perp A_par|^2 / (2 eps^2 kappa^2); a_par is the total A_par (rk4: A^s after the pullback)
         eps = self.kinetic_ions.equation_params.epsilon
         kappa = self.kinetic_ions.equation_params.kappa
         props = self.propagators
@@ -291,39 +292,25 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
     def doc_pde(cls):
         r"""**PDEs solved by model:**
 
-        Drift-kinetic equations for the ions and electrons, :math:`f_s(\mathbf X, p_\parallel, \mu, t)`,
-        :math:`s \in \{i, e\}`, in the mixed variables: the parallel vector potential is split into a symplectic and a
-        Hamiltonian part, :math:`A_\parallel = A^s_\parallel + A^h_\parallel`, and the parallel velocity variable is
+        Drift-kinetic equations for the ions and electrons, :math:`f_s(\mathbf X, v_\parallel, \mu, t)`,
+        :math:`s \in \{i, e\}`, in the physical parallel velocity :math:`v_\parallel`:
 
         .. math::
 
-            p_\parallel = v_\parallel + \frac{A^h_\parallel}{\varepsilon_s}\,,
-
-        with the physical parallel velocity :math:`v_\parallel`. The distribution functions satisfy
-
-        .. math::
-
-            \frac{\partial f_s}{\partial t} + \left[ \left( p_\parallel - \frac{A^h_\parallel}{\varepsilon_s} \right)
-            \frac{\mathbf B^*_s}{B^*_{\parallel,s}} + \frac{\mathbf E^*_s \times \mathbf b_0}{B^*_{\parallel,s}}
-            \right] \cdot \frac{\partial f_s}{\partial \mathbf X}
+            \frac{\partial f_s}{\partial t} + \left[ v_\parallel \frac{\mathbf B^*_s}{B^*_{\parallel,s}}
+            + \frac{\mathbf E^*_s \times \mathbf b_0}{B^*_{\parallel,s}} \right] \cdot \frac{\partial f_s}{\partial \mathbf X}
             + \frac{1}{\varepsilon_s} \frac{\mathbf B^*_s \cdot \mathbf E^*_s}{B^*_{\parallel,s}}
-            \frac{\partial f_s}{\partial p_\parallel} = 0\,,
+            \frac{\partial f_s}{\partial v_\parallel} = 0\,,
 
-        with
+        with the electric and magnetic fields of the potentials :math:`\phi` and :math:`A_\parallel`,
 
         .. math::
 
-            \mathbf E^*_s = -\nabla \phi - \frac{\partial A^s_\parallel}{\partial t} \mathbf b_0
-            - \varepsilon_s \mu \nabla |B_0| + p_\parallel \nabla A^h_\parallel\,,\qquad
-            \mathbf B^*_s = \mathbf B_0 + \nabla A^s_\parallel \times \mathbf b_0
-            + \varepsilon_s p_\parallel \nabla \times \mathbf b_0\,,\qquad
+            \mathbf E^*_s = -\nabla \phi - \frac{\partial A_\parallel}{\partial t} \mathbf b_0
+            - \varepsilon_s \mu \nabla |B_0|\,,\qquad
+            \mathbf B^*_s = \mathbf B_0 + \nabla A_\parallel \times \mathbf b_0
+            + \varepsilon_s v_\parallel \nabla \times \mathbf b_0\,,\qquad
             B^*_{\parallel,s} = \mathbf b_0 \cdot \mathbf B^*_s\,.
-
-        Ideal Ohm's law for the symplectic part:
-
-        .. math::
-
-            \frac{\partial A^s_\parallel}{\partial t} = -\mathbf b_0 \cdot \nabla \phi\,.
 
         Quasi-neutrality equation with the polarization of both species:
 
@@ -331,28 +318,15 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
 
             -\nabla \cdot \left( P \frac{n_0}{|\mathbf B_0|^2} \left( \nabla_\perp \phi
             + \alpha_\parallel \nabla_\parallel \phi \right) \right)
-            = \frac{1}{\varepsilon_i} \sum_s \frac{Z_s}{Z_i} \iint f_s B^*_{\parallel,s} \,\textrm d p_\parallel
+            = \frac{1}{\varepsilon_i} \sum_s \frac{Z_s}{Z_i} \iint f_s B^*_{\parallel,s} \,\textrm d v_\parallel
             \textrm d \mu\,,\qquad P = 1 + \frac{m_e n_{0,e}}{m_i n_{0,i}}\,.
 
-        Parallel Ampère law with the skin term for the Hamiltonian part:
+        Parallel Ampère law:
 
         .. math::
 
-            -\nabla \cdot \nabla_\perp \left( A^s_\parallel + A^h_\parallel \right)
-            + \varepsilon_i \kappa_i^2 \sum_s \frac{Z_s}{Z_i} \frac{n_{0,s}}{\varepsilon_s} A^h_\parallel
-            = \varepsilon_i \kappa_i^2 \sum_s \frac{Z_s}{Z_i} \iint p_\parallel f_s B^*_{\parallel,s}
-            \,\textrm d p_\parallel \textrm d \mu\,.
-
-        Pullback: the split of :math:`A_\parallel` is changed at fixed :math:`v_\parallel` (fixed distribution
-        functions),
-
-        .. math::
-
-            p_\parallel \leftarrow p_\parallel - \frac{A^h_\parallel}{\varepsilon_s}\,,\qquad
-            A^s_\parallel \leftarrow A^s_\parallel + A^h_\parallel\,,\qquad A^h_\parallel \leftarrow 0\,,
-
-        after every time step: then :math:`A^s_\parallel` is the total :math:`A_\parallel` and
-        :math:`p_\parallel = v_\parallel` (up to the small :math:`A^h_\parallel` of the next Ampère solve).
+            -\nabla \cdot \nabla_\perp A_\parallel = \varepsilon_i \kappa_i^2 \sum_s \frac{Z_s}{Z_i}
+            \iint v_\parallel f_s B^*_{\parallel,s} \,\textrm d v_\parallel \textrm d \mu\,.
 
         :math:`\mathbf B_0` is a static equilibrium field, :math:`\mathbf b_0 = \mathbf B_0/|\mathbf B_0|`,
         :math:`n_0` the equilibrium (ion) density, :math:`n_{0,i} = n_0` and :math:`n_{0,e} = Z_i n_0 / |Z_e|` the
@@ -364,70 +338,38 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         magnetic perturbation is :math:`\delta \mathbf B_\perp = \nabla A_\parallel \times \mathbf b_0` (no
         :math:`\delta B_\parallel`).
 
-        The current in :math:`p_\parallel` exceeds the one in :math:`v_\parallel` by :math:`n_s A^h_\parallel /
-        \varepsilon_s`; the skin term cancels this excess up to :math:`(n_s - n_{0,s}) A^h_\parallel / \varepsilon_s`.
-        Up to this term (quadratic in the perturbations), terms quadratic in :math:`A^h_\parallel` and terms of order
-        :math:`A^h_\parallel \nabla \times \mathbf b_0` (of the size of the neglected :math:`A_\parallel \nabla \times
-        \mathbf b_0` in :math:`\mathbf B^*_s`), the system is the electromagnetic drift-kinetic system in
-        :math:`v_\parallel` with :math:`A_\parallel = A^s_\parallel + A^h_\parallel`, for any split:
-        :math:`A^h_\parallel = 0` is the :math:`v_\parallel` (symplectic) formulation and :math:`A^s_\parallel = 0` the
-        :math:`p_\parallel` (Hamiltonian) formulation, whose skin term and current nearly cancel (cancellation
-        problem). The ideal Ohm's law fixes the split: the parallel force of :math:`\phi` and the inductive force of
-        :math:`A^s_\parallel` cancel in :math:`\mathbf b_0 \cdot \mathbf E^*_s`, :math:`A^s_\parallel` carries the
-        part of :math:`A_\parallel` without parallel electric field, and :math:`A^h_\parallel` stays small.
-
-        **Field-theoretic Lagrangian.** The equations for :math:`f_s`, :math:`\phi` and :math:`A^h_\parallel` follow
-        from :math:`\delta \int L \,\textrm d t = 0` with
+        **Field-theoretic Lagrangian.** The system follows from :math:`\delta \int L \,\textrm d t = 0` with
 
         .. math::
 
             L = &\sum_s \frac{m_s}{m_i} \int f_s \left[ \frac{1}{\varepsilon_s} \left( \mathbf A_0
-            + (A^s_\parallel + \varepsilon_s p_\parallel)\, \mathbf b_0 \right) \cdot \dot{\mathbf X}
-            - \frac{p_\parallel^2}{2} + \frac{p_\parallel A^h_\parallel}{\varepsilon_s} - \mu |B_0|
-            - \frac{\phi}{\varepsilon_s} \right] \textrm d \Omega_s
-            - \sum_s \frac{m_s}{m_i} \int n_{0,s} \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2} \,\textrm d \mathbf x
+            + (A_\parallel + \varepsilon_s v_\parallel)\, \mathbf b_0 \right) \cdot \dot{\mathbf X}
+            - \frac{v_\parallel^2}{2} - \mu |B_0| - \frac{\phi}{\varepsilon_s} \right] \textrm d \Omega_s
             \\
             &+ \frac{1}{2} \int P \frac{n_0}{|\mathbf B_0|^2} \left( |\nabla_\perp \phi|^2
             + \alpha_\parallel |\nabla_\parallel \phi|^2 \right) \textrm d \mathbf x
-            - \frac{1}{2 \varepsilon_i^2 \kappa_i^2} \int |\nabla_\perp (A^s_\parallel + A^h_\parallel)|^2
-            \,\textrm d \mathbf x\,,
+            - \frac{1}{2 \varepsilon_i^2 \kappa_i^2} \int |\nabla_\perp A_\parallel|^2 \,\textrm d \mathbf x\,,
 
         where :math:`\nabla \times \mathbf A_0 = \mathbf B_0`, :math:`\textrm d \Omega_s = B^*_{\parallel,s}
-        \,\textrm d \mathbf X \textrm d p_\parallel \textrm d \mu`, and the particle part is evaluated along the
-        phase-space trajectories :math:`(\mathbf X, p_\parallel)(t)`, which conserve :math:`f_s \,\textrm d
+        \,\textrm d \mathbf X \textrm d v_\parallel \textrm d \mu`, and the particle part is evaluated along the
+        phase-space trajectories :math:`(\mathbf X, v_\parallel)(t)`, which conserve :math:`f_s \,\textrm d
         \Omega_s`. The factors :math:`\frac{m_s}{m_i \varepsilon_s} = \frac{Z_s}{Z_i \varepsilon_i}` are the charges.
         The variations with respect to the trajectories give the guiding-center equations of motion above (with
-        :math:`\nabla \times (A^s_\parallel \mathbf b_0) \approx \nabla A^s_\parallel \times \mathbf b_0` in
+        :math:`\nabla \times (A_\parallel \mathbf b_0) \approx \nabla A_\parallel \times \mathbf b_0` in
         :math:`\mathbf B^*_s`), with respect to :math:`\phi` the quasi-neutrality equation and with respect to
-        :math:`A^h_\parallel` the parallel Ampère law. The polarization and skin terms are linearized (long
-        wavelengths, equilibrium densities). :math:`A^s_\parallel` is not varied: the ideal Ohm's law is imposed.
+        :math:`A_\parallel` the parallel Ampère law. The polarization term is linearized (long wavelengths,
+        equilibrium density).
 
         **Conserved quantities** (static, uniform :math:`\mathbf B_0`, periodic boundaries): the energy
 
         .. math::
 
-            W = &\sum_s \frac{m_s}{m_i} \iiint f_s B^*_{\parallel,s} \left( \frac{p_\parallel^2}{2}
-            - \frac{p_\parallel A^h_\parallel}{\varepsilon_s} + \mu |B_0| \right)
-            \textrm d p_\parallel \textrm d \mu \,\textrm d \mathbf x
-            + \sum_s \frac{m_s}{m_i} \int n_{0,s} \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2} \,\textrm d \mathbf x
+            W = &\sum_s \frac{m_s}{m_i} \iiint f_s B^*_{\parallel,s} \left( \frac{v_\parallel^2}{2} + \mu |B_0|
+            \right) \textrm d v_\parallel \textrm d \mu \,\textrm d \mathbf x
             \\
             &+ \frac{1}{2} \int P \frac{n_0}{|\mathbf B_0|^2} \left( |\nabla_\perp \phi|^2
             + \alpha_\parallel |\nabla_\parallel \phi|^2 \right) \textrm d \mathbf x
-            + \frac{1}{2 \varepsilon_i^2 \kappa_i^2} \int |\nabla_\perp (A^s_\parallel + A^h_\parallel)|^2
-            \,\textrm d \mathbf x\,,
-
-        up to a term cubic in the perturbations, since the ideal Ohm's law is imposed and not variational:
-
-        .. math::
-
-            \frac{\textrm d W}{\textrm d t} = \sum_s \frac{m_s}{m_i \varepsilon_s^2} \int (n_s - n_{0,s})
-            A^h_\parallel \frac{\partial A^s_\parallel}{\partial t} \,\textrm d \mathbf x\,,
-
-        where :math:`W` is the energy above and :math:`n_s = \iint f_s B^*_{\parallel,s} \,\textrm d p_\parallel
-        \textrm d \mu`. The pullback changes :math:`W` by the cubic term :math:`\sum_s \frac{m_s}{m_i} \int (n_s -
-        n_{0,s}) \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2} \textrm d \mathbf x`. The tracked scalars are :math:`W`
-        at :math:`A^h_\parallel = 0`: the kinetic energy in :math:`p_\parallel` plus the field energies of
-        :math:`\phi` and :math:`A^s_\parallel`.
+            + \frac{1}{2 \varepsilon_i^2 \kappa_i^2} \int |\nabla_\perp A_\parallel|^2 \,\textrm d \mathbf x\,.
         """
 
     @classmethod
@@ -455,26 +397,41 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         - Magnetic energy: ``en_A``, :math:`\frac{1}{2 \varepsilon_i^2 \kappa_i^2} \int |\nabla_\perp
           A_\parallel|^2 \textrm d \mathbf x`
         - Parallel kinetic and magnetic-moment energy of the ions: ``en_f``, ``en_mu``
-        - The same for the electrons, times :math:`m_e/m_i`: ``en_f_e``, ``en_mu_e`` (after the pullback the marker
-          velocities are the physical ones, up to the rest of :math:`A^h_\parallel`)
+        - The same for the electrons, times :math:`m_e/m_i`: ``en_f_e``, ``en_mu_e`` (with ``time_stepping="rk4"``
+          the marker velocities are the physical ones after the pullback, up to the rest of :math:`A^h_\parallel`)
         - Total energy: ``en_tot``
         - Lost markers: ``n_lost_particles``, ``n_lost_particles_e``"""
 
     @classmethod
     def doc_discretization(cls):
-        r"""Mixed variables :math:`p_\parallel = v_\parallel + A^h_\parallel/\varepsilon_s` with
-        :math:`A_\parallel = A^s_\parallel + A^h_\parallel`. With ``time_stepping="rk4"`` a single
-        propagator integrates the markers of both species and :math:`A^s_\parallel` with an explicit Runge-Kutta
-        method, the potentials solved at every stage, and applies the pullback after each step. With
-        ``time_stepping="split"`` the propagators below act in sequence (Lie-Trotter): the :math:`E \times B` and
-        magnetic drifts of both species (pushers with the potential, which conserve the guiding-center energy for the
-        frozen potential) and the parallel motion of both species coupled implicitly to the quasi-neutrality equation
-        and the parallel Ampère law in the :math:`v_\parallel` formulation (implicit mid-point rule, with Picard iterations on
-        the marker positions; conserves the energy for :math:`\mu = 0` and is stable for any time step, also for
-        ``alpha_par = 0``, where the explicit schemes are limited by the :math:`\omega_H` mode). It is a Poisson
-        splitting: the guiding-center Poisson matrix is split into its perpendicular and parallel parts, each with the
-        full energy gradient; the implicit step with :math:`\bar{\mathbf a} - \mathbf a^n` plays the role of
-        :math:`A^h_\parallel` with its pullback."""
+        r"""Two time discretizations, selected by the model argument ``time_stepping``.
+
+        ``"split"`` (default), in the :math:`v_\parallel` formulation of the PDEs: the propagators below act in
+        sequence (Lie-Trotter), the :math:`E \times B` and magnetic drifts of both species (pushers with the
+        potential, which conserve the guiding-center energy for the frozen potential) and the parallel motion of both
+        species coupled implicitly to the quasi-neutrality equation and the parallel Ampère law (implicit mid-point
+        rule, with Picard iterations on the marker positions; conserves the energy for :math:`\mu = 0` and is stable
+        for any time step, also for ``alpha_par = 0``, where the explicit scheme is limited by the :math:`\omega_H`
+        mode). It is a Poisson splitting: the guiding-center Poisson matrix is split into its perpendicular and
+        parallel parts, each with the full energy gradient.
+
+        ``"rk4"``: a single propagator integrates the markers of both species with an explicit Runge-Kutta method in
+        the mixed variables :math:`p_\parallel = v_\parallel + A^h_\parallel/\varepsilon_s`, :math:`A_\parallel =
+        A^s_\parallel + A^h_\parallel` (ideal Ohm's law for :math:`A^s_\parallel`), with the potentials solved at
+        every stage and the pullback after each step.
+
+        **Mixed variables are needed only for explicit schemes.** The :math:`v_\parallel` formulation has
+        :math:`\partial_t A_\parallel` in the parallel force, so that an explicit scheme would need an extra
+        (implicit) equation for it; the :math:`p_\parallel` formulation avoids this, but its skin term (with the
+        equilibrium density) and its marker current nearly cancel (cancellation problem). The mixed variables with the
+        ideal Ohm's law keep :math:`A^h_\parallel` small and with it the cancellation error; the split of
+        :math:`A_\parallel` does not change the physical state (the energy does not depend on the Ohm's law). The
+        implicit step of ``"split"`` has neither problem: :math:`\partial_t A_\parallel = 2 (\bar{\mathbf a} -
+        \mathbf a^n)/\Delta t` comes out of the same linear system as the mid-point potential, and its skin term is
+        assembled from the same markers as the current, so nothing cancels. Read in mixed variables, the increment
+        :math:`\bar{\mathbf a} - \mathbf a^n` is :math:`A^h_\parallel` (zero at the start of each step) and the update
+        :math:`\mathbf a^{n+1} = \mathbf a^n + 2 (\bar{\mathbf a} - \mathbf a^n)` of the total :math:`A_\parallel` is
+        the pullback, applied in every step; no Ohm's law and no separate pullback are needed."""
         doc = cls.propagators_doc()
         # the default Propagators() are those of time_stepping="split": add the propagator of the rk4 scheme
         doc += '**With** ``time_stepping="rk4"``:\n\n'
@@ -505,15 +462,17 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         gyrokinetic particle-in-cell codes (EUTERPE, ORB5): the quasi-neutrality equation for :math:`\phi` and the
         parallel Ampère law for :math:`A_\parallel` are solved at every time step (``time_stepping="split"``) or at
         every Runge-Kutta stage (``time_stepping="rk4"``, as in ORB5 :footcite:p:`Lanti2020`). The parallel Ampère
-        law is a constraint (the quasi-neutral limit has no evolution equation for :math:`E_\parallel`); it is solved
-        in the mixed-variable formulation with pullback :footcite:p:`Mishchenko2014,Kleiber2016,Mishchenko2019`: the
-        symplectic part :math:`A^s_\parallel` evolves by the ideal Ohm's law :math:`\partial_t A^s_\parallel =
-        -\mathbf b_0 \cdot \nabla \phi`, the Hamiltonian part :math:`A^h_\parallel` solves an Ampère law with the
-        skin term and is moved into :math:`A^s_\parallel` after each step, which mitigates the cancellation problem
-        of the Hamiltonian formulation (:math:`A^s_\parallel = 0`). It is the reference for the field formulations
-        :class:`~struphy.models.DriftKineticMaxwellTwoSpecies` (constrained or regularized). The time step of the explicit
-        scheme (``"rk4"``) is limited by the :math:`\omega_H` mode and the electron transit; the split scheme is
-        implicit in the parallel motion."""
+        law is a constraint (the quasi-neutral limit has no evolution equation for :math:`E_\parallel`). The split
+        scheme solves it in the physical parallel velocity, implicitly coupled to the parallel motion. The explicit
+        scheme (``"rk4"``) uses the mixed-variable formulation with pullback of the gyrokinetic codes
+        :footcite:p:`Mishchenko2014,Kleiber2016,Mishchenko2019`: the symplectic part :math:`A^s_\parallel` evolves by
+        the ideal Ohm's law :math:`\partial_t A^s_\parallel = -\mathbf b_0 \cdot \nabla \phi`, the Hamiltonian part
+        :math:`A^h_\parallel` solves an Ampère law with the skin term and is moved into :math:`A^s_\parallel` after
+        each step, which mitigates the cancellation problem of the Hamiltonian formulation (:math:`A^s_\parallel =
+        0`); an implicit scheme does not need it (see :meth:`doc_discretization`). It is the reference for the field
+        formulations :class:`~struphy.models.DriftKineticMaxwellTwoSpecies` (constrained or regularized). The time
+        step of the explicit scheme is limited by the :math:`\omega_H` mode and the electron transit; the split
+        scheme is implicit in the parallel motion."""
 
     @classmethod
     def doc_examples(cls):

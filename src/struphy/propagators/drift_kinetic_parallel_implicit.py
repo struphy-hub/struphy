@@ -103,7 +103,25 @@ class DriftKineticParallelImplicit(Propagator):
     \boldsymbol \rho(\boldsymbol \eta^{n+1})` holds up to the error of the predictor (or exactly, with
     ``resolve_potential=True``, at the price of exact energy conservation). The implicitness acts as a parallel
     polarization :math:`(\Delta t/2)^2 \sum_p D_p \mathbf g_p \mathbf g_p^\top`: the scheme is stable for any
-    :math:`\Delta t`, also for :math:`\alpha_\parallel = 0`. With the control variate, the right-hand side uses the
+    :math:`\Delta t`, also for :math:`\alpha_\parallel = 0`.
+
+    *No mixed variables needed.* The step stays in the physical parallel velocity :math:`v_\parallel` and ``a_par``
+    is the total :math:`A_\parallel`; there is no ideal Ohm's law and no separate pullback, unlike the explicit
+    :class:`~struphy.propagators.drift_kinetic_pullback_rk4.DriftKineticPullbackRK4`. The mixed variables
+    (:math:`A_\parallel = A^s_\parallel + A^h_\parallel`, :math:`p_\parallel = v_\parallel +
+    A^h_\parallel/\varepsilon_s`) solve two problems of explicit schemes, neither of which arises here: (i) the
+    inductive force :math:`\partial_t A_\parallel` of the :math:`v_\parallel` formulation is implicit, but here it is
+    :math:`2 \mathbf b/\Delta t` from the same linear system as :math:`\bar{\boldsymbol \phi}`; (ii) the skin term
+    and the marker current of the :math:`p_\parallel` formulation nearly cancel (cancellation problem) when the skin
+    term uses the equilibrium density, but here the skin part :math:`\sum_p D_p \mathbf L_p \mathbf L_p^\top` of the
+    matrix is assembled from the same markers as the current, so nothing cancels. Since the split of
+    :math:`A_\parallel` does not change the physical state, an Ohm's law step would only change the unknowns of the
+    linear system. Read in mixed variables, :math:`\mathbf b` is :math:`A^h_\parallel` (zero at the start of each
+    step), the term :math:`-\frac{1}{\varepsilon_s} \mathbf L_p^\top \mathbf b` in :math:`\bar v_{\parallel,p}` is its
+    pullback on the markers and
+    :math:`\mathbf a^{n+1} = \mathbf a^n + 2 \mathbf b` its pullback into the field, applied in every step.
+
+    With the control variate, the right-hand side uses the
     weights :math:`w_p` of :math:`f - f_0` and the matrix the full-f weights (the energy is then conserved up to the
     noise of the background current). Supported: periodic marker boundary conditions, no pole, no polar splines.
 
