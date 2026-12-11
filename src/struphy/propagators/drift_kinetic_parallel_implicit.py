@@ -518,9 +518,8 @@ class DriftKineticParallelImplicit(Propagator):
         # operator, with the (variable, for "schur") preconditioner; tol and maxiter are set at each solve
         self._half_dt = None
         a_op = MatrixFreeLinearOperator(v2, v2, dot=lambda x, *, out=None: self._apply_block(x, out))
-        pc_op = None
-        if opts.precond is not None:
-            pc_op = MatrixFreeLinearOperator(v2, v2, dot=lambda r, *, out=None: self._apply_precond_block(r, out))
+        # the preconditioner is the identity for precond=None (_apply_precond), so the option may change later
+        pc_op = MatrixFreeLinearOperator(v2, v2, dot=lambda r, *, out=None: self._apply_precond_block(r, out))
         self._fcg = inverse(a_op, "fcg", pc=pc_op, x0=self._x, truncation=1)
         self._tmp = v0.zeros()
         self._phi_new = v0.zeros()
@@ -590,13 +589,14 @@ class DriftKineticParallelImplicit(Propagator):
             # inner pcg solves (feectools): M0_n0, and the Schur complement (matrix-free, for the dt of the current
             # step) preconditioned by the stiffness preconditioner of Q without the constants
             v0 = self._v0
-            self._inv_m0n = inverse(self._m0n, "pcg", pc=self._pc_m0n, maxiter=200)
+            # (maxiter of feectools pcg includes the initial residual: + 1 for 200 cg updates)
+            self._inv_m0n = inverse(self._m0n, "pcg", pc=self._pc_m0n, maxiter=201)
             schur_op = MatrixFreeLinearOperator(v0, v0, dot=lambda u, *, out=None: self._schur_dot(u, out, self._pc_dt))
             pc_q_op = MatrixFreeLinearOperator(v0, v0, dot=lambda r, *, out=None: self._pc_q_solve(r, out))
-            self._inv_schur = inverse(schur_op, "pcg", pc=pc_q_op, maxiter=self.options.precond_inner_maxiter)
+            self._inv_schur = inverse(schur_op, "pcg", pc=pc_q_op)
         if self.options.precond == "schur":
             # N A_b^-1 = (M0_n0 + eps S)^-1 by pcg with the stiffness preconditioner of A_b, scaled by beta N
-            self._inv_m0n_eps = inverse(self._m0n_eps, "pcg", pc=(self._beta * self._n_coef) * self._pc_b, maxiter=200)
+            self._inv_m0n_eps = inverse(self._m0n_eps, "pcg", pc=(self._beta * self._n_coef) * self._pc_b, maxiter=201)
         self._pc_dt = dt
 
     def _apply_pb(self, r, out):
@@ -606,17 +606,19 @@ class DriftKineticParallelImplicit(Propagator):
         return out
 
     @staticmethod
-    def _solve_rel(solver, rhs, out, rtol):
-        """out = A^{-1} rhs with the feectools solver (initial guess 0) to the relative tolerance ``rtol``; a zero
-        right-hand side gives zero. Returns the info of the solve (collective)."""
+    def _solve_rel(solver, rhs, out, rtol, **options):
+        """out = A^{-1} rhs with the feectools pcg (initial guess 0) to the relative tolerance ``rtol``; a zero
+        right-hand side gives zero. Returns ``success`` and ``niter``, the number of cg updates (feectools pcg counts
+        the initial residual as an iteration) (collective)."""
         norm = float(xp.sqrt(rhs.inner(rhs)))
         if norm == 0.0:
             # zero right-hand side (e.g. markers at rest): the solution is zero
             out *= 0.0
             return {"niter": 0, "success": True}
-        solver.set_options(tol=rtol * norm)
+        solver.set_options(tol=rtol * norm, **options)
         solver.solve(rhs, out=out)
-        return solver.get_info()
+        info = solver.get_info()
+        return {"niter": max(info["niter"] - 1, 0), "success": bool(info["success"])}
 
     def _solve_m0n_eps(self, r, out):
         """out = (M0_n0 + eps S)^{-1} r = N A_b^{-1} r, pcg with the scaled stiffness preconditioner of A_b
@@ -666,7 +668,10 @@ class DriftKineticParallelImplicit(Propagator):
     def _inner_pcg(self, rhs, out):
         """Inner pcg for the Schur complement (initial guess 0), preconditioned by the stiffness preconditioner of
         A_phi; returns the number of iterations."""
-        info = self._solve_rel(self._inv_schur, rhs, out, self.options.precond_inner_tol)
+        opts = self.options
+        info = self._solve_rel(
+            self._inv_schur, rhs, out, opts.precond_inner_tol, maxiter=opts.precond_inner_maxiter + 1
+        )
         self._inner_not_converged += int(not info["success"])
         return info["niter"]
 
@@ -811,7 +816,6 @@ class DriftKineticParallelImplicit(Propagator):
         info["inner_niter"] = sum(self._inner_its)
         info["inner_not_converged"] = self._inner_not_converged
         info["ab_niter"] = self._ab_its
-        info["inner_maxiter_hits"] = sum(k >= self.options.precond_inner_maxiter for k in self._inner_its)
         self._last_info = info
         if not info["success"] and self.rank == 0:
             logger.warning(
