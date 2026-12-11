@@ -15,7 +15,7 @@ from struphy import (
     grids,
     perturbations,
 )
-from struphy.models import VariationalCompressibleFluid, VariationalMHD
+from struphy.models import MHD, CompressibleFluid, ViscoResistiveMHD
 
 
 def _run(model, tmp_path, steps=5):
@@ -44,16 +44,16 @@ def _init(species):
 
 @pytest.mark.models
 @pytest.mark.fluid
-@pytest.mark.parametrize("with_viscosity", [False, True])
+@pytest.mark.parametrize("viscous", [False, True])
 @pytest.mark.parametrize("divdiv_alpha", [0.0, 0.5])
-def test_variational_mhd_divdiv_energy(divdiv_alpha, with_viscosity, tmp_path):
-    """The total energy (with the div-div part of the kinetic energy) is conserved, also with viscous heating."""
-    model = VariationalMHD(with_viscosity=with_viscosity, with_resistivity=False, divdiv_alpha=divdiv_alpha)
+def test_variational_mhd_divdiv_energy(divdiv_alpha, viscous, tmp_path):
+    """The total energy (with the div-div part of the kinetic energy) is conserved, also with viscous heating
+    (ViscoResistiveMHD with zero resistivity)."""
+    model = (ViscoResistiveMHD if viscous else MHD)(divdiv_alpha=divdiv_alpha)
     props = model.propagators
-    props.variat_dens.options = props.variat_dens.Options()
-    if with_viscosity:
+    if viscous:
         props.variat_viscous.options = props.variat_viscous.Options(mu=0.05)
-    _init(model.mhd)
+    _init(model.fluid)
     model.em_fields.b_field.add_background(FieldsBackground(type="FluidEquilibrium", variable="b2"))
 
     sc = _run(model, tmp_path).scalars
@@ -64,7 +64,7 @@ def test_variational_mhd_divdiv_energy(divdiv_alpha, with_viscosity, tmp_path):
         en_divdiv = sc["en_divdiv"].values
         assert en_divdiv[0] > 1e-3 * en_tot[0]
         np.testing.assert_allclose(
-            en_tot, sc["en_U"] + sc["en_mag"] + sc["en_thermo"] + en_divdiv, rtol=1e-12, atol=1e-12
+            en_tot, sc["en_U"] + sc["en_B"] + sc["en_thermo"] + en_divdiv, rtol=1e-12, atol=1e-12
         )
     else:
         assert "en_divdiv" not in sc
@@ -73,10 +73,10 @@ def test_variational_mhd_divdiv_energy(divdiv_alpha, with_viscosity, tmp_path):
 @pytest.mark.models
 @pytest.mark.fluid
 def test_compressible_fluid_divdiv_energy(tmp_path):
-    """VariationalCompressibleFluid conserves the regularized energy, and the regularization changes the flow."""
+    """CompressibleFluid conserves the regularized energy, and the regularization changes the flow."""
     results = {}
     for divdiv_alpha in (0.0, 0.5):
-        model = VariationalCompressibleFluid(divdiv_alpha=divdiv_alpha)
+        model = CompressibleFluid(divdiv_alpha=divdiv_alpha)
         model.propagators.variat_dens.options = model.propagators.variat_dens.Options()
         _init(model.fluid)
         sc = _run(model, tmp_path / f"alpha_{divdiv_alpha}").scalars

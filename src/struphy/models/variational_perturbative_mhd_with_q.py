@@ -496,7 +496,7 @@ class VariationalPerturbativeMHD_with_q(StruphyModel):
         - linear MHD waves and instabilities (``linear=True``), also with the velocity in
           :math:`H(\textnormal{div})` (``u_space="Hdiv"``)
         - instabilities and waves where the discrete equilibrium force must not drive spurious flows
-        - comparison with :class:`~struphy.models.variational_mhd_with_q.VariationalMHD_with_q` (full-f), with
+        - comparison with :class:`~struphy.models.MHDWithQ` (full-f), with
           :class:`~struphy.models.variational_perturbative_mhd.VariationalPerturbativeMHD` (pressure) and with
           :class:`~struphy.models.linear_mhd.LinearMHD`"""
 
