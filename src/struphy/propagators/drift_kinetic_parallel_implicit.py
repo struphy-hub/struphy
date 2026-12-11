@@ -58,11 +58,18 @@ class DriftKineticParallelImplicit(Propagator):
     \mathbb M^1_{\perp,\alpha} \mathbb G` (the operator of
     :class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve`, scaled) and
     :math:`\mathbb S = \mathbb G^\top \mathbb M^1_\perp \mathbb G`
-    (:attr:`~struphy.feec.mass.WeightedMassOperators.M1perp`): :math:`\dot{\boldsymbol \eta}_p = v_{\parallel,p}
-    \mathbf c_p`, :math:`\dot v_{\parallel,p} = -\frac{1}{\varepsilon_s}(\mathbf c_p \cdot \hat\nabla \phi_h +
-    \dot A_h)(\boldsymbol \eta_p) - \dots`, :math:`\mathbb Q \boldsymbol \phi = \sum_p q_p w_p
-    \Lambda^0(\boldsymbol \eta_p)`, :math:`\frac1\beta \mathbb S \mathbf a = \sum_p q_p w_p v_{\parallel,p}
-    \Lambda^0(\boldsymbol \eta_p)`.
+    (:attr:`~struphy.feec.mass.WeightedMassOperators.M1perp`):
+
+    .. math::
+
+        \dot{\boldsymbol \eta}_p &= v_{\parallel,p} \mathbf c_p\,,
+        \\
+        \dot v_{\parallel,p} &= -\frac{1}{\varepsilon_s} \left( \mathbf c_p \cdot \hat\nabla \phi_h
+        + \dot A_h \right)(\boldsymbol \eta_p) - \mu_p\, \mathbf c_p \cdot \hat\nabla \hat B(\boldsymbol \eta_p)\,,
+        \\
+        \mathbb Q \boldsymbol \phi &= \sum_p q_p w_p \Lambda^0(\boldsymbol \eta_p)\,,
+        \\
+        \frac1\beta \mathbb S \mathbf a &= \sum_p q_p w_p v_{\parallel,p} \Lambda^0(\boldsymbol \eta_p)\,.
 
     **Time discretization.** The quasi-neutrality equation is solved for :math:`\boldsymbol \phi^n` at the current
     positions (:class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve`, options
@@ -88,12 +95,17 @@ class DriftKineticParallelImplicit(Propagator):
 
     .. math::
 
-        \bar v_{\parallel,p} = v^n_{\parallel,p} - \frac{1}{\varepsilon_s} H_p \begin{pmatrix} \bar{\boldsymbol \phi}
+        \bar v_{\parallel,p} &= v^n_{\parallel,p} - \frac{1}{\varepsilon_s} H_p \begin{pmatrix} \bar{\boldsymbol \phi}
         \\ \mathbf b \end{pmatrix} - \frac{\Delta t}{2} \mu_p \mathbf c_p \cdot \hat\nabla \hat B(\bar{\boldsymbol
-        \eta}_p)\,,\quad v^{n+1}_{\parallel,p} = 2 \bar v_{\parallel,p} - v^n_{\parallel,p}\,,\quad
-        \boldsymbol \eta^{n+1}_p = \boldsymbol \eta^n_p + \Delta t\, \bar v_{\parallel,p} \mathbf c_p\,,\quad
-        \boldsymbol \phi^{n+1} = 2 \bar{\boldsymbol \phi} - \boldsymbol \phi^n\,,\quad
-        \mathbf a^{n+1} = \mathbf a^n + 2 \mathbf b
+        \eta}_p)\,,
+        \\
+        v^{n+1}_{\parallel,p} &= 2 \bar v_{\parallel,p} - v^n_{\parallel,p}\,,
+        \\
+        \boldsymbol \eta^{n+1}_p &= \boldsymbol \eta^n_p + \Delta t\, \bar v_{\parallel,p} \mathbf c_p\,,
+        \\
+        \boldsymbol \phi^{n+1} &= 2 \bar{\boldsymbol \phi} - \boldsymbol \phi^n\,,
+        \\
+        \mathbf a^{n+1} &= \mathbf a^n + 2 \mathbf b\,,
 
     (kernel :func:`~struphy.pic.pushing.kernels.push_gc_parallel_implicit.push_gc_parallel_implicit_kernels.push_gc_parallel_implicit`),
     and :math:`\delta \mathbf B` from :math:`\mathbf a^{n+1}`
