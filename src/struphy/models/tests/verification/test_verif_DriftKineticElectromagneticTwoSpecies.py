@@ -90,11 +90,12 @@ def _signal(kappa, alpha_par, bx, dt, n_steps, time_stepping="rk4"):
             alpha_par=alpha_par, poisson_solver_params=sp, ampere_solver_params=sp, mass_solver_params=sp
         )
     else:
-        props.gc_poisson.options = props.gc_poisson.Options(which_geometry=None, alpha_par=alpha_par, solver_params=sp)
-        for name in ("push_bxe", "push_bxe_e", "push_parallel", "push_parallel_e"):
-            getattr(props, name).options = getattr(props, name).Options(algo="explicit")
-        props.ohm.options = props.ohm.Options(solver_params=sp)
-        props.ampere.options = props.ampere.Options(solver_params=sp, mass_solver_params=sp)
+        props.parallel.options = props.parallel.Options(
+            alpha_par=alpha_par,
+            solver_params=SolverParameters(tol=1e-10, maxiter=1000),
+            poisson_solver_params=sp,
+            mass_solver_params=sp,
+        )
     names = list(vars(props))
     Simulation(
         model=model,
@@ -137,15 +138,16 @@ def _signal(kappa, alpha_par, bx, dt, n_steps, time_stepping="rk4"):
         # inertial Alfven wave, omega = 0.488 (the regularization changes it by 3 %)
         ("rk4", 6.0, 1.0, 0.0, 0.05, 300),
         ("split", 6.0, 1.0, 0.0, 0.05, 300),
-        # standard quasi-neutrality operator, B0 tilted against the grid (no k_perp = 0 mode), omega = 1.06
-        # (rk4 only: the split scheme is unstable for alpha_par = 0)
+        # standard quasi-neutrality operator, B0 tilted against the grid (no k_perp = 0 mode), omega = 1.06; rk4 is
+        # unstable for dt = 0.1 here (grid-scale omega_H modes), the implicit parallel step of split is not
         ("rk4", 6.0, 0.0, 0.3, 0.05, 300),
+        ("split", 6.0, 0.0, 0.3, 0.2, 75),
     ],
 )
 def test_inertial_alfven_wave(time_stepping, kappa, alpha_par, bx, dt, n_steps):
     """The frequency of the potentials (en_phi, en_A ~ cos^2(omega t)) matches the dispersion relation to 2 %; the
-    explicit RK4 step with pullback conserves the total energy up to 2 %, the first-order split scheme up to 3 %
-    (time discretization and noise)."""
+    explicit RK4 step with pullback conserves the total energy up to 2 %, the split scheme (energy-conserving
+    implicit parallel step) up to 0.1 % (the quasi-neutrality solve at the new positions)."""
     omega = _omega(kappa, alpha_par, bx)
     t, en_phi, en_a, energy_change = _signal(kappa, alpha_par, bx, dt, n_steps, time_stepping)
     omega_phi = _fit(t, en_phi / en_phi[0], (2 * omega,))[0] / 2
@@ -154,4 +156,4 @@ def test_inertial_alfven_wave(time_stepping, kappa, alpha_par, bx, dt, n_steps):
         # the magnetic energy oscillates with the same frequency
         omega_a = _fit(t, en_a / en_a.max(), (2 * omega,))[0] / 2
         assert abs(omega_a / omega - 1.0) < 0.02, (omega_a, omega)
-    assert abs(energy_change) < (2e-2 if time_stepping == "rk4" else 3e-2), energy_change
+    assert abs(energy_change) < (2e-2 if time_stepping == "rk4" else 1e-3), energy_change

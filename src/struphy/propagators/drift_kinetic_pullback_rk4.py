@@ -76,6 +76,71 @@ class DriftKineticPullbackRK4(Propagator):
     fixed :math:`f_s`) resets :math:`A^h_\parallel` to (nearly) zero, which keeps the skin term
     :math:`K n_0 A^h_\parallel` and the marker current, which nearly cancel, small (cancellation problem).
 
+    *Relation to the* :math:`v_\parallel` *formulation.* These are the equations of the model (in the physical
+    parallel velocity :math:`v_\parallel`, see :class:`~struphy.models.DriftKineticElectromagneticTwoSpecies`)
+    after the change of variables :math:`A_\parallel = A^s_\parallel + A^h_\parallel`, :math:`p_\parallel =
+    v_\parallel + A^h_\parallel/\varepsilon_s`. In the Lagrangian of the model, :math:`(A_\parallel + \varepsilon_s
+    v_\parallel)\, \mathbf b_0 = (A^s_\parallel + \varepsilon_s p_\parallel)\, \mathbf b_0` (only
+    :math:`A^s_\parallel` in the symplectic part) and :math:`\frac{v_\parallel^2}{2} = \frac{p_\parallel^2}{2} -
+    \frac{p_\parallel A^h_\parallel}{\varepsilon_s} + \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2}`, where the last
+    term is taken with the equilibrium densities :math:`n_{0,i} = n_0`, :math:`n_{0,e} = Z_i n_0 / |Z_e|`, like the
+    polarization term (polarization factor :math:`P = 1 + \frac{m_e n_{0,e}}{m_i n_{0,i}}`):
+
+    .. math::
+
+        L = &\sum_s \frac{m_s}{m_i} \int f_s \left[ \frac{1}{\varepsilon_s} \left( \mathbf A_0
+        + (A^s_\parallel + \varepsilon_s p_\parallel)\, \mathbf b_0 \right) \cdot \dot{\mathbf X}
+        - \frac{p_\parallel^2}{2} + \frac{p_\parallel A^h_\parallel}{\varepsilon_s} - \mu |B_0|
+        - \frac{\phi}{\varepsilon_s} \right] \textrm d \Omega_s
+        - \sum_s \frac{m_s}{m_i} \int n_{0,s} \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2} \,\textrm d \mathbf x
+        \\
+        &+ \frac{1}{2} \int P \frac{n_0}{|\mathbf B_0|^2} \left( |\nabla_\perp \phi|^2
+        + \alpha_\parallel |\nabla_\parallel \phi|^2 \right) \textrm d \mathbf x
+        - \frac{1}{2 \varepsilon_i^2 \kappa_i^2} \int |\nabla_\perp (A^s_\parallel + A^h_\parallel)|^2
+        \,\textrm d \mathbf x\,.
+
+    Its variations with respect to the trajectories, :math:`\phi` and :math:`A^h_\parallel` give the equations
+    above; :math:`A^s_\parallel` is not varied, the ideal Ohm's law is imposed. The current in :math:`p_\parallel`
+    exceeds the one in :math:`v_\parallel` by :math:`n_s A^h_\parallel / \varepsilon_s`; the skin term cancels this
+    excess up to :math:`(n_s - n_{0,s}) A^h_\parallel / \varepsilon_s`. Up to this term (quadratic in the
+    perturbations), terms quadratic in :math:`A^h_\parallel` and terms of order :math:`A^h_\parallel \nabla \times
+    \mathbf b_0`, the mixed system is the :math:`v_\parallel` system for any split of :math:`A_\parallel`:
+    :math:`A^h_\parallel = 0` is the :math:`v_\parallel` (symplectic) formulation, :math:`A^s_\parallel = 0` the
+    :math:`p_\parallel` (Hamiltonian) formulation. The ideal Ohm's law fixes the split: the parallel force of
+    :math:`\phi` and the inductive force of :math:`A^s_\parallel` cancel in :math:`\mathbf b_0 \cdot \mathbf E^*_s`,
+    and :math:`A^h_\parallel` stays small. The energy
+
+    .. math::
+
+        W = &\sum_s \frac{m_s}{m_i} \iiint f_s B^*_\parallel \left( \frac{p_\parallel^2}{2}
+        - \frac{p_\parallel A^h_\parallel}{\varepsilon_s} + \mu |B_0| \right)
+        \textrm d p_\parallel \textrm d \mu \,\textrm d \mathbf x
+        + \sum_s \frac{m_s}{m_i} \int n_{0,s} \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2} \,\textrm d \mathbf x
+        \\
+        &+ \frac{1}{2} \int P \frac{n_0}{|\mathbf B_0|^2} \left( |\nabla_\perp \phi|^2
+        + \alpha_\parallel |\nabla_\parallel \phi|^2 \right) \textrm d \mathbf x
+        + \frac{1}{2 \varepsilon_i^2 \kappa_i^2} \int |\nabla_\perp (A^s_\parallel + A^h_\parallel)|^2
+        \,\textrm d \mathbf x
+
+    (static, uniform :math:`\mathbf B_0`, periodic boundaries) is conserved up to a term cubic in the
+    perturbations, since the ideal Ohm's law is imposed and not variational,
+    :math:`\frac{\textrm d W}{\textrm d t} = \sum_s \frac{m_s}{m_i \varepsilon_s^2} \int (n_s - n_{0,s})
+    A^h_\parallel \partial_t A^s_\parallel \,\textrm d \mathbf x`; the pullback changes :math:`W` by the cubic term
+    :math:`\sum_s \frac{m_s}{m_i} \int (n_s - n_{0,s}) \frac{(A^h_\parallel)^2}{2 \varepsilon_s^2} \textrm d
+    \mathbf x`. The model's scalars are :math:`W` at :math:`A^h_\parallel = 0`.
+
+    *Why mixed variables (explicit schemes only).* In the :math:`v_\parallel` formulation the parallel force contains
+    :math:`\partial_t A_\parallel`, which an explicit scheme cannot evaluate without an extra (implicit) equation; the
+    :math:`p_\parallel` formulation avoids it, but its skin term with the equilibrium density and the marker current
+    nearly cancel (cancellation problem, noise amplified by :math:`m_i/m_e`). The mixed variables with the ideal Ohm's
+    law and the pullback keep :math:`A^h_\parallel`, hence the cancellation error, small, and need no
+    :math:`\partial_t A_\parallel` beyond :math:`\partial_t A^s_\parallel = -\mathbf b_0 \cdot \nabla \phi`. The split
+    of :math:`A_\parallel` is a choice of representation, the physical state does not depend on it up to the terms
+    above. An implicit scheme
+    in :math:`v_\parallel` needs none of this, see
+    :class:`~struphy.propagators.drift_kinetic_parallel_implicit.DriftKineticParallelImplicit`
+    (``time_stepping="split"`` of the model).
+
     **Semi-discrete problem.** :math:`\boldsymbol \phi, \mathbf a^s, \mathbf a^h \in \mathbb R^{N_0}` are the
     coefficients in :math:`V^0_h`, the markers :math:`(\boldsymbol \eta_p, p_{\parallel,p}, \mu_p, w_p)`:
 
@@ -102,9 +167,7 @@ class DriftKineticPullbackRK4(Propagator):
     :math:`\mathbf b_0 \cdot \nabla \phi`. The first two systems are solved with
     :class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve` (without adiabatic electrons,
     ``which_geometry=None``) and :class:`~struphy.propagators.utils.ParallelAmpereSolver`, the projection with
-    :class:`~struphy.propagators.utils.ParallelGradientProjection` (the same building blocks as the split
-    propagators :class:`~struphy.propagators.ideal_ohm_apar.IdealOhmApar` and
-    :class:`~struphy.propagators.parallel_ampere_pullback.ParallelAmperePullback`). The markers move with the
+    :class:`~struphy.propagators.utils.ParallelGradientProjection`. The markers move with the
     kernel :func:`~struphy.pic.pushing.kernels.push_gc_em_pullback_stage.push_gc_em_pullback_stage_kernels.push_gc_em_pullback_stage`,
     which evaluates :math:`\partial_t A^s_\parallel` as the spline of :math:`\dot{\mathbf a}^s`. The skin term uses
     the density :math:`n_0` of the MHD equilibrium: the background densities of the species must be :math:`n_0`

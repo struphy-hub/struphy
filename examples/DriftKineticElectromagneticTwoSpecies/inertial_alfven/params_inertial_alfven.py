@@ -1,5 +1,6 @@
 """Inertial Alfvén wave of a cold ion-electron plasma with the DriftKineticElectromagneticTwoSpecies model
-(potentials phi and A_par, mixed variables with pullback, explicit RK4). `--kappa` sets beta, `--alpha-par` the
+(potentials phi and A_par). `--time-stepping` selects the energy-conserving split scheme in v_par with an implicit
+parallel step (default) or explicit RK4 in mixed variables with pullback; `--kappa` sets beta, `--alpha-par` the
 regularization of the quasi-neutrality operator."""
 
 import argparse
@@ -29,8 +30,8 @@ parser.add_argument(
 parser.add_argument(
     "--time-stepping",
     choices=("rk4", "split"),
-    default="rk4",
-    help="Time discretization: explicit RK4 for all unknowns, or first-order operator splitting (needs alpha_par > 0).",
+    default="split",
+    help="Time discretization: explicit RK4 for all unknowns, or energy-conserving splitting with an implicit parallel step.",
 )
 parser.add_argument("--dt", type=float, default=0.05, help="Time step.")
 parser.add_argument("--tend", type=float, default=30.0, help="End time.")
@@ -171,9 +172,7 @@ props = model.propagators
 if args.time_stepping == "rk4":
     props.pullback.options = props.pullback.Options(alpha_par=args.alpha_par)
 else:
-    props.gc_poisson.options = props.gc_poisson.Options(which_geometry=None, alpha_par=args.alpha_par)
-    for push in (props.push_bxe, props.push_bxe_e, props.push_parallel, props.push_parallel_e):
-        push.options = push.Options(algo="explicit")
+    props.parallel.options = props.parallel.Options(alpha_par=args.alpha_par)
 
 # ------------------
 # Initial conditions
