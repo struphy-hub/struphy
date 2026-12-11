@@ -1235,7 +1235,7 @@ You can now launch a simulation with 'python params_{self.__class__.__name__}.py
     @classmethod
     def from_dict(cls, dct) -> "StruphyModel":
         """Deserialize a model from :meth:`to_dict`."""
-        from struphy.models.utils import get_model_by_name
+        from struphy.models.utils import get_model_by_name, renamed_model_name
         from struphy.particles.parameters import (
             BoundaryParameters,
             LoadingParameters,
@@ -1245,13 +1245,19 @@ You can now launch a simulation with 'python params_{self.__class__.__name__}.py
             WeightsParameters,
         )
 
-        model_cls = get_model_by_name(dct["model"])
-        params = {}
-        for key, value in dct.get("params", {}).items():
-            if isinstance(value, dict) and set(value) == {"BaseUnits"}:
-                value = BaseUnits.from_dict(value["BaseUnits"])
-            params[model_cls._renamed_params.get(key, key)] = value
-        _drop_removed_model_flags(dct["model"], params)
+        params = dict(dct.get("params", {}))
+        # models replaced by an ideal model and its dissipative child, chosen with the removed flags
+        model_name = renamed_model_name(dct["model"], params)
+        model_cls = get_model_by_name(model_name)
+        params = {
+            model_cls._renamed_params.get(key, key): (
+                BaseUnits.from_dict(value["BaseUnits"])
+                if isinstance(value, dict) and set(value) == {"BaseUnits"}
+                else value
+            )
+            for key, value in params.items()
+        }
+        _drop_removed_model_flags(model_name, params)
         model = model_cls(**params)
 
         parameter_types = {

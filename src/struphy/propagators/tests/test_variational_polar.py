@@ -11,19 +11,20 @@ from feectools.linalg.block import BlockVector
 from struphy import DerhamOptions, EnvironmentOptions, Simulation, Time, domains, equils, grids, models
 from struphy.feec.variational_utilities import L2PressureTransportOperator, L2TransportOperator, NormalizedInverse
 from struphy.initial import perturbations
-from struphy.models import VariationalLinearMHD, VariationalMHD_with_q, VariationalPerturbativeMHD
+from struphy.models import VariationalLinearMHD, VariationalPerturbativeMHD, ViscoResistiveMHDWithQ
 from struphy.propagators.variational_linear_sound_evolve import VariationalLinearSoundEvolve
 
 # relative change of the energy over the steps below: about 1e-8 with the polar coefficients in the evaluation of the
 # spline functions, about 2e-7 without (issue #921); measured with the default solver and Newton tolerances of the
-# propagators of VariationalMHD_with_q, which bound the energy error and must stay well below this tolerance
+# propagators of ViscoResistiveMHDWithQ, which bound the energy error and must stay well below this tolerance
 ENERGY_TOL = 5e-8
 
 
 def test_variational_mhd_with_q_polar(mpi_out_folder):
-    """The nonlinear variational MHD model (with q = sqrt(p)) on a polar cylinder (C1 polar splines, no hole) with a
-    screw pinch: the velocity changes and the energy is conserved."""
-    model = VariationalMHD_with_q()
+    """The nonlinear variational MHD model with q = sqrt(p) (ViscoResistiveMHDWithQ, zero viscosity and resistivity)
+    on a polar cylinder (C1 polar splines, no hole) with a screw pinch: the velocity changes and the energy is
+    conserved."""
+    model = ViscoResistiveMHDWithQ()
     sim = Simulation(
         model=model,
         env=EnvironmentOptions(out_folders=mpi_out_folder, sim_folder="variational_polar"),
@@ -34,7 +35,7 @@ def test_variational_mhd_with_q_polar(mpi_out_folder):
         derham_opts=DerhamOptions(degree=(2, 2, 1), bcs=(("free", "dirichlet"), None, None), polar_splines=True),
     )
     for comp, (ls, ms) in enumerate((((1,), (1,)), ((1,), (2,)), ((2,), (1,)))):
-        model.mhd.velocity.add_perturbation(
+        model.fluid.velocity.add_perturbation(
             perturbations.ModesCos(ls=ls, ms=ms, amps=(1e-3,), comp=comp, given_in_basis="physical")
         )
     sim.allocate()
@@ -44,12 +45,12 @@ def test_variational_mhd_with_q_polar(mpi_out_folder):
         return float(np.squeeze(model.scalars.host_value("en_tot")))
 
     en0 = energy()
-    u0 = model.mhd.velocity.spline.vector.copy()
+    u0 = model.fluid.velocity.spline.vector.copy()
     for _ in range(3):
         for prop in vars(model.propagators).values():
             prop(0.02)
     en1 = energy()
-    du = model.mhd.velocity.spline.vector - u0
+    du = model.fluid.velocity.spline.vector - u0
     assert du.inner(du) > 0.0
     assert abs(en1 - en0) / en0 < ENERGY_TOL, f"relative energy change {abs(en1 - en0) / en0:.2e}"
 

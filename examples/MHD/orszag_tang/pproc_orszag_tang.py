@@ -58,7 +58,7 @@ def main(path_out=DEFAULT_OUTPUT, save_figs=True):
     print(f"max |div B|:                {float(np.max(np.abs(sc['tot_div_B']))):.3e}")
 
     fig, axs = plt.subplots(2, 1, sharex=True)
-    for name in ("en_U", "en_mag", "en_thermo"):
+    for name in ("en_U", "en_B", "en_thermo"):
         axs[0].plot(sc.t, sc[name], label=name)
     axs[0].set(ylabel="energy")
     axs[0].legend()
@@ -70,8 +70,8 @@ def main(path_out=DEFAULT_OUTPUT, save_figs=True):
     save({"energies": fig})
 
     # density, pressure and |B| in the (x, y) plane at the first, middle and last saved time
-    rho = run.evaluate("mhd/density", t=snapshots, eta3=0.5, representation="0")
-    s = run.evaluate("mhd/entropy", t=snapshots, eta3=0.5, representation="0")
+    rho = run.evaluate("fluid/density", t=snapshots, eta3=0.5, representation="0")
+    s = run.evaluate("fluid/entropy", t=snapshots, eta3=0.5, representation="0")
     b = run.evaluate("em_fields/b_field", t=snapshots, eta3=0.5, representation="v")
     absB = np.sqrt((b**2).sum("component"))
     # pressure of the entropy formulation, p = (gamma - 1) rho^gamma exp(s / rho)

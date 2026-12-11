@@ -1,9 +1,9 @@
 {
- "case": "VariationalMHD_with_p",
+ "case": "MHDWithP",
  "ranks": {
   "1": {
-   "commit": "e6f39429",
-   "date": "2026-10-30",
+   "commit": "dcd2ba1cf",
+   "date": "2026-12-09",
    "values": {
     "time": [
      0.0,
@@ -17,17 +17,17 @@
      1.5000000000000002,
      1.5000000000000004
     ],
+    "scalar/en_B": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
     "scalar/en_U": [
      0.0,
      7.887901489169446e-07,
      3.104596634902448e-06,
      6.72575186211413e-06
-    ],
-    "scalar/en_mag": [
-     0.0,
-     0.0,
-     0.0,
-     0.0
     ],
     "scalar/en_thermo": [
      2.2500000000000004,
@@ -48,16 +48,16 @@
      0.0
     ],
     "feec/em_fields/b_field": 0.0,
-    "feec/mhd/density": 0.09682459239436798,
-    "feec/mhd/velocity": 0.05298766410395892,
-    "feec/mhd/pressure": 0.09682631201089668,
+    "feec/fluid/density": 0.09682459239436798,
+    "feec/fluid/velocity": 0.05298766410395892,
+    "feec/fluid/pressure": 0.09682631201089668,
     "feec/diagnostics/div_u": 0.002247086809119648,
     "feec/diagnostics/u2": 0.0023307398953711102
    }
   },
   "2": {
-   "commit": "e6f39429",
-   "date": "2026-10-30",
+   "commit": "dcd2ba1cf",
+   "date": "2026-12-09",
    "values": {
     "time": [
      0.0,
@@ -71,17 +71,17 @@
      1.5000000000000007,
      1.5000000000000007
     ],
+    "scalar/en_B": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
     "scalar/en_U": [
      0.0,
      7.88790148916944e-07,
      3.104596634902449e-06,
      6.725751862114128e-06
-    ],
-    "scalar/en_mag": [
-     0.0,
-     0.0,
-     0.0,
-     0.0
     ],
     "scalar/en_thermo": [
      2.250000000000002,
@@ -102,9 +102,9 @@
      0.0
     ],
     "feec/em_fields/b_field": 0.0,
-    "feec/mhd/density": 0.09682459239436803,
-    "feec/mhd/velocity": 0.05298766410395893,
-    "feec/mhd/pressure": 0.09682631201089671,
+    "feec/fluid/density": 0.09682459239436803,
+    "feec/fluid/velocity": 0.05298766410395893,
+    "feec/fluid/pressure": 0.09682631201089671,
     "feec/diagnostics/div_u": 0.002247086809119649,
     "feec/diagnostics/u2": 0.0023307398953711107
    }
