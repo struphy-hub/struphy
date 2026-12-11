@@ -306,9 +306,10 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
 
         .. math::
 
-            \mathbf E^*_s = -\nabla \phi - \frac{\partial A_\parallel}{\partial t} \mathbf b_0
-            - \varepsilon_s \mu \nabla |B_0|\,,\qquad
-            \mathbf B^*_s = \mathbf B_0 + \nabla A_\parallel \times \mathbf b_0
+            \mathbf E^*_s &= -\nabla \phi - \frac{\partial A_\parallel}{\partial t} \mathbf b_0
+            - \varepsilon_s \mu \nabla |B_0|\,,
+            \\
+            \mathbf B^*_s &= \mathbf B_0 + \nabla A_\parallel \times \mathbf b_0
             + \varepsilon_s v_\parallel \nabla \times \mathbf b_0\,,\qquad
             B^*_{\parallel,s} = \mathbf b_0 \cdot \mathbf B^*_s\,.
 
