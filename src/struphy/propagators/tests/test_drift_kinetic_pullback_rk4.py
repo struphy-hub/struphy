@@ -42,6 +42,7 @@ def _model(kappa=6.0, alpha_par=1.0, b0=(0.0, 1.0), amp=1e-2):
         mass_number=1.0,
         mass_number_e=1.0 / MASS_RATIO,
         epsilon_e=-EPSILON / MASS_RATIO,
+        time_stepping="rk4",
     )
     cold = dict(vth_para=(VTH, None), vth_perp=(VTH, None), B0=1.0)
     for species in (model.kinetic_ions, model.kinetic_electrons):
