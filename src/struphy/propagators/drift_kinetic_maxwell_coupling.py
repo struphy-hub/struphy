@@ -10,6 +10,7 @@ from line_profiler import profile
 from maybempi import MPI
 
 from struphy.feec import preconditioner
+from struphy.feec.mass import fused_mass_operator
 from struphy.io.options import OptionsBase
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable
@@ -265,6 +266,22 @@ class DriftKineticMaxwellCoupling(Propagator):
     :math:`\mathbf b_0`), the weights are approximated by separable shapes; this breaks the cancellation between the
     blocks of :math:`\Pi^\top \mathbb M_E \Pi`, and the correction gains much less (e.g. a factor 2 in the
     iterations in a slightly deformed Colella mapping).
+
+    **Inner iterations** (``parallel_inner_iters > 0``). The correction then solves the parallel problem
+    :math:`\Pi^\top S_\textnormal{m} \Pi\, \mathbf w = \Pi^\top \mathbf r` approximately in every application,
+    with ``pcg`` preconditioned by :math:`K` to the relative tolerance ``parallel_inner_tol``
+    (:class:`~struphy.feec.preconditioner.InexactInverse`), where :math:`S_\textnormal{m} = \mathbb M_E +
+    \frac{\Delta t^2}{4} ( c_1\, \mathbb C^\top \mathbb M_2 \mathbb C + \sum_s c_{2,s} c_{3,s} \bar n_s\,
+    \mathbb M_1^\parallel )` is the model Schur operator (without markers, so the inner iterations are cheap).
+    This reduces the outer iterations strongly also in curved mappings and tokamak geometry, where :math:`K` alone is
+    not accurate (e.g. 124 instead of 1072 at :math:`\Delta t = 10^{-3}` in a torus with :math:`R_0/a = 4`,
+    :math:`16 \times 32 \times 8` cells, 10 inner iterations to the relative tolerance 0.1). But :math:`K` is only
+    a moderate preconditioner of the parallel problem there, and an inner iteration (with :math:`\Pi`,
+    :math:`\Pi^\top` and :math:`S_\textnormal{m}`) costs about half an application of the Schur operator at 20
+    markers per cell: in that example the solve is 1.7 times faster than with the stiffness preconditioner alone,
+    and slower at :math:`\Delta t = 10^{-2}`. The gain grows with the number of markers per cell. The
+    preconditioner changes between applications, so the outer solver must be flexible: ``solver="fcg"`` (flexible
+    CG, without the :math:`E \times B` current) or ``solver="fgmres"``.
     """
 
     class Variables:
@@ -380,10 +397,13 @@ class DriftKineticMaxwellCoupling(Propagator):
 
         solver : OptsSolver, default="pbicgstab"
             Iterative solver of the Schur system, passed to ``feectools.linalg.solvers.inverse``. The symmetric
-            solvers ``"pcg"`` and ``"cg"`` need ``exb_current=False``.
+            solvers ``"pcg"``, ``"cg"`` and ``"fcg"`` need ``exb_current=False``. The flexible solvers ``"fcg"``
+            (flexible CG) and ``"fgmres"`` (flexible GMRES) accept a preconditioner that changes between
+            applications, as with ``parallel_inner_iters > 0``.
 
         precond : OptsPrecond, default="StiffnessPreconditioner"
-            Preconditioner of the Schur system (only for ``"pcg"`` and ``"pbicgstab"``; set to ``None`` otherwise).
+            Preconditioner of the Schur system (only for ``"pcg"``, ``"pbicgstab"``, ``"fcg"`` and ``"fgmres"``; set
+            to ``None`` otherwise).
 
             - ``"StiffnessPreconditioner"``: :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` with
               ``derivative="curl"`` for the stabilized curl-curl approximation of the Schur operator (see the class
@@ -404,6 +424,20 @@ class DriftKineticMaxwellCoupling(Propagator):
             :math:`\mathbf 1^\top \mathbb A_\parallel \mathbf 1 / \mathbf 1^\top \mathbb M_1^\parallel \mathbf 1` at
             the setup (a density average). With two species, one value per species (the given ``n_ref`` for both),
             entering as :math:`\sum_s c_{2,s} c_{3,s} \bar n_s` in the preconditioner.
+
+        parallel_inner_iters : int, default=0
+            Only for ``precond="ParallelCorrection"``: maximum number of inner iterations (``pcg`` preconditioned
+            with the Kronecker approximation :math:`K`) for the parallel problem :math:`\Pi^\top S_\textnormal{m}
+            \Pi\, \mathbf w = \Pi^\top \mathbf r` in each application of the preconditioner (see the class
+            docstring). ``0`` applies :math:`K` once (no inner iteration). With inner iterations the preconditioner
+            changes between applications: use ``solver="fcg"`` (without the :math:`E \times B` current) or
+            ``solver="fgmres"``. For curved mappings and varying :math:`\mathbf b_0` (e.g. tokamaks), where
+            :math:`K` alone is not accurate, this reduces the outer iterations strongly; each inner iteration costs
+            about half to one application of the Schur operator at 10-20 markers per cell, so it pays off at small
+            time steps and many markers per cell (see the class docstring).
+
+        parallel_inner_tol : float, default=1e-2
+            Relative tolerance of the inner iterations (see ``parallel_inner_iters``).
 
         matrix_free : bool, default=False
             Apply the particle matrices :math:`\mathbb A_\parallel` and :math:`\mathbb S` matrix-free, with their
@@ -426,7 +460,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         """
 
         # specific literals
-        OptsSolver = Literal["pbicgstab", "bicgstab", "gmres", "pcg", "cg"]
+        OptsSolver = Literal["pbicgstab", "bicgstab", "gmres", "pcg", "cg", "fcg", "fgmres"]
         OptsAlgo = Literal["implicit", "explicit"]
         OptsPrecond = Literal[
             "StiffnessPreconditioner",
@@ -447,6 +481,8 @@ class DriftKineticMaxwellCoupling(Propagator):
         precond: OptsPrecond = "StiffnessPreconditioner"
         solver_params: SolverParameters = None
         n_ref: float = None
+        parallel_inner_iters: int = 0
+        parallel_inner_tol: float = 1e-2
         matrix_free: bool = False
         initial_projection: bool = True
         algo: OptsAlgo = "implicit"
@@ -483,10 +519,24 @@ class DriftKineticMaxwellCoupling(Propagator):
             assert isinstance(self.matrix_free, bool)
             assert isinstance(self.initial_projection, bool)
             if self.exb_current:
-                assert self.solver not in ("pcg", "cg"), (
+                assert self.solver not in ("pcg", "cg", "fcg"), (
                     f'solver="{self.solver}" needs a symmetric system: use a general solver or exb_current=False.'
                 )
-            if self.solver not in ("pcg", "pbicgstab") and self.precond is not None:
+            assert (
+                isinstance(self.parallel_inner_iters, int)
+                and not isinstance(self.parallel_inner_iters, bool)
+                and self.parallel_inner_iters >= 0
+            ), f"parallel_inner_iters must be an int >= 0, got {self.parallel_inner_iters}."
+            assert 0.0 < self.parallel_inner_tol < 1.0, (
+                f"parallel_inner_tol must be in (0, 1), got {self.parallel_inner_tol}."
+            )
+            if self.parallel_inner_iters > 0:
+                assert self.precond == "ParallelCorrection", "parallel_inner_iters needs precond='ParallelCorrection'."
+                assert self.solver in ("fcg", "fgmres"), (
+                    f'parallel_inner_iters > 0 changes the preconditioner between applications: use solver="fcg" or '
+                    f'"fgmres", got "{self.solver}".'
+                )
+            if self.solver not in ("pcg", "pbicgstab", "fcg", "fgmres") and self.precond is not None:
                 logger.warning(f'solver="{self.solver}" takes no preconditioner; ignoring precond="{self.precond}".')
                 self.precond = None
 
@@ -699,6 +749,9 @@ class DriftKineticMaxwellCoupling(Propagator):
             self._ME = self._lam2 * self._M1
         else:
             self._ME = self._chi * M_pol
+        # M_E for applying it (one fused mass matrix instead of one per term); the preconditioners read the weights of
+        # the terms of self._ME
+        self._ME_apply = fused_mass_operator(self._ME, name="M_E")
 
         # reference density for the stiffness preconditioner, per species: density average of the parallel particle
         # matrix
@@ -829,21 +882,21 @@ class DriftKineticMaxwellCoupling(Propagator):
             # counterpart
             kwargs = dict(self._solver_kwargs)
             if self._exb:
-                self._kick_op = self._ME
-                self._kick_rhs_op = self._ME
+                self._kick_op = self._ME_apply
+                self._kick_rhs_op = self._ME_apply
                 for c2, S in zip(self._c2s, self._Ss):
                     self._kick_op = self._kick_op + (dt * c2 / 4) * S
                     self._kick_rhs_op = self._kick_rhs_op - (dt * c2 / 4) * S
                 self._solver = inverse(self._kick_op, "pbicgstab", pc=self._kick_pc, **kwargs)
             else:
-                self._kick_op = self._ME
-                self._kick_rhs_op = self._ME
-                self._solver = inverse(self._ME, "pcg", pc=self._kick_pc, **kwargs)
+                self._kick_op = self._ME_apply
+                self._kick_rhs_op = self._ME_apply
+                self._solver = inverse(self._ME_apply, "pcg", pc=self._kick_pc, **kwargs)
             self._skews = [0.0] * len(self._species_vars)  # A_lam = A_par (assembled, without the E x B current)
             self._schur_dt = dt
             return
 
-        schur = self._ME + (dt**2 * self._c1 / 4) * self._curl_curl
+        schur = self._ME_apply + (dt**2 * self._c1 / 4) * self._curl_curl
         if self._matrix_free:
             for c2, c3, A_par, S in zip(self._c2s, self._c3s, self._A_pars, self._Ss):
                 schur = schur + (dt**2 * c2 * c3 / 4) * A_par
@@ -908,6 +961,16 @@ class DriftKineticMaxwellCoupling(Propagator):
             mid=[(dt**2 * self._c1 / 4) * self.mass_ops.M1perp, self._ME],
             mid_offdiagonal=True,
         )
+        if self.options.parallel_inner_iters > 0:
+            # inner pcg on the parallel Galerkin operator of the (marker-free) model Schur operator, preconditioned
+            # with K, to a relative tolerance
+            # the mass matrices of S_m fused into one (M_E + stab_coeff M1para), plus the curl-curl operator
+            S_mass = fused_mass_operator(self._ME_apply + stab_coeff * self.mass_ops.M1para, name="M_E_par")
+            S_model = S_mass + (dt**2 * self._c1 / 4) * self._curl_curl
+            G = self._Pi_par_T @ S_model @ self._Pi_par
+            K = preconditioner.InexactInverse(
+                G, pc=K, rtol=self.options.parallel_inner_tol, maxiter=self.options.parallel_inner_iters
+            )
         return preconditioner.AuxiliarySpacePreconditioner(P0, [(self._Pi_par, self._Pi_par_T, K)])
 
     def energies(self) -> tuple[float, float, float]:
@@ -922,7 +985,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         for var, c2, c3 in zip(self._species_vars, self._c2s, self._c3s):
             energy_f += c2 / c3 * self._kinetic_sum(var.particles)
 
-        energy_e = 0.5 * e.inner(self._ME.dot(e, out=self._e_tmp))
+        energy_e = 0.5 * e.inner(self._ME_apply.dot(e, out=self._e_tmp))
         energy_b = self._c1 / 2 * b.inner(self._M2.dot(b, out=self._b_tmp))
         return energy_e, energy_b, energy_f
 
@@ -978,7 +1041,7 @@ class DriftKineticMaxwellCoupling(Propagator):
             self._e_tmp *= c2
             rhs -= self._e_tmp
         rhs *= dt / 2
-        rhs += self._ME.dot(en, out=self._e_tmp)
+        rhs += self._ME_apply.dot(en, out=self._e_tmp)
 
         e_mid = self._solver.dot(rhs, out=self._e_mid)
         e_mid.update_ghost_regions()

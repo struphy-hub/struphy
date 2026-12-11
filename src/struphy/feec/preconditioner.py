@@ -33,6 +33,7 @@ from scope_profiler import ProfileManager
 from struphy.feec.kronecker_block import KroneckerBlockOperator
 from struphy.feec.linear_operators import BoundaryOperator
 from struphy.feec.mass import WeightedAverageProjection, WeightedMassOperator, WeightedMassOperators
+from struphy.feec.mass import mass_terms as _mass_terms
 from struphy.polar.basic import PolarDerhamSpace
 from struphy.polar.kron_2dx1d import (
     ILU_DROP_TOL,
@@ -2235,6 +2236,107 @@ class AuxiliarySpacePreconditioner(LinearOperator):
         return self
 
 
+class InexactInverse(LinearOperator):
+    r"""
+    Approximate inverse of a symmetric positive-definite operator :math:`A` by an iterative solve to a **relative**
+    tolerance: ``dot(r)`` returns :math:`\mathbf w` with :math:`\| A \mathbf w - \mathbf r \| \leq`
+    ``rtol`` :math:`\| \mathbf r \|` (or after ``maxiter`` iterations), starting from zero. Used as an inner solve
+    inside a preconditioner (e.g. the auxiliary space of :class:`AuxiliarySpacePreconditioner`). Since the result
+    depends nonlinearly on :math:`\mathbf r`, the outer solver must be flexible (``"fcg"`` or ``"fgmres"``).
+
+    Parameters
+    ----------
+    A : LinearOperator
+        The operator to invert (symmetric positive definite for ``solver="pcg"``).
+
+    pc : LinearOperator | None
+        Preconditioner of the inner solve.
+
+    rtol : float
+        Relative tolerance (the feectools solvers use an absolute one: the right-hand side is normalized).
+
+    maxiter : int
+        Maximum number of inner iterations.
+
+    solver : str
+        Inner solver, passed to ``feectools.linalg.solvers.inverse`` (default ``"pcg"``).
+    """
+
+    def __init__(
+        self, A: LinearOperator, pc: LinearOperator | None = None, rtol: float = 1e-2, maxiter: int = 20, solver="pcg"
+    ):
+        from feectools.linalg.solvers import inverse
+
+        assert A.domain == A.codomain
+        assert 0.0 < rtol < 1.0, f"rtol must be in (0, 1), got {rtol}."
+        self._A = A
+        self._space = A.domain
+        self._rtol = rtol
+        kwargs = dict(tol=rtol, maxiter=maxiter, recycle=False)
+        if pc is not None:
+            kwargs["pc"] = pc
+        self._solver = inverse(A, solver, **kwargs)
+        self._rhs = self._space.zeros()
+        self._calls = 0
+        self._iterations = 0
+
+    @property
+    def domain(self) -> VectorSpace:
+        return self._space
+
+    @property
+    def codomain(self) -> VectorSpace:
+        return self._space
+
+    @property
+    def dtype(self):
+        return self._space.dtype
+
+    @property
+    def calls(self) -> int:
+        """Number of applications since the last :meth:`reset_counters`."""
+        return self._calls
+
+    @property
+    def iterations(self) -> int:
+        """Total number of inner iterations since the last :meth:`reset_counters`."""
+        return self._iterations
+
+    def reset_counters(self) -> None:
+        """Reset :attr:`calls` and :attr:`iterations`."""
+        self._calls = 0
+        self._iterations = 0
+
+    def tosparse(self):
+        raise NotImplementedError
+
+    def toarray(self):
+        raise NotImplementedError
+
+    def dot(self, v: Vector, out: Vector | None = None) -> Vector:
+        r"""Approximately solve :math:`A \mathbf w = \mathbf v` (relative tolerance ``rtol``)."""
+        assert v.space == self._space
+        if out is None:
+            out = self._space.zeros()
+        assert out.space == self._space
+        norm = float(xp.sqrt(xp.real(v.inner(v))))
+        if norm == 0.0:
+            # zero (also if out held NaN): the buffer only ever holds finite values
+            self._rhs *= 0.0
+            return self._rhs.copy(out=out)
+        v.copy(out=self._rhs)
+        self._rhs *= 1.0 / norm
+        self._solver.dot(self._rhs, out=out)
+        out *= norm
+        self._calls += 1
+        self._iterations += int(self._solver.get_info()["niter"])
+        return out
+
+    def transpose(self, conjugate: bool = False) -> InexactInverse:
+        """Symmetric for a symmetric A (and preconditioner), up to the inexact solve."""
+        return self
+
+
 class ShearAlfvenSchurPreconditioner:
     r"""
     Kronecker (fast diagonalization) preconditioner of the Schur operator of the implicit shear Alfven step,
@@ -3258,17 +3360,6 @@ def _resolve_mass_operator(mass_ops: WeightedMassOperators, spec, default: Linea
         return getattr(mass_ops, spec)
     assert isinstance(spec, LinearOperator), f"Expected a name or a LinearOperator, got {type(spec).__name__}."
     return spec
-
-
-def _mass_terms(op: LinearOperator) -> list[tuple[float, WeightedMassOperator]]:
-    """``op`` (a WeightedMassOperator, or a sum or multiple of such) as list of ``(coefficient, operator)``."""
-    if isinstance(op, WeightedMassOperator):
-        return [(1.0, op)]
-    if isinstance(op, ScaledLinearOperator):
-        return [(op.scalar * c, t) for c, t in _mass_terms(op.operator)]
-    if isinstance(op, SumLinearOperator):
-        return [term for a in op.addends for term in _mass_terms(a)]
-    raise TypeError(f"Expected a WeightedMassOperator or a sum/multiple of such, got {type(op).__name__}.")
 
 
 def _terms_matrix(terms: list[tuple[float, WeightedMassOperator]]) -> LinearOperator:
