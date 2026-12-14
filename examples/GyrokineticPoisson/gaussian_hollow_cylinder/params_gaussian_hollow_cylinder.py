@@ -27,7 +27,7 @@ parser.add_argument(
 parser.add_argument("--sim-folder", default="sim_1", help="Name of the output folder.")
 parser.add_argument(
     "--precond",
-    default="None",
+    default="StiffnessPreconditioner",
     choices=["None", "MultiGrid", "StiffnessPreconditioner"],
     help="Name of the preconditioner (None for no preconditioner).",
 )

@@ -27,7 +27,7 @@ VARIANTS = {
         "poisson_hollow_torus_strong_scaling",
         "Poisson on hollow torus strong scaling test, no preconditioner",
         "Strong scaling of the Poisson model with manufactured solution on a full hollow torus (HollowTorus, a1=1e-2, a2=1, R0=4), solved with unpreconditioned CG.",
-        [],
+        ["--precond", "None"],
     ),
     "multigrid": (
         "poisson_hollow_torus_strong_scaling_multigrid",
