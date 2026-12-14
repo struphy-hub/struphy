@@ -627,7 +627,10 @@ class ImplicitDiffusion(Propagator):
     def resolved_precond(self) -> str | None:
         """The name of the preconditioner that is used: ``precond``, or for ``precond="auto"``
         ``"StiffnessPreconditioner"`` if the solver takes a preconditioner (``"pcg"``, ``"pcg_sr"``) and there is a
-        diffusion term (``diffusion_mat`` not None), else ``None``."""
+        diffusion term (``diffusion_mat`` not None), else ``None``. Also ``None`` on the CuPy backend (the Kronecker
+        inverse of the stiffness preconditioner is not device-ready yet, so an explicit
+        ``precond="StiffnessPreconditioner"`` fails there) and for a nearly singular system without compatibility
+        projection (see :meth:`_incompatible_near_singular`)."""
         precond = self.options.precond
         if precond != "auto":
             return precond
