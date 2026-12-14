@@ -3,7 +3,8 @@
 Run as ``python pproc_diocotron.py [sim_1 sim_2 ...] [flags of params_diocotron.py] [--show]`` to compare several
 runs; with more than one folder only the growth-rate comparison is made. The figures are written into
 ``<sim_folder>/results`` of the (first) run, where the profiling packaging picks them up and uploads them with the
-run (``--show`` shows them instead): the growth of the electrostatic energy, the equilibrium profiles, the standard
+run (``--show`` shows them instead): the azimuthal Fourier modes of phi with the fitted growth rate of the l = 4
+mode, the electrostatic energy, the equilibrium profiles, the standard
 plots of the examples (slices in the physical planes and 3D views of phi) and the snapshots of the products below
 at the first, middle and last saved time, and the marker trajectories.
 """
@@ -14,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import pyvista as pv
+import xarray as xr
 from matplotlib import pyplot as plt
 
 from struphy import Output
@@ -31,9 +33,15 @@ import params_diocotron as params  # noqa: E402
 
 DEFAULT_OUTPUT = Path(params.args.out_folder) / params.args.sim_folder
 
-# scalar whose exponential growth rate is fitted, and the fit window in Struphy time units
-FIT_QUANTITY = "en_phi"
-FIT_WINDOW = (0.0, 42.0)
+# Growth rate: exponential fit of the amplitude of the azimuthal Fourier mode MODE of phi on the circle r = FIT_RADIUS,
+# in the linear phase FIT_WINDOW (Struphy time units). Linear theory (step profile, walls at r = 1 and 10): 0.192.
+# (en_phi is not suited for the fit: it contains the constant energy of the equilibrium field and a term linear in
+# the perturbation.)
+MODE = 4
+FIT_RADIUS = 4.5
+FIT_WINDOW = (15.0, 35.0)
+GAMMA_THEORY = 0.192
+N_THETA = 128
 
 SHOW_EQUIL_PROFILE = True
 
@@ -83,6 +91,15 @@ def fit_growth(series, window=(None, None)):
     return rate, intercept, time[mask]
 
 
+def phi_modes(run):
+    """Amplitudes of the azimuthal Fourier modes of phi on the circle r = FIT_RADIUS (z = 0), shape (time, mode)."""
+    a1, a2 = params.domain.params["a1"], params.domain.params["a2"]
+    eta2 = np.linspace(0.0, 1.0, N_THETA, endpoint=False)
+    phi = run.evaluate("em_fields/phi", eta1=[(FIT_RADIUS - a1) / (a2 - a1)], eta2=eta2, eta3=[0.0])
+    values = phi.values[:, 0, :, 0]
+    return phi.t.values, np.abs(np.fft.rfft(values, axis=-1)) / N_THETA
+
+
 def main(paths=(DEFAULT_OUTPUT,), save_figs=True):
     runs = [Output(path) for path in paths]
     run = runs[0]
@@ -101,19 +118,37 @@ def main(paths=(DEFAULT_OUTPUT,), save_figs=True):
                 fig.savefig(results_dir / f"{name}.png")
                 plt.close(fig)
 
-    # growth rate of the electrostatic energy, one curve per run
+    # growth rate of the mode MODE of phi, one curve per run (all modes l = 1..6 for a single run)
     fig, ax = plt.subplots()
     for each in runs:
-        series = each.evaluate("scalars", variables=FIT_QUANTITY)[FIT_QUANTITY]
-        (line,) = ax.plot(series.t, series, label=each.path_out.name)
-        result = fit_growth(series, FIT_WINDOW)
-        if result is not None:
-            rate, intercept, time = result
-            ax.plot(time, np.exp(rate * time + intercept), "--", color=line.get_color())
-        print(f"{each.path_out.name}: growth rate = {None if result is None else result[0]}")
-    ax.set(xlabel="time", yscale="log", title=f"Evolution of {FIT_QUANTITY}")
+        time, modes = phi_modes(each)
+        modes_shown = range(1, min(7, modes.shape[1])) if len(runs) == 1 else [MODE]
+        for mode in modes_shown:
+            label = f"l = {mode}" if len(runs) == 1 else each.path_out.name
+            (line,) = ax.plot(time, modes[:, mode], label=label, lw=2.0 if mode == MODE else 1.0)
+            if mode != MODE:
+                continue
+            series = xr.DataArray(modes[:, mode], coords={"t": time}, dims="t")
+            result = fit_growth(series, FIT_WINDOW)
+            if result is not None:
+                rate, intercept, fit_time = result
+                ax.plot(fit_time, np.exp(rate * fit_time + intercept), "k--", label=f"fit: gamma = {rate:.4f}")
+            print(
+                f"{each.path_out.name}: growth rate of the l = {MODE} mode of phi at r = {FIT_RADIUS} = "
+                f"{None if result is None else result[0]} (linear theory {GAMMA_THEORY})"
+            )
+    ax.set(xlabel="time", yscale="log", title=rf"$|\hat\phi_l|$ at $r = {FIT_RADIUS}$")
+    ax.legend(fontsize=8)
+    save({"phi_modes": fig})
+
+    # electrostatic energy (including the constant energy of the equilibrium field), one curve per run
+    fig, ax = plt.subplots()
+    for each in runs:
+        series = each.evaluate("scalars", variables="en_phi")["en_phi"]
+        ax.plot(series.t[1:], series[1:], label=each.path_out.name)
+    ax.set(xlabel="time", title="Electrostatic energy en_phi")
     ax.legend()
-    save({FIT_QUANTITY: fig})
+    save({"en_phi": fig})
 
     if len(runs) == 1:
         if SHOW_EQUIL_PROFILE:

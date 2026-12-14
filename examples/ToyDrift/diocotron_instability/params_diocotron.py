@@ -32,15 +32,18 @@ Setup. HollowCylinder with r in [1, 10] and length Lz = 10 (one element along z,
 field B0 = e_z (HomogenSlab), epsilon = alpha = 1, phi = 0 on both walls (Dirichlet). The density is n = 1 in
 the ring 4 <= r < 5 and zero elsewhere, perturbed by 1e-6 cos(l theta) with l = 4 inside the ring. Markers are
 loaded uniformly on the disc with weights rejected below 1e-4 (background f0 = 0); the E x B pusher is the
-first-order discrete gradient method (Newton iteration). Grid 64 x 128 x 1 elements (example) or 128 x 1024 x 1
-(profiling, one time step), splines of degree (3, 3, 1). Time step dt = 0.01, end time Tend = 51.
+second-order discrete gradient method (implicit mid-point, fixed-point iteration). Grid 64 x 128 x 1 elements
+(example) or 128 x 1024 x 1 (profiling, one time step), splines of degree (3, 3, 1). Time step dt = 0.1, end time
+Tend = 100 (dt = 0.1 gives the same growth rate and the same vortices up to t = 51 as dt = 0.01; the total energy
+changes by 0.4 % up to t = 51 and by about 5 % up to t = 100, during the merger).
 
 Expected result. Linear theory of this step profile with conducting walls at r = 1 and r = 10 gives for l = 4 the
 growth rate gamma = 0.19 (time unit of the model; l = 3: 0.18, l = 5: 0.16), i.e. the energy of the perturbation
-grows like exp(2 gamma t) = exp(0.38 t). The pproc fits an exponential to en_phi in 0 <= t <= 42 (en_phi is the
-total electrostatic energy, including the constant energy of the equilibrium field), and shows the equilibrium
-profiles and the density, its perturbation and phi at the first, middle and last saved time (roll-up of the ring
-into 4 vortices).
+grows like exp(2 gamma t) = exp(0.38 t). The pproc fits exp(gamma t) to the amplitude of the l = 4 Fourier mode of
+phi on the circle r = 4.5 in 15 <= t <= 35 (gamma = 0.192 with dt = 0.1 and with dt = 0.01), and shows the equilibrium
+profiles and the density, its perturbation and phi at the first, middle and last saved time: the ring has rolled
+up into 4 vortices at t = 50 (saturation of the l = 4 mode at t = 40 - 45); then the vortices merge (t = 60 - 80), and
+at t = 100 one off-center vortex with long filaments remains (the l = 1 mode of phi dominates).
 
 References:
 - R. C. Davidson, "Physics of Nonneutral Plasmas", Addison-Wesley, Redwood City (1990).
@@ -141,9 +144,9 @@ model.kinetic_ions.var.save_data = False
 env = EnvironmentOptions(out_folders=args.out_folder, sim_folder=args.sim_folder, restart=False)
 
 # Time stepping
-dt = 0.01
+dt = 0.1
 # --test-run: the initial, a middle and a final saved time step
-time_opts = Time(dt=dt, Tend=2 * dt if args.test_run else 51.0, split_algo="LieTrotter")
+time_opts = Time(dt=dt, Tend=2 * dt if args.test_run else 100.0, split_algo="LieTrotter")
 
 # Geometry
 domain = domains.HollowCylinder(a1=1.0, a2=10.0, Lz=10.0)
@@ -206,7 +209,7 @@ model.kinetic_ions.set_markers(
 
 model.propagators.gc_poisson.options = model.propagators.gc_poisson.Options()
 model.propagators.push_gc_bxe.options = model.propagators.push_gc_bxe.Options(
-    algo="discrete_gradient_1st_order_newton", evaluate_e_field=True
+    algo="discrete_gradient_2nd_order", evaluate_e_field=True
 )
 
 # ------------------
