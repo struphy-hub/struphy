@@ -76,6 +76,9 @@ class TwoFluidQuasiNeutralToy(StruphyModel):
         def __init__(self):
             self.qn_full = TwoFluidQuasiNeutralFull()
 
+    # attribute type for IDEs and type checkers (otherwise inferred from StruphyModel._setup)
+    propagators: Propagators
+
     ## abstract methods
 
     def __init__(

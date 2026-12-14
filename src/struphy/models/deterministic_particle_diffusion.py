@@ -36,6 +36,9 @@ class DeterministicParticleDiffusion(StruphyModel):
         def __init__(self):
             self.det_diff = PushDeterministicDiffusion()
 
+    # attribute type for IDEs and type checkers (otherwise inferred from StruphyModel._setup)
+    propagators: Propagators
+
     ## abstract methods
 
     def __init__(self, base_units: BaseUnits = BaseUnits()):

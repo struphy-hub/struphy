@@ -66,6 +66,9 @@ class LinearExtendedMHDuniform(StruphyModel):
             self.hall = Hall(epsilon_from=epsilon_from)
             self.mag_sonic = MagnetosonicUniform()
 
+    # attribute type for IDEs and type checkers (otherwise inferred from StruphyModel._setup)
+    propagators: Propagators
+
     ## abstract methods
 
     def __init__(
