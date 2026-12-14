@@ -49,6 +49,9 @@ class HasegawaWakatani(StruphyModel):
             self.poisson = PoissonSolve(rho=omega)
             self.hw = HasegawaWakataniStep(phi=phi)
 
+    # attribute type for IDEs and type checkers (otherwise inferred from StruphyModel._setup)
+    propagators: Propagators
+
     ## abstract methods
 
     def __init__(self, base_units: BaseUnits = BaseUnits(), mass_number: float = 1.0):
