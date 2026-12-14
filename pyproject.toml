@@ -31,7 +31,7 @@ dependencies = [
     "scipy<=1.18.0",
     "threadpoolctl>=3.7.0, <=3.8.0",
     "h5py<=3.16.0",
-    "h5netcdf<=1.8.1",
+    "h5netcdf<=1.9.0",
     "xarray<=2026.12.0",
     "matplotlib<=3.11.0",
     "pyyaml<=6.0.3",
