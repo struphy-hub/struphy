@@ -273,7 +273,9 @@ class DriftKineticMaxwellTwoSpecies(DriftKineticMaxwell):
         - Magnetic field energy :math:`\frac{1}{2} \| \tilde{\mathbf B} \|^2`: ``en_B``
         - Particle energy of both species :math:`\sum_s \varepsilon_s^2 \kappa_s^2 \sum_{p \in s} w_p
           (v_{\parallel,p}^2/2 + \mu_p |B_0|)`: ``en_f``
-        - Total energy: ``en_tot`` (conserved by the coupling step up to the solver tolerance)
+        - Total energy: ``en_tot`` (conserved by the coupling step up to the solver tolerance; with the control
+          variate ``en_f`` uses the full-f weights :math:`w_{0,p}` and contains the background energy, and ``en_tot``
+          is conserved up to the noise of the background current)
         - Lost markers of the ions and electrons: ``n_lost_particles``, ``n_lost_particles_e``"""
 
     @classmethod

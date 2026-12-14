@@ -54,7 +54,7 @@ def dk_maxwell(
 
     .. math::
 
-        A_p^{\mu\nu} = w_p \left( a_{p,\mu} a_{p,\nu} + \sigma\, S_{p,\mu\nu} \right)\,,
+        A_p^{\mu\nu} = \tilde w_p \left( a_{p,\mu} a_{p,\nu} + \sigma\, S_{p,\mu\nu} \right)\,,
         \qquad
         B_p^\mu = w_p\, v_{\parallel,p}\, a_{p,\mu}\,,
         \qquad

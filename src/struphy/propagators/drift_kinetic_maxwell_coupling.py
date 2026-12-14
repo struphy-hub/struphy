@@ -180,10 +180,11 @@ class DriftKineticMaxwellCoupling(Propagator):
 
     **Control variate.** The current :math:`\mathbf j_s(\mathbf V_s^n)` on the right-hand side uses the weights
     :math:`w_p` of :math:`f_s - f_{0,s}`, the particle matrices :math:`\mathbb A_{\parallel,s}` and
-    :math:`\mathbb S_s` the full-f weights :math:`w_{0,p} = f_s/s_p` (constant along the characteristics). The
+    :math:`\mathbb S_s` the full-f weights :math:`w_{0,p} = f_s/(N s_p)` (constant along the characteristics). The
     matrices then contain the response of the whole distribution (the background :math:`f_{0,s}` included, as
     without control variate), and the scheme is exact up to the Monte-Carlo noise of the background current
-    :math:`\sum_p (f_{0,s}/s_p)\, v_{\parallel,p} \mathbf a_p` (lagged by one step). The energy :math:`H` (with the
+    :math:`\sum_p f_{0,s}/(N s_p)\, v_{\parallel,p} \mathbf a_p`, whose change in the step is dropped (it is
+    evaluated at :math:`\mathbf V_s^n`, not at the mid-point). The energy :math:`H` (with the
     full-f weights in the kinetic part) is conserved up to this noise. This also holds in the quasi-neutral limit
     :math:`\lambda = \alpha_\parallel = 0`, since the matrices stay positive (semi-)definite.
 
@@ -981,6 +982,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         r"""The three parts :math:`\frac{1}{2} \mathbf e^\top \mathbb M_E \mathbf e` (displacement and polarization),
         :math:`\frac{c_1}{2} \mathbf b^\top \mathbb M_2 \mathbf b` and
         :math:`\sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_p (v_{\parallel,p}^2/2 + \mu_p |B_0|(\boldsymbol \eta_p))`
+        (:math:`w_{0,p}` with the control variate)
         of the energy :meth:`energy` (summed over all MPI ranks; a collective operation)."""
         e = self.variables.e.spline.vector
         b = self.variables.b.spline.vector
@@ -1017,8 +1019,9 @@ class DriftKineticMaxwellCoupling(Propagator):
     def energy(self) -> float:
         r"""The energy :math:`H = \frac{1}{2} \mathbf e^\top \mathbb M_E \mathbf e + \frac{c_1}{2} \mathbf b^\top
         \mathbb M_2 \mathbf b + \sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_p (v_{\parallel,p}^2/2
-        + \mu_p |B_0|(\boldsymbol \eta_p))` conserved by the propagator (summed over all MPI ranks; a collective
-        operation)."""
+        + \mu_p |B_0|(\boldsymbol \eta_p))` conserved by the propagator (:math:`w_{0,p}` instead of :math:`w_p` with
+        the control variate, then conserved up to the noise of the background current; summed over all MPI ranks; a
+        collective operation)."""
         return sum(self.energies())
 
     def _subtract_currents(self, rhs, js):

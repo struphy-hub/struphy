@@ -267,7 +267,9 @@ class DriftKineticMaxwell(GuidingCenter):
         - Particle energy :math:`\varepsilon^2 \kappa^2 \sum_p w_p (v_{\parallel,p}^2/2 + \mu_p |B_0|)`: ``en_f``;
           unlike in :class:`~struphy.models.GuidingCenter` it contains the magnetic-moment energy (there is no
           ``en_mu``) and the coefficients of the coupling step
-        - Total energy: ``en_tot`` (conserved by the coupling step up to the solver tolerance)
+        - Total energy: ``en_tot`` (conserved by the coupling step up to the solver tolerance; with the control
+          variate ``en_f`` uses the full-f weights :math:`w_{0,p}` and contains the background energy, and ``en_tot``
+          is conserved up to the noise of the background current)
         - Lost markers: ``n_lost_particles``"""
 
     @classmethod

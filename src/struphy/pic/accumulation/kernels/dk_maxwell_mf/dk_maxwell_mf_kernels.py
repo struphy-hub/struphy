@@ -46,16 +46,17 @@ def dk_maxwell_mf(
     :func:`~struphy.pic.accumulation.kernels.dk_maxwell.dk_maxwell_kernels.dk_maxwell`
     (see :class:`~struphy.pic.accumulation.particles_to_grid.MarkerOperator`):
 
-    - the rank-one filling :math:`w_p\, \mathbf a_p \mathbf a_p^\top` in the columns ``column`` to ``column + 3``
-      (:math:`\mathbf a_p` and :math:`w_p`), applied by
+    - the rank-one filling :math:`\tilde w_p\, \mathbf a_p \mathbf a_p^\top` in the columns ``column`` to
+      ``column + 3`` (:math:`\mathbf a_p` and :math:`\tilde w_p`), applied by
       :func:`~struphy.pic.accumulation.kernels.marker_operator_rank1_dot.marker_operator_rank1_dot_kernels.marker_operator_rank1_dot`;
-    - the antisymmetric filling :math:`w_p S_p`, :math:`S_p \mathbf x = \mathbf x \times \hat{\mathbf b}^1_0 /
+    - the antisymmetric filling :math:`\tilde w_p S_p`, :math:`S_p \mathbf x = \mathbf x \times \hat{\mathbf b}^1_0 /
       \hat B^{*3}_\parallel`, entries 12, 13, 23 in the columns ``column + 4`` to ``column + 6``, applied by
       :func:`~struphy.pic.accumulation.kernels.marker_operator_asym_dot.marker_operator_asym_dot_kernels.marker_operator_asym_dot`.
 
-    The matrix data use the weights in the marker column ``matrix_weight_idx`` (with the control variate the full-f
-    weights :math:`w_{0,p}`, see :func:`~struphy.pic.accumulation.kernels.dk_maxwell.dk_maxwell_kernels.dk_maxwell`),
-    the vector the weights :math:`w_p` (column 5).
+    The matrix data use the weights :math:`\tilde w_p` in the marker column ``matrix_weight_idx`` (with the control
+    variate the full-f weights :math:`w_{0,p}`, see
+    :func:`~struphy.pic.accumulation.kernels.dk_maxwell.dk_maxwell_kernels.dk_maxwell`), the vector the weights
+    :math:`w_p` (column 5).
     """
 
     markers = args_markers.markers
