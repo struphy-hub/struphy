@@ -22,7 +22,7 @@ LX, LZ = 1.0, 4.0
 VTH = 1e-6  # cold
 
 
-def _model(kappa=6.0, alpha_par=0.0, bx=0.3, n_picard=3, amp=1e-2):
+def _model(kappa=6.0, alpha_par=0.0, bx=0.3, n_picard=3, precond="schur", amp=1e-2):
     """Allocated model in a cold slab with B0 = (bx, 0, sqrt(1 - bx^2)) and an ion density perturbation."""
     from struphy import (
         DerhamOptions,
@@ -60,6 +60,7 @@ def _model(kappa=6.0, alpha_par=0.0, bx=0.3, n_picard=3, amp=1e-2):
         alpha_par=alpha_par,
         solver_params=SolverParameters(tol=1e-12, maxiter=2000),
         n_picard=n_picard,
+        precond=precond,
         poisson_solver_params=sp,
         mass_solver_params=sp,
     )
@@ -96,14 +97,18 @@ def test_invalid_options():
         DriftKineticParallelImplicit.Options(alpha_par=-1.0)
     with pytest.raises(AssertionError):
         DriftKineticParallelImplicit.Options(n_picard=0)
+    with pytest.raises(AssertionError):
+        DriftKineticParallelImplicit.Options(precond="jacobi")
+    with pytest.raises(AssertionError):
+        DriftKineticParallelImplicit.Options(precond_inner_tol=0.0)
 
 
-@pytest.mark.parametrize("n_picard", [1, 3])
-def test_energy_conservation(n_picard):
+@pytest.mark.parametrize("n_picard, precond", [(1, "schur"), (3, "schur"), (1, "block")])
+def test_energy_conservation(n_picard, precond):
     """One large step (dt = 0.4, beyond the explicit stability limit for alpha_par = 0) conserves the energy to the
     solver tolerance, for any number of Picard iterations; these reduce the error of the quasi-neutrality at the new
     positions."""
-    model = _model(n_picard=n_picard)
+    model = _model(n_picard=n_picard, precond=precond)
     prop = model.propagators.parallel
     phi = model.em_fields.phi.spline.vector
     energy_0 = _energy(model)
