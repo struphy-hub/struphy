@@ -14,6 +14,7 @@ from struphy.propagators.adiabatic_poisson_solve import AdiabaticPoissonSolve
 from struphy.propagators.base import Propagator
 from struphy.propagators.gyrokinetic_poisson_solve import GyrokineticPoissonSolve
 from struphy.propagators.implicit_diffusion import ImplicitDiffusion
+from struphy.propagators.poisson_solve import PoissonSolve
 from struphy.topology.grids import TensorProductGrid
 
 logger = logging.getLogger("struphy")
@@ -323,6 +324,80 @@ def test_gyrokinetic_poisson_alpha_par_options():
     with pytest.raises(AssertionError):
         GyrokineticPoissonSolve.Options(alpha_par=1.0, diffusion_mat="M1")
     GyrokineticPoissonSolve.Options(alpha_par=1.0)
+
+
+@pytest.mark.parametrize(
+    "cls, ctor, opts, expected",
+    [
+        (PoissonSolve, {}, {}, "StiffnessPreconditioner"),
+        (PoissonSolve, {}, {"stab_eps": 1.0, "stab_mat": "Id"}, "StiffnessPreconditioner"),
+        (PoissonSolve, {}, {"solver": "cg"}, None),
+        (GyrokineticPoissonSolve, {"epsilon": 0.5}, {}, "StiffnessPreconditioner"),
+        (GyrokineticPoissonSolve, {"epsilon": 0.5}, {"which_geometry": None}, "StiffnessPreconditioner"),
+        (GyrokineticPoissonSolve, {"epsilon": 0.5}, {"solver": "cg"}, None),
+        (
+            GyrokineticPoissonSolve,
+            {"epsilon": 0.5, "adiabatic_electrons": False},
+            {"which_geometry": None, "alpha_par": 1.0},
+            "StiffnessPreconditioner",
+        ),
+        (AdiabaticPoissonSolve, {"epsilon": 0.5}, {}, None),
+        (AdiabaticPoissonSolve, {"epsilon": 0.5, "alpha": 2.0}, {"quasi_neutral": False}, "StiffnessPreconditioner"),
+        (AdiabaticPoissonSolve, {"epsilon": 0.5}, {"polarization": True}, "StiffnessPreconditioner"),
+        (ImplicitDiffusion, {}, {}, None),
+        (ImplicitDiffusion, {}, {"precond": "auto"}, "StiffnessPreconditioner"),
+        (ImplicitDiffusion, {}, {"precond": "auto", "diffusion_mat": None}, None),
+    ],
+)
+def test_precond_auto(cls, ctor, opts, expected):
+    """The Poisson solves default to precond="auto": the stiffness preconditioner if the solver takes a
+    preconditioner (pcg, pcg_sr) and there is a diffusion term, else none (ImplicitDiffusion keeps None as
+    default). The solution is that without preconditioner, in fewer iterations with the stiffness preconditioner."""
+    domain, phi = _setup([16, 1, 16], [3, 1, 3])
+    kx, kz = 2 * xp.pi / Lx, 2 * xp.pi / Lz
+
+    def rho_xyz(x, y, z):
+        return xp.sin(kx * x) * (1.0 + xp.cos(kz * z)) + 0.5 * xp.cos(2 * kz * z)
+
+    results = []
+    for precond in ("default", None):
+        solver = cls(rho=_pulled(domain, rho_xyz), **ctor)
+        solver.variables.phi = phi
+        kwargs = dict(opts, solver_params=SOLVER_PARAMS)
+        if precond is None:
+            kwargs["precond"] = None
+        solver.options = solver.Options(**kwargs)
+        if precond == "default" and "precond" not in opts:
+            assert solver.options.precond == ("auto" if cls is not ImplicitDiffusion else None)
+        solver.allocate()
+        solver(1.0)
+        assert solver._solver._info["success"]
+        results.append((solver._precond, solver._solver._info["niter"], phi.spline.vector.copy()))
+
+    (pc, niter, vec), (pc_none, niter_none, vec_none) = results
+    assert pc == expected
+    assert pc_none is None
+    diff = vec - vec_none
+    assert xp.sqrt(diff.inner(diff)) < 1e-9 * xp.sqrt(vec_none.inner(vec_none))
+    logger.info(f"{cls.__name__}, {ctor =}, {opts =}: {pc =} {niter =} vs. {niter_none =} without preconditioner")
+    if pc == "StiffnessPreconditioner":
+        assert niter < niter_none
+    else:
+        assert niter == niter_none
+
+
+@pytest.mark.mpi_skip
+def test_precond_auto_options():
+    """precond="auto" (default of the Poisson solves) is valid with any solver; an explicit preconditioner still
+    needs pcg (and a diffusion term for the stiffness preconditioner)."""
+    for cls in (PoissonSolve, GyrokineticPoissonSolve, AdiabaticPoissonSolve):
+        assert cls.Options().precond == "auto"
+        cls.Options(solver="cg")
+        with pytest.raises(AssertionError):
+            cls.Options(solver="cg", precond="StiffnessPreconditioner")
+    assert ImplicitDiffusion.Options().precond is None
+    ImplicitDiffusion.Options(diffusion_mat=None, precond="auto")
+    AdiabaticPoissonSolve.Options(quasi_neutral=True, precond="auto")
 
 
 if __name__ == "__main__":

@@ -73,11 +73,13 @@ class PoissonSolve(ImplicitDiffusion):
             Name of the symmetric iterative solver passed to
             :func:`psydac.linalg.solvers.inverse`.
 
-        precond : LiteralOptions.OptsDiffusionPrecond, default=None
+        precond : LiteralOptions.OptsDiffusionPrecond, default="auto"
             Name of the preconditioner, see :class:`ImplicitDiffusion`
             (``"MultiGrid"`` for geometric multigrid, ``"StiffnessPreconditioner"`` for the
             Kronecker approximation of the Laplacian, ``"MassMatrixPreconditioner"`` for the
-            Kronecker approximation of ``M0``). Requires ``solver="pcg"``.
+            Kronecker approximation of ``M0``, ``None`` for none). Requires ``solver="pcg"`` or ``"pcg_sr"``.
+            The default ``"auto"`` is ``"StiffnessPreconditioner"``, or ``None`` for a solver without a
+            preconditioner.
 
         precond_params : dict, default=None
             Keyword arguments passed to the constructor of the mass-matrix or stiffness
@@ -131,7 +133,7 @@ class PoissonSolve(ImplicitDiffusion):
         diffusion_mat: OptsDiffusionMat = "M1"
         x0: StencilVector = None
         solver: LiteralOptions.OptsSymmSolver = "pcg"
-        precond: LiteralOptions.OptsDiffusionPrecond = None
+        precond: LiteralOptions.OptsDiffusionPrecond = "auto"
         precond_params: dict = None
         multigrid: MultiGridOptions = None
         solver_params: SolverParameters = None
@@ -144,7 +146,7 @@ class PoissonSolve(ImplicitDiffusion):
             check_option(self.diffusion_mat, self.OptsDiffusionMat)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsDiffusionPrecond)
-            if self.precond is not None:
+            if self.precond not in (None, "auto"):
                 assert self.solver in ("pcg", "pcg_sr"), f"precond={self.precond!r} requires solver='pcg' or 'pcg_sr'."
             _parse_directions(self.stab_average)
 

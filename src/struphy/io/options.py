@@ -96,6 +96,7 @@ class LiteralOptions:
     ]
     OptsPoloidalSolver = Literal["schur", "lu", "ilu"]
     OptsDiffusionPrecond = Literal[
+        "auto",
         "MultiGrid",
         "StiffnessPreconditioner",
         "MassMatrixPreconditioner",
