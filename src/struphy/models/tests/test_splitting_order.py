@@ -588,3 +588,27 @@ def test_unknown_split_algo():
     # LinearEuler is a single block, an unknown splitting algorithm must still raise
     with pytest.raises(NotImplementedError):
         LinearEuler().propagator_calls(1.0, "strang")
+
+
+@pytest.mark.mpi_skip
+def test_models_annotate_propagators():
+    """Each model that defines its own ``Propagators`` annotates ``propagators: Propagators`` at class level.
+
+    Without the annotation, IDEs and type checkers (Pylance, pyright) infer ``model.propagators`` from the assignment
+    in ``StruphyModel._setup`` and cannot resolve ``model.propagators.<name>.options`` in parameter files."""
+    import inspect
+
+    import struphy.models as models
+    from struphy.models.base import StruphyModel
+
+    missing = []
+    for name in models.__all__:
+        cls = getattr(models, name)
+        if not (inspect.isclass(cls) and issubclass(cls, StruphyModel)):
+            continue
+        # the class whose Propagators the model uses must also annotate the attribute
+        owner = next(c for c in cls.__mro__ if "Propagators" in vars(c))
+        annotation = inspect.get_annotations(owner).get("propagators")
+        if annotation not in ("Propagators", owner.Propagators):
+            missing.append(name if owner is cls else f"{name} (in {owner.__name__})")
+    assert not missing, f"Add `propagators: Propagators` to the class body of: {', '.join(missing)}"

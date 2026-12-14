@@ -75,6 +75,9 @@ class ToyDrift(StruphyModel):
             self.gc_poisson.options.stab_mat = "M0ad"
             self.push_gc_bxe = PushGuidingCenterBxEstar(phi=phi)
 
+    # attribute type for IDEs and type checkers (otherwise inferred from StruphyModel._setup)
+    propagators: Propagators
+
     ## abstract methods
 
     def __init__(
