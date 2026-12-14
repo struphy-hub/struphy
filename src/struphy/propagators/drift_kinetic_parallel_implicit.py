@@ -623,7 +623,7 @@ class DriftKineticParallelImplicit(Propagator):
         return {"niter": max(info["niter"] - 1, 0), "success": bool(info["success"])}
 
     def _solve_m0n_eps(self, r, out):
-        """out = (M0_n0 + eps S)^{-1} r = N A_b^{-1} r, pcg with the scaled stiffness preconditioner of A_b
+        """out = (M0_n0 + eps S)^{-1} r = N A_b^{-1} r, pcg with the (unscaled) stiffness preconditioner of A_b
         (collective)."""
         self._ab_its += self._solve_rel(self._inv_m0n_eps, r, out, 1e-12)["niter"]
         return out
