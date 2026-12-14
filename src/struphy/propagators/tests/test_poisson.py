@@ -938,8 +938,12 @@ def test_poisson_net_charge_periodic_1d(stab_mat):
     assert e_err < 1e-3
     assert phi_err < 1e-3
 
-    # without compatibility, the constant mode of phi is huge: (net charge) / stab_eps
-    _, phi_vals_nc, _ = solve(enforce_compatibility=False)
+    assert poisson._precond == "StiffnessPreconditioner"
+
+    # without compatibility, the constant mode of phi is huge: (net charge) / stab_eps; precond="auto" falls back to
+    # no preconditioner (pcg with the stiffness preconditioner stalls on this nearly singular, incompatible system)
+    poisson_nc, phi_vals_nc, _ = solve(enforce_compatibility=False)
+    assert poisson_nc._precond is None
     logger.info(f"{stab_mat=}, enforce_compatibility=False: {xp.max(xp.abs(phi_vals_nc))=}")
     assert xp.max(xp.abs(phi_vals_nc)) > 1e10
 

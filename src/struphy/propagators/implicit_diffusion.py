@@ -224,6 +224,9 @@ class ImplicitDiffusion(Propagator):
             Name of the preconditioner:
 
             - ``None``: no preconditioner.
+            - ``"auto"``: ``"StiffnessPreconditioner"`` if the solver takes a preconditioner (``solver="pcg"`` or
+              ``"pcg_sr"``) and there is a diffusion term (``diffusion_mat`` not None), ``None`` otherwise
+              (resolved in ``allocate``, see :meth:`resolved_precond`; the default of the Poisson solves).
             - ``"MultiGrid"``: geometric multigrid V-cycle
               (:class:`~struphy.linear_algebra.multigrid.preconditioner.MultiGridPreconditioner`,
               requires ``solver="pcg"`` or ``"pcg_sr"``).
@@ -316,7 +319,7 @@ class ImplicitDiffusion(Propagator):
             check_option(self.diffusion_mat, self.OptsDiffusionMat)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsDiffusionPrecond)
-            if self.precond is not None:
+            if self.precond not in (None, "auto"):
                 assert self.solver in ("pcg", "pcg_sr"), f"precond={self.precond!r} requires solver='pcg' or 'pcg_sr'."
             if self.diffusion_mat is None:
                 assert self.precond not in ("MultiGrid", "StiffnessPreconditioner"), (
@@ -460,6 +463,8 @@ class ImplicitDiffusion(Propagator):
 
         diffusion_mat = self._diffusion_matrix()
         self._diffusion_mat = diffusion_mat
+        precond = self.resolved_precond()
+        self._precond = precond
 
         # Set lhs matrices (without dt)
         self._stab_mat = stab_mat
@@ -473,11 +478,9 @@ class ImplicitDiffusion(Propagator):
             mid = diffusion_mat
             grad, grad_t = self.derham.grad, self.derham.grad.T
             B1 = self.derham.boundary_ops["1"]
-            if self.options.precond != "MultiGrid" and all(
-                op is B1 for op in getattr(diffusion_mat, "boundary_ops", (None,))
-            ):
+            if precond != "MultiGrid" and all(op is B1 for op in getattr(diffusion_mat, "boundary_ops", (None,))):
                 mid = diffusion_mat.without_boundary_ops()
-            if self.options.precond != "MultiGrid":
+            if precond != "MultiGrid":
                 # on the GPU, the gradient and its transpose with their boundary operators as one kernel each
                 grad, grad_t = fuse_boundary_gradient(grad), fuse_boundary_gradient(grad_t)
             self._diffusion_op = grad_t @ mid @ grad
@@ -488,7 +491,6 @@ class ImplicitDiffusion(Propagator):
         self._mg = None
         self._stiffness_pc = None
         self._pc_sig_1 = self._sigma_1
-        precond = self.options.precond
         if precond is None:
             pc = None
         elif precond == "MultiGrid":
@@ -621,6 +623,42 @@ class ImplicitDiffusion(Propagator):
         assert diffusion_mat.domain == self.derham.grad.codomain
         assert diffusion_mat.codomain == self.derham.grad.codomain
         return diffusion_mat
+
+    def resolved_precond(self) -> str | None:
+        """The name of the preconditioner that is used: ``precond``, or for ``precond="auto"``
+        ``"StiffnessPreconditioner"`` if the solver takes a preconditioner (``"pcg"``, ``"pcg_sr"``) and there is a
+        diffusion term (``diffusion_mat`` not None), else ``None``."""
+        precond = self.options.precond
+        if precond != "auto":
+            return precond
+        if self.options.solver in ("pcg", "pcg_sr") and self.options.diffusion_mat is not None:
+            precond = "StiffnessPreconditioner"
+        else:
+            precond = None
+        if precond is not None and self._incompatible_near_singular():
+            # the solution has a huge constant mode (net source / sigma_1), which pcg with the stiffness
+            # preconditioner does not reach (it stalls), while plain cg converges
+            logger.info(
+                f"{self.__class__.__name__}: nearly singular system (sigma_1 = {self._sigma_1}) without compatibility "
+                "projection of the rhs, no preconditioner for precond='auto'"
+            )
+            precond = None
+        logger.info(f"{self.__class__.__name__}: precond='auto' resolved to {precond!r}")
+        return precond
+
+    def _incompatible_near_singular(self) -> bool:
+        """True if the diffusion operator is singular (no Dirichlet boundary, tensor-product splines, see
+        :attr:`operator_is_singular`), the stabilization is tiny (``sigma_1 < 1e-8``) and does not remove the
+        average, and the right-hand side is not made compatible (``enforce_compatibility=False``): then a net source
+        gives phi a huge constant mode. Can be called in ``allocate`` before the operators are built."""
+        if not isinstance(self.variables.phi.spline.vector, StencilVector) or self.derham.polar_splines:
+            return False
+        if any(any(bc) for bc in self.derham.dirichlet_bc):
+            return False
+        if getattr(self.options, "enforce_compatibility", False) or self.options.stab_average is not None:
+            return False
+        sig_1 = abs(self._sigma_1)
+        return sig_1 < 1e-8
 
     def _stiffness_mid(self):
         """The matrix in the middle of the stiffness preconditioner: ``diffusion_mat`` (its name or the operator);

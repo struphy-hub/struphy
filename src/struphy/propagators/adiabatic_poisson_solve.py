@@ -132,9 +132,11 @@ class AdiabaticPoissonSolve(ImplicitDiffusion):
         solver : LiteralOptions.OptsSymmSolver, default="pcg"
             Name of the symmetric iterative solver.
 
-        precond : LiteralOptions.OptsDiffusionPrecond, default=None
+        precond : LiteralOptions.OptsDiffusionPrecond, default="auto"
             Name of the preconditioner, see :class:`ImplicitDiffusion`. ``"MultiGrid"`` and
             ``"StiffnessPreconditioner"`` need a diffusion term (``quasi_neutral=False`` or ``polarization=True``).
+            The default ``"auto"`` is ``"StiffnessPreconditioner"`` with a diffusion term and ``None`` without
+            (weighted mass-matrix solve).
 
         precond_params : dict, default=None
             Keyword arguments passed to the constructor of the preconditioner, see :class:`ImplicitDiffusion`.
@@ -167,7 +169,7 @@ class AdiabaticPoissonSolve(ImplicitDiffusion):
         stab_mat: OptsStabMat = "M0ad_withT"
         x0: StencilVector = None
         solver: LiteralOptions.OptsSymmSolver = "pcg"
-        precond: LiteralOptions.OptsDiffusionPrecond = None
+        precond: LiteralOptions.OptsDiffusionPrecond = "auto"
         precond_params: dict = None
         multigrid: MultiGridOptions = None
         solver_params: SolverParameters = None
@@ -182,7 +184,7 @@ class AdiabaticPoissonSolve(ImplicitDiffusion):
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsDiffusionPrecond)
             check_option(self.which_geometry, self.OptsGeometry)
-            if self.precond is not None:
+            if self.precond not in (None, "auto"):
                 assert self.solver == "pcg", f"precond={self.precond!r} requires solver='pcg'."
             if self.polarization:
                 assert self.quasi_neutral, "polarization=True needs quasi_neutral=True (one diffusion matrix)."

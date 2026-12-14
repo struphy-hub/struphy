@@ -149,8 +149,10 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
             Name of the symmetric iterative solver passed to
             :func:`psydac.linalg.solvers.inverse`.
 
-        precond : LiteralOptions.OptsDiffusionPrecond, default=None
-            Name of the preconditioner, see :class:`ImplicitDiffusion`. Requires ``solver="pcg"``.
+        precond : LiteralOptions.OptsDiffusionPrecond, default="auto"
+            Name of the preconditioner, see :class:`ImplicitDiffusion`. Requires ``solver="pcg"`` or ``"pcg_sr"``.
+            The default ``"auto"`` is ``"StiffnessPreconditioner"``, or ``None`` for a solver without a
+            preconditioner.
             ``"StiffnessPreconditioner"`` approximates the operator with ``diffusion_mat``, ``stab_mat``
             and the average; ``"MultiGrid"`` is the geometric multigrid V-cycle, with the average
             re-built on every coarse level.
@@ -190,7 +192,7 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
         which_geometry: OptsGeometry = "cylindrical"
         x0: StencilVector = None
         solver: LiteralOptions.OptsSymmSolver = "pcg"
-        precond: LiteralOptions.OptsDiffusionPrecond = None
+        precond: LiteralOptions.OptsDiffusionPrecond = "auto"
         precond_params: dict = None
         multigrid: MultiGridOptions = None
         solver_params: SolverParameters = None
@@ -210,7 +212,7 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
                 assert self.diffusion_mat == "M1gyro", (
                     f'alpha_par > 0 needs diffusion_mat="M1gyro", got {self.diffusion_mat!r}.'
                 )
-            if self.precond is not None:
+            if self.precond not in (None, "auto"):
                 assert self.solver in ("pcg", "pcg_sr"), f"precond={self.precond!r} requires solver='pcg' or 'pcg_sr'."
 
             # defaults
