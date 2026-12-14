@@ -311,15 +311,14 @@ class DriftKineticMaxwellTwoSpecies(DriftKineticMaxwell):
         r"""This model is appropriate for:
 
         - shear, kinetic and inertial Alfvén waves with kinetic electrons (electron Landau damping)
-        - the quasi-neutral limit (``lam=0.0``) with full-f weights, and its regularization (``alpha_par > 0``), also
-          with control-variate weights and explicit time stepping (``algo="explicit"``)"""
+        - the quasi-neutral limit (``lam=0.0``) and its regularization (``alpha_par > 0``), with full-f or
+          control-variate weights, the regularization also with explicit time stepping (``algo="explicit"``)"""
 
     @classmethod
     def doc_cannot_be_used_for(cls):
         r"""This model is not suitable for:
 
-        - the unregularized quasi-neutral limit (``alpha_par=0``) with control-variate (delta-f) weights, and the
-          quasi-neutral limit with vacuum regions
+        - the quasi-neutral limit with vacuum regions
         - finite Larmor radius effects beyond the linearized long-wavelength polarization
         - exact energy conservation in inhomogeneous :math:`|B_0|` (the grad-:math:`B` drift current is missing)
         - species with different equilibrium densities (the polarization uses the MHD equilibrium density :math:`n_0`)"""

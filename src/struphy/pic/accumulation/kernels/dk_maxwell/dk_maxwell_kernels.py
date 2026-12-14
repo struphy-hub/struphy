@@ -46,6 +46,7 @@ def dk_maxwell(
     unit_b1_3: "float[:,:,:]",
     B_dot_b_coeffs: "float[:,:,:]",
     curl_unit_b_dot_b0: "float[:,:,:]",
+    matrix_weight_idx: "int",
 ):
     r"""Accumulation kernel for the propagator
     :class:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling`. Accumulates into
@@ -68,6 +69,12 @@ def dk_maxwell(
     :class:`~struphy.propagators.push_guiding_center_bx_estar.PushGuidingCenterBxEstar`. The rank-one part is the
     parallel response, the antisymmetric part :math:`S_p` the :math:`E \times B` current, scaled by ``skew``
     (:math:`\sigma`).
+
+    The matrix is filled with the weights in the marker column ``matrix_weight_idx`` (:math:`\tilde w_p`) and the
+    vector with the weights :math:`w_p` (column 5). Full-f: both are :math:`w_p`. With the control variate,
+    :math:`w_p` are the weights of :math:`f - f_0` and :math:`\tilde w_p = w_{0,p}` the full-f weights (column
+    ``weight_idx + 2``), so that the matrix contains the response of the whole distribution, including
+    :math:`f_0`.
     """
 
     markers = args_markers.markers
@@ -89,6 +96,7 @@ def dk_maxwell(
         eta3 = markers[2, ip]
         v = markers[3, ip]
         weight = markers[5, ip]
+        weight_m = markers[matrix_weight_idx, ip]
 
         evaluation_kernels.df(eta1, eta2, eta3, args_domain, dfm)
         det_df = linalg_kernels.det(dfm)
@@ -111,12 +119,12 @@ def dk_maxwell(
         # unit vector b0 (1-form)
         eval_1form_spline_mpi(span1, span2, span3, args_derham, unit_b1_1, unit_b1_2, unit_b1_3, unit_b1)
 
-        # filling: w (a a^T + skew S), with S x = x cross b0 / B*_parallel
+        # filling: w_m (a a^T + skew S), with S x = x cross b0 / B*_parallel
         for i in range(3):
             for j in range(3):
-                filling_m[i, j] = weight * a[i] * a[j]
+                filling_m[i, j] = weight_m * a[i] * a[j]
 
-        s = weight * skew / b_star_parallel
+        s = weight_m * skew / b_star_parallel
         filling_m[0, 1] += s * unit_b1[2]
         filling_m[0, 2] -= s * unit_b1[1]
         filling_m[1, 0] -= s * unit_b1[2]

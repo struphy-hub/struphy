@@ -37,6 +37,7 @@ def dk_maxwell_mf(
     B_dot_b_coeffs: "float[:,:,:]",
     curl_unit_b_dot_b0: "float[:,:,:]",
     column: "int",
+    matrix_weight_idx: "int",
 ):
     r"""Accumulation kernel for the propagator
     :class:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling` (matrix-free).
@@ -51,6 +52,10 @@ def dk_maxwell_mf(
     - the antisymmetric filling :math:`w_p S_p`, :math:`S_p \mathbf x = \mathbf x \times \hat{\mathbf b}^1_0 /
       \hat B^{*3}_\parallel`, entries 12, 13, 23 in the columns ``column + 4`` to ``column + 6``, applied by
       :func:`~struphy.pic.accumulation.kernels.marker_operator_asym_dot.marker_operator_asym_dot_kernels.marker_operator_asym_dot`.
+
+    The matrix data use the weights in the marker column ``matrix_weight_idx`` (with the control variate the full-f
+    weights :math:`w_{0,p}`, see :func:`~struphy.pic.accumulation.kernels.dk_maxwell.dk_maxwell_kernels.dk_maxwell`),
+    the vector the weights :math:`w_p` (column 5).
     """
 
     markers = args_markers.markers
@@ -71,6 +76,7 @@ def dk_maxwell_mf(
         eta3 = markers[2, ip]
         v = markers[3, ip]
         weight = markers[5, ip]
+        weight_m = markers[matrix_weight_idx, ip]
 
         evaluation_kernels.df(eta1, eta2, eta3, args_domain, dfm)
         det_df = linalg_kernels.det(dfm)
@@ -93,12 +99,12 @@ def dk_maxwell_mf(
         # unit vector b0 (1-form)
         eval_1form_spline_mpi(span1, span2, span3, args_derham, unit_b1_1, unit_b1_2, unit_b1_3, unit_b1)
 
-        s = weight / b_star_parallel
+        s = weight_m / b_star_parallel
 
         markers[column, ip] = a[0]
         markers[column + 1, ip] = a[1]
         markers[column + 2, ip] = a[2]
-        markers[column + 3, ip] = weight
+        markers[column + 3, ip] = weight_m
         markers[column + 4, ip] = s * unit_b1[2]
         markers[column + 5, ip] = -s * unit_b1[1]
         markers[column + 6, ip] = s * unit_b1[0]

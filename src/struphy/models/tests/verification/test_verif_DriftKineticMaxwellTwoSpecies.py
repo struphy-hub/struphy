@@ -72,13 +72,14 @@ def _dispersion_roots(alpha_par=0.0, with_electrons=True):
     return np.sort(roots[(abs(roots.imag) < 1e-8 * scale) & (roots.real > 1e-8)].real)
 
 
-def _alfven_signal(dt, n_steps, alpha_par=0.0, algo="implicit"):
+def _alfven_signal(dt, n_steps, alpha_par=0.0, algo="implicit", control_variate=False):
     """Time series s(t) = b(t)^T M2 b(0) / |b(0)|^2 of the shear Alfvén wave (lam = 0, with the E x B current),
-    excited by a B_y perturbation, and the relative change of the energy."""
+    excited by a B_y perturbation, and the relative change of the energy (full-f or control-variate weights)."""
     from struphy import (
         DerhamOptions,
         LoadingParameters,
         Simulation,
+        WeightsParameters,
         domains,
         equils,
         grids,
@@ -99,7 +100,10 @@ def _alfven_signal(dt, n_steps, alpha_par=0.0, algo="implicit"):
     )
     cold = dict(n=(1.0, None), vth_para=(VTH, None), vth_perp=(VTH, None), B0=1.0)
     for species, seed in ((model.kinetic_ions, 1234), (model.kinetic_electrons, 4321)):
-        species.set_markers(loading_params=LoadingParameters(ppc=20, seed=seed, moments=(0.0, 0.0, VTH, VTH), B0=1.0))
+        species.set_markers(
+            loading_params=LoadingParameters(ppc=20, seed=seed, moments=(0.0, 0.0, VTH, VTH), B0=1.0),
+            weights_params=WeightsParameters(control_variate=control_variate),
+        )
         species.var.add_background(maxwellians.GyroMaxwellian2D(**cold))
         species.var.add_initial_condition(maxwellians.GyroMaxwellian2D(**cold))
     model.em_fields.b_field.add_perturbation(
@@ -169,3 +173,18 @@ def test_shear_alfven_wave_regularized(algo):
     assert abs(omegas[0] / roots[0] - 1.0) < 0.02, (omegas, roots)
     assert abs(omegas[1] / roots[-1] - 1.0) < 0.04, (omegas, roots)
     assert abs(energy_change) < (1e-7 if algo == "implicit" else 1e-2)
+
+
+@pytest.mark.parametrize("alpha_par", [0.0, 1.0])
+def test_shear_alfven_wave_control_variate(alpha_par):
+    """Control variate (delta-f weights, here all zero at t = 0): the particle matrices use the full-f weights w0, so
+    the response of the background is in the implicit step, also in the unregularized quasi-neutral limit
+    alpha_par = 0. Same frequencies as with full-f weights; the energy (full-f weights in the kinetic part) is
+    conserved up to the noise of the background current (frequencies equal to full-f to 1e-6)."""
+    roots = _dispersion_roots(alpha_par=alpha_par)
+    t, s, energy_change = _alfven_signal(0.25, 160, alpha_par=alpha_par, control_variate=True)
+    omegas = _fit(t, s, (roots[0],))
+    assert abs(omegas[0] / roots[0] - 1.0) < 0.02, (omegas, roots)
+    # the noise of the background current is large for a cold f0 (f0/s jumps between 1 and 0 once a marker moved by
+    # more than VTH): 3e-5 (alpha_par = 0) and 5e-4 (alpha_par = 1), against 2e-10 with full-f weights
+    assert abs(energy_change) < 2e-3
