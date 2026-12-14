@@ -650,7 +650,12 @@ class ImplicitDiffusion(Propagator):
         """True if the diffusion operator is singular (no Dirichlet boundary, tensor-product splines, see
         :attr:`operator_is_singular`), the stabilization is tiny (``sigma_1 < 1e-8``) and does not remove the
         average, and the right-hand side is not made compatible (``enforce_compatibility=False``): then a net source
-        gives phi a huge constant mode. Can be called in ``allocate`` before the operators are built."""
+        gives phi a huge constant mode. Can be called in ``allocate`` before the operators are built.
+
+        Limitations: with ``divide_by_dt=True`` the stabilization of the system is ``sigma_1 / dt``, but ``sigma_1``
+        is compared (dt is not known in ``allocate``; the Poisson solves use ``divide_by_dt=False``). Polar splines
+        are treated as regular (see :attr:`operator_is_singular`), so a polar problem without Dirichlet boundary,
+        with tiny ``sigma_1`` and a net source keeps the (polar) stiffness preconditioner."""
         if not isinstance(self.variables.phi.spline.vector, StencilVector) or self.derham.polar_splines:
             return False
         if any(any(bc) for bc in self.derham.dirichlet_bc):

@@ -185,7 +185,7 @@ class AdiabaticPoissonSolve(ImplicitDiffusion):
             check_option(self.precond, LiteralOptions.OptsDiffusionPrecond)
             check_option(self.which_geometry, self.OptsGeometry)
             if self.precond not in (None, "auto"):
-                assert self.solver == "pcg", f"precond={self.precond!r} requires solver='pcg'."
+                assert self.solver in ("pcg", "pcg_sr"), f"precond={self.precond!r} requires solver='pcg' or 'pcg_sr'."
             if self.polarization:
                 assert self.quasi_neutral, "polarization=True needs quasi_neutral=True (one diffusion matrix)."
             if self.quasi_neutral and not self.polarization:
