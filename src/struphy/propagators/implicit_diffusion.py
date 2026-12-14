@@ -225,8 +225,8 @@ class ImplicitDiffusion(Propagator):
 
             - ``None``: no preconditioner.
             - ``"auto"``: ``"StiffnessPreconditioner"`` if the solver takes a preconditioner (``solver="pcg"`` or
-              ``"pcg_sr"``) and there is a diffusion term (``diffusion_mat`` not None), ``None`` otherwise
-              (resolved in ``allocate``, see :meth:`resolved_precond`; the default of the Poisson solves).
+              ``"pcg_sr"``) and there is a diffusion term (``diffusion_mat`` not None), ``None`` otherwise and on the
+              CuPy backend (resolved in ``allocate``, see :meth:`resolved_precond`; the default of the Poisson solves).
             - ``"MultiGrid"``: geometric multigrid V-cycle
               (:class:`~struphy.linear_algebra.multigrid.preconditioner.MultiGridPreconditioner`,
               requires ``solver="pcg"`` or ``"pcg_sr"``).
@@ -634,6 +634,11 @@ class ImplicitDiffusion(Propagator):
         if self.options.solver in ("pcg", "pcg_sr") and self.options.diffusion_mat is not None:
             precond = "StiffnessPreconditioner"
         else:
+            precond = None
+        if precond is not None and xp.cupy_backend:
+            # the Kronecker inverse of the stiffness preconditioner is not yet device-ready (feectools
+            # KroneckerStencilMatrix.prepare_device mixes host arrays)
+            logger.info(f"{self.__class__.__name__}: CuPy backend, no preconditioner for precond='auto'")
             precond = None
         if precond is not None and self._incompatible_near_singular():
             # the solution has a huge constant mode (net source / sigma_1), which pcg with the stiffness
