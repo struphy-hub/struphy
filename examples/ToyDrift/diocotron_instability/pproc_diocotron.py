@@ -92,8 +92,9 @@ def fit_growth(series, window=(None, None)):
 
 
 def phi_modes(run):
-    """Amplitudes of the azimuthal Fourier modes of phi on the circle r = FIT_RADIUS (z = 0), shape (time, mode)."""
-    a1, a2 = params.domain.params["a1"], params.domain.params["a2"]
+    """Amplitudes |rfft(phi)| / N_THETA (half the cosine amplitude for l >= 1) of the azimuthal Fourier modes of phi on
+    the circle r = FIT_RADIUS (z = 0), shape (time, mode)."""
+    a1, a2 = run.domain.params["a1"], run.domain.params["a2"]
     eta2 = np.linspace(0.0, 1.0, N_THETA, endpoint=False)
     phi = run.evaluate("em_fields/phi", eta1=[(FIT_RADIUS - a1) / (a2 - a1)], eta2=eta2, eta3=[0.0])
     values = phi.values[:, 0, :, 0]
@@ -132,7 +133,13 @@ def main(paths=(DEFAULT_OUTPUT,), save_figs=True):
             result = fit_growth(series, FIT_WINDOW)
             if result is not None:
                 rate, intercept, fit_time = result
-                ax.plot(fit_time, np.exp(rate * fit_time + intercept), "k--", label=f"fit: gamma = {rate:.4f}")
+                ax.plot(
+                    fit_time,
+                    np.exp(rate * fit_time + intercept),
+                    "--",
+                    color="k" if len(runs) == 1 else line.get_color(),
+                    label=f"fit: gamma = {rate:.4f}",
+                )
             print(
                 f"{each.path_out.name}: growth rate of the l = {MODE} mode of phi at r = {FIT_RADIUS} = "
                 f"{None if result is None else result[0]} (linear theory {GAMMA_THEORY})"
@@ -141,7 +148,8 @@ def main(paths=(DEFAULT_OUTPUT,), save_figs=True):
     ax.legend(fontsize=8)
     save({"phi_modes": fig})
 
-    # electrostatic energy (including the constant energy of the equilibrium field), one curve per run
+    # electrostatic energy (including the constant energy of the equilibrium field), one curve per run; the first
+    # value (t = 0) is skipped, it is 0 (not computed before the first time step)
     fig, ax = plt.subplots()
     for each in runs:
         series = each.evaluate("scalars", variables="en_phi")["en_phi"]

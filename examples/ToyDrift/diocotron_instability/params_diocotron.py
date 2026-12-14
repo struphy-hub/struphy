@@ -1,7 +1,7 @@
 """Diocotron instability with the ToyDrift model: a density ring in a hollow cylinder with a uniform
 axial magnetic field is unstable due to the shear of its E x B rotation (Kelvin-Helmholtz-like), see Davidson,
-"Physics of Nonneutral Plasmas", and Crouseilles et al. (2014). The pproc fits the growth rate of the
-electrostatic energy; `--setup profiling` selects the setup used for profiling."""
+"Physics of Nonneutral Plasmas", and Crouseilles et al. (2014). The pproc fits the growth rate of the l = 4
+Fourier mode of phi at r = 4.5; `--setup profiling` selects the setup used for profiling."""
 
 # -----------------------------
 # Description of the simulation
