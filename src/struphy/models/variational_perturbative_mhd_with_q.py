@@ -120,6 +120,9 @@ class VariationalPerturbativeMHD_with_q(StruphyModel):
             if with_resistivity:
                 self.variat_resist = VariationalResistivity(rho=rho, pt3=qt3, model=variant)
 
+    # attribute type for IDEs and type checkers (otherwise inferred from StruphyModel._setup)
+    propagators: Propagators
+
     ## abstract methods
 
     def __init__(
