@@ -97,7 +97,18 @@ def main() -> None:
 
     # 5 solves, as in submit_gaussian_cube_cpu_vs_gpu.py; only the profiling data is written
     cells = [str(args.cells)] * 3
-    param_flags = ["--num-elements", *cells, "--steps", "5", "--solver", args.solver, "--gpu-timing", "--no-output"]
+    param_flags = [
+        "--precond",
+        "None",
+        "--num-elements",
+        *cells,
+        "--steps",
+        "5",
+        "--solver",
+        args.solver,
+        "--gpu-timing",
+        "--no-output",
+    ]
 
     # one MPI rank per GPU, on one booster node
     for num_tasks in gpus:
