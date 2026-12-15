@@ -119,8 +119,9 @@ class DriftKineticParallelImplicit(Propagator):
     (kernel :func:`~struphy.pic.pushing.kernels.push_gc_parallel_implicit.push_gc_parallel_implicit_kernels.push_gc_parallel_implicit`),
     and :math:`\delta \mathbf B` from :math:`\mathbf a^{n+1}`
     (:class:`~struphy.propagators.utils.MagneticPerturbationProjection`). The energy :math:`W` (with the full-f
-    weights :math:`w_{p0}` in the kinetic energy, :math:`\mu = 0` and without control variate) is conserved exactly for any positions in
-    :math:`H_p`, also without iterating on them; the quasi-neutrality :math:`\mathbb Q \boldsymbol \phi^{n+1} =
+    weights :math:`w_{p0}` in the kinetic energy, :math:`\mu = 0` and without control variate) is conserved exactly
+    for any positions in :math:`H_p`, also without iterating on them; the quasi-neutrality
+    :math:`\mathbb Q \boldsymbol \phi^{n+1} =
     \boldsymbol \rho(\boldsymbol \eta^{n+1})` holds up to the error of the predictor (or exactly, with
     ``resolve_potential=True``, at the price of exact energy conservation). The implicitness acts as a parallel
     polarization :math:`(\Delta t/2)^2 \sum_p D_p \mathbf g_p \mathbf g_p^\top`: the scheme is stable for any

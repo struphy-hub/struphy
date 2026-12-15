@@ -24,7 +24,7 @@ class MarkerArguments:
         :math:`\\delta w_p` of :math:`f - f_0` with the control variate).
 
     w0_idx : int
-        Column index of the initial (full-f) weights :math:`w_{p0} = f/(N s)` at :math:`t = 0`, constant along the
+        Column index of the initial (full-f) weights :math:`w_{p0} = f/(N s)|_{t=0}`, constant along the
         characteristics (equal to the simulation weights without control variate).
 
     first_diagnostics_idx : int

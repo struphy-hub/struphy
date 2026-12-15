@@ -182,8 +182,9 @@ class DriftKineticMaxwellCoupling(Propagator):
     :math:`\delta w_p` of :math:`f_s - f_{0,s}` instead of :math:`w_p`. The particle matrices
     :math:`\mathbb A_{\parallel,s}` and :math:`\mathbb S_s` always use the initial full-f weights :math:`w_{p0} =
     f_s/(N s_p)|_{t=0}` (marker column ``w0``), which are constant along the characteristics and equal :math:`w_p`
-    without control variate. With the control variate the matrices then contain the response of the whole distribution (the background :math:`f_{0,s}` included, as
-    without control variate), and the scheme is exact up to the Monte-Carlo noise of the background current
+    without control variate. With the control variate the matrices then contain the response of the whole
+    distribution (the background :math:`f_{0,s}` included, as without control variate), and the scheme is exact
+    up to the Monte-Carlo noise of the background current
     :math:`\sum_p f_{0,s}/(N s_p)\, v_{\parallel,p} \mathbf a_p`, whose change in the step is dropped (it is
     evaluated at :math:`\mathbf V_s^n`, not at the mid-point). The energy :math:`H` (with the
     full-f weights in the kinetic part) is conserved up to this noise. This also holds in the quasi-neutral limit
@@ -228,7 +229,8 @@ class DriftKineticMaxwellCoupling(Propagator):
     **Quasi-neutral limit** :math:`\lambda = 0`, :math:`\alpha_\parallel = 0`. The parallel part of :math:`\mathbf e`
     is then determined by :math:`\sum_s c_{2,s} c_{3,s} \mathbb A_{\parallel,s}` alone (positive with the full-f
     weights, also with the control variate, if there are markers everywhere), the perpendicular part by
-    :math:`\chi\, \mathbb M_1^\perp` and the curl-curl operator. The perpendicular field still carries the energy :math:`\frac 12 \mathbf e^\top \mathbb M_E
+    :math:`\chi\, \mathbb M_1^\perp` and the curl-curl operator. The perpendicular field still carries the energy
+    :math:`\frac 12 \mathbf e^\top \mathbb M_E
     \mathbf e`, so the Crank-Nicolson update is kept (storing :math:`\mathbf e^\textnormal{mid}` would dissipate it).
     The parallel part of the stored :math:`\mathbf e^{n+1}` is not determined by the scheme and may oscillate from
     step to step; it does not feed back, since the steps see :math:`\mathbf e^n` only through :math:`\mathbb M_E
@@ -976,7 +978,8 @@ class DriftKineticMaxwellCoupling(Propagator):
         r"""The three parts :math:`\frac{1}{2} \mathbf e^\top \mathbb M_E \mathbf e` (displacement and polarization),
         :math:`\frac{c_1}{2} \mathbf b^\top \mathbb M_2 \mathbf b` and
         :math:`\sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_{p0} (v_{\parallel,p}^2/2 + \mu_p
-        |B_0|(\boldsymbol \eta_p))` (initial full-f weights, also with the control variate) of the energy :meth:`energy` (summed over all MPI ranks; a collective operation)."""
+        |B_0|(\boldsymbol \eta_p))` (initial full-f weights, also with the control variate) of the energy
+        :meth:`energy` (summed over all MPI ranks; a collective operation)."""
         e = self.variables.e.spline.vector
         b = self.variables.b.spline.vector
 
