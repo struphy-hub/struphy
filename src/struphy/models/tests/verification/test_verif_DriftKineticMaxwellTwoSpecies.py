@@ -214,3 +214,32 @@ def test_free_streaming_warm_electrons():
     )
     exact = np.exp(-((k_par * plasma.vt_e * t) ** 2) / 2)
     assert np.max(np.abs(np.abs(amps / amps[0]) - exact)) < 0.03
+
+
+def test_kinetic_alfven_wave_warm_electrons():
+    """Kinetic Alfvén wave with warm ions and electrons (mass ratio 200, T_e = T_i, mu = 0, beta = 0.01,
+    k_perp rho_i = 0.3, k_par v_A = 0.3 Omega_ci, zeta_e = 0.73: electron Landau damping gamma/omega = -0.05) in the
+    regularized quasi-neutral limit (lam = 0, alpha_par = 1) with the control variate, b0 tilted by 10 degrees against
+    the grid. Initial b_y perturbation; the frequency and the damping of the wave and the frequency of the
+    regularization mode (Crank-Nicolson alias at dt = 0.5) are fitted to the mode amplitude of b_y and compared with
+    the roots of the exact dispersion relation of the model (dk_electron_utils.UniformPlasma.d_efield). Measured:
+    omega -1.5 % (the grid error of the cold test), gamma -0.7 %, regularization mode +0.8 %.
+
+    With alpha_par = 0 the electron delta-f weights are unstable at this marker number (noise-driven growth in the
+    nearly field-aligned box modes, where the field operators ~ k_perp^2 are tiny)."""
+    from struphy.models.tests.verification.dk_electron_utils import UniformPlasma, fit_modes, run_uniform_mode
+
+    plasma = UniformPlasma(mass_ratio=200.0, beta=0.01, alpha_par=1.0)
+    k_perp, k_par_va, dt = 0.3, 0.3, 0.5
+    k_par = k_par_va / plasma.v_alfven
+    omega = plasma.root("efield", k_par_va, k_perp, k_par)
+    omega_reg = np.sqrt((plasma.M + k_perp**2 * plasma.v_alfven**2) / plasma.alpha_par)
+    omega_reg_cn = 2 * np.arctan(omega_reg * dt / 2) / dt
+    t, amps, _ = run_uniform_mode(
+        "efield", plasma, k_perp, k_par, dt=dt, n_steps=85, ppc=50, variant="implicit", init="b_y", amp=1e-3
+    )
+    signal = amps.real if np.std(amps.real) >= np.std(amps.imag) else amps.imag
+    fit, fit_reg = fit_modes(t, signal, [omega, complex(omega_reg_cn, -1e-3)])
+    assert abs(fit.real / omega.real - 1.0) < 0.03, (fit, omega)
+    assert abs(fit.imag / omega.imag - 1.0) < 0.3, (fit, omega)
+    assert abs(fit_reg.real / omega_reg_cn - 1.0) < 0.03, (fit_reg, omega_reg_cn)
