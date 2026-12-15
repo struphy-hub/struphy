@@ -187,5 +187,6 @@ def test_split_grid_aligned_b0_keeps_a_par():
     the parallel Ampère operator: the initial Ampère solve is skipped (with a warning) and the given a_par (zero) is
     kept, instead of dividing the k_perp = 0 noise current by the stabilization of the singular operator."""
     t, en_phi, en_a, energy_change = _signal(6.0, 1.0, 0.0, 0.05, 2, "split")
+    # _signal sets no initial a_par: the kept a_par is zero
     assert en_a[0] == 0.0, en_a
     assert np.all(np.isfinite(en_phi)) and np.all(np.isfinite(en_a)), (en_phi, en_a)

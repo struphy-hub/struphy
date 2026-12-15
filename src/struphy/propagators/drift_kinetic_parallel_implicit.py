@@ -779,14 +779,18 @@ class DriftKineticParallelImplicit(Propagator):
         return a.inner(self._S.dot(a, out=self._tmp))
 
     def _grid_aligned_axis(self):
-        """The logical axis along which ``b0`` points everywhere (on a coarse grid of logical points), if that axis
-        has more than one element; else ``None``. Evaluates the equilibrium (no collective)."""
+        """The logical axis k with ``b0`` parallel to grad eta_k everywhere (on a coarse grid of logical points), if that
+        axis has more than one element; else ``None``. Then every a(eta_k) is in the kernel of
+        :math:`\\mathbb S = \\mathbb G^\\top \\mathbb M^1_\\perp \\mathbb G` (its quadratic form is
+        :math:`\\int (\\partial_k a)^2 (G^{-1}_{kk} - \\hat b_k^2)`, zero iff the covariant components of
+        :math:`\\mathbf b_0` other than k vanish), not only the constants. Evaluates the equilibrium (no collective)."""
         pts = xp.linspace(0.05, 0.95, 5)
-        b2 = xp.asarray(self.mass_ops.eq_mhd.unit_b2(pts, pts, pts))
-        mags = xp.max(xp.abs(b2.reshape(3, -1)), axis=1)
+        b1 = xp.asarray(self.mass_ops.eq_mhd.unit_b1(pts, pts, pts))
+        mags = xp.max(xp.abs(b1.reshape(3, -1)), axis=1)
         for k in range(3):
             others = [mags[i] for i in range(3) if i != k]
-            if self.derham.num_elements[k] > 1 and max(others) <= 1e-12 * mags[k]:
+            # 1e-10: roundoff of numerically mapped domains
+            if self.derham.num_elements[k] > 1 and max(others) <= 1e-10 * mags[k]:
                 return k
         return None
 
@@ -802,7 +806,7 @@ class DriftKineticParallelImplicit(Propagator):
         if self._b0_grid_axis is not None:
             if self.rank == 0:
                 logger.warning(
-                    f"{self.__class__.__name__}: b0 points along the logical axis {self._b0_grid_axis}; the parallel "
+                    f"{self.__class__.__name__}: b0 is parallel to grad eta_{self._b0_grid_axis + 1}; the parallel "
                     "Ampere law fixes no a_par for currents constant across b0 (S is singular on them), so the initial "
                     "a_par is kept (an inconsistent a_par oscillates with period 2). Tilt b0 against the grid."
                 )
