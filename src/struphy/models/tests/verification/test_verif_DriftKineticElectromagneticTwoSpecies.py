@@ -157,3 +157,22 @@ def test_inertial_alfven_wave(time_stepping, kappa, alpha_par, bx, dt, n_steps):
         omega_a = _fit(t, en_a / en_a.max(), (2 * omega,))[0] / 2
         assert abs(omega_a / omega - 1.0) < 0.02, (omega_a, omega)
     assert abs(energy_change) < (2e-2 if time_stepping == "rk4" else 1e-3), energy_change
+
+
+def test_split_initial_ampere():
+    """time_stepping="split" starting from an electron parallel flow (warm electrons, control variate): the setup
+    solves the parallel Ampère law for the initial a_par. Without it (a_par = 0 with an initial current) the implicit
+    mid-point step, which enforces Ampère's law at the mid-point, leaves an undamped period-2 oscillation of the
+    residual, a^{n+1} - a_* = -(a^n - a_*), as large as the wave itself."""
+    from struphy.models.tests.verification.dk_electron_utils import UniformPlasma, run_uniform_mode
+
+    plasma = UniformPlasma(mass_ratio=200.0, beta=0.01)
+    t, amps, _ = run_uniform_mode(
+        "potentials", plasma, 0.3, 0.3 / plasma.v_alfven, dt=0.25, n_steps=6, ppc=20, variant="split", init="u_e"
+    )
+    scale = np.max(np.abs(amps))
+    # the initial A_par carries the initial current
+    assert abs(amps[0]) > 0.5 * scale, amps
+    # no period-2 component: |a^n - (a^{n-1} + a^{n+1})/2| is only the curvature of the wave, (omega dt)^2/2 ~ 3e-3
+    alternating = np.abs(amps[1:-1] - 0.5 * (amps[:-2] + amps[2:]))
+    assert np.max(alternating) < 0.02 * scale, alternating / scale

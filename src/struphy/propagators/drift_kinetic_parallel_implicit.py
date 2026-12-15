@@ -21,6 +21,7 @@ from struphy.pic.pushing.kernels.push_gc_parallel_implicit import push_gc_parall
 from struphy.pic.pushing.pusher import Pusher
 from struphy.propagators.base import Propagator
 from struphy.propagators.gyrokinetic_poisson_solve import GyrokineticPoissonSolve
+from struphy.propagators.implicit_diffusion import ImplicitDiffusion
 from struphy.propagators.utils import MagneticPerturbationProjection
 from struphy.utils.utils import check_option
 
@@ -163,6 +164,11 @@ class DriftKineticParallelImplicit(Propagator):
     sigma : float
         :math:`\varepsilon_i \kappa_i^2` (current coefficient of the parallel Ampère law), :math:`\beta =
         \varepsilon_i \sigma`.
+    j_par : list of ParticlesToGrid, optional
+        Parallel current deposits :math:`\sum_p w_p v_{\parallel,p} \Lambda^0(\boldsymbol \eta_p)` of the ions and
+        the electrons, for the initial solve of the parallel Ampère law (:meth:`solve_ampere`).
+    j_coeffs : list of float, optional
+        Coefficients :math:`Z_s/Z_i` of the current deposits.
     """
 
     class Variables:
@@ -230,12 +236,16 @@ class DriftKineticParallelImplicit(Propagator):
         epsilon: float = 1.0,
         Z: int = 1,
         sigma: float = 1.0,
+        j_par: list = None,
+        j_coeffs: list = None,
     ):
         self.variables = self.Variables()
-        for src in rho or []:
+        for src in (rho or []) + (j_par or []):
             assert isinstance(src, ParticlesToGrid)
         self.rho = rho
         self.rho_coeffs = rho_coeffs
+        self.j_par = j_par
+        self.j_coeffs = j_coeffs
         self.epsilon = epsilon
         self.Z = Z
         self.sigma = sigma
@@ -382,6 +392,24 @@ class DriftKineticParallelImplicit(Propagator):
         )
         self._qn.variables.phi = self.variables.phi
         self._qn.allocate()
+
+        # parallel Ampere law S a = sigma sum_s (Z_s/Z_i) j_s (singular on the constants: compatible right-hand side),
+        # for an initial a_par consistent with the initial currents (solve_ampere)
+        self._ampere = None
+        if self.j_par is not None:
+            assert self.j_coeffs is not None and len(self.j_coeffs) == len(self.j_par), "j_coeffs needed for j_par."
+            self._ampere = ImplicitDiffusion(rho=self.j_par, rho_coeffs=self.j_coeffs, neutralizing_background=False)
+            self._ampere.options = ImplicitDiffusion.Options(
+                sigma_1=0.0,
+                sigma_2=1.0,
+                sigma_3=self.sigma,
+                divide_by_dt=False,
+                diffusion_mat="M1perp",
+                precond=opts.poisson_precond,
+                solver_params=opts.poisson_solver_params,
+            )
+            self._ampere.variables.phi = self.variables.a_par
+            self._ampere.allocate()
         # Q = P grad^T M grad: the quasi-neutrality solve is grad^T M grad phi = sigma_3 sum_s c_s rho_s (sigma_3 = 1/eps_i
         # on the right-hand side only) with c_s = (Z_s/Z_i)/P, and here Q phi = sum_s q_s rho_s, q_s = (Z_s/Z_i)/eps_i
         self._Q = pol * self._qn._diffusion_op
@@ -743,6 +771,17 @@ class DriftKineticParallelImplicit(Propagator):
     def perp_quadratic_form(self, a) -> float:
         r""":math:`\mathbf a^\top \mathbb S \mathbf a = \int |\nabla_\perp A_h|^2 \textrm d \mathbf x` (collective)."""
         return a.inner(self._S.dot(a, out=self._tmp))
+
+    def solve_ampere(self):
+        r"""Solve the parallel Ampère law :math:`\frac{1}{\beta} \mathbb S \mathbf a = \sum_p q_p w_p v_{\parallel,p}
+        \Lambda^0(\boldsymbol \eta_p)` for ``a_par`` at the current markers and update the magnetic perturbation
+        (collective). The implicit step enforces this law at the mid-point: an initial ``a_par`` that violates it
+        (e.g. zero with an initial parallel current) leaves an undamped period-2 oscillation of the residual
+        (:math:`\mathbf a^{n+1} - \mathbf a_* = -(\mathbf a^n - \mathbf a_*)`); the model calls this at the setup.
+        Needs ``j_par``."""
+        assert self._ampere is not None, "solve_ampere needs the current deposits j_par."
+        self._ampere(1.0)
+        self.update_b_field()
 
     def update_b_field(self):
         """Magnetic perturbation from ``a_par`` (collective)."""
