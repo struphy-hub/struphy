@@ -171,11 +171,21 @@ def test_split_initial_ampere():
         "potentials", plasma, 0.3, 0.3 / plasma.v_alfven, dt=0.25, n_steps=6, ppc=20, variant="split", init="u_e"
     )
     scale = np.max(np.abs(amps))
-    # no constant offset of a_par from the net (noise) current (S is singular on the constants)
+    # no constant offset of a_par from the net (noise) current (S is singular on the constants; without the
+    # compatible right-hand side the constant was ~1e13 times the wave); the steps leave the gauge free: ~1e-5 drift
     a = model.em_fields.a_par.spline.vector.toarray()
-    assert abs(np.mean(a)) < np.max(np.abs(a - np.mean(a))), (np.mean(a), np.max(np.abs(a)))
+    assert abs(np.mean(a)) < 1e-3 * np.max(np.abs(a)), (np.mean(a), np.max(np.abs(a)))
     # the initial A_par carries the initial current
     assert abs(amps[0]) > 0.5 * scale, amps
     # no period-2 component: |a^n - (a^{n-1} + a^{n+1})/2| is only the curvature of the wave, (omega dt)^2/2 ~ 3e-3
     alternating = np.abs(amps[1:-1] - 0.5 * (amps[:-2] + amps[2:]))
     assert np.max(alternating) < 0.02 * scale, alternating / scale
+
+
+def test_split_grid_aligned_b0_keeps_a_par():
+    """With b0 along a logical axis (several elements along it), every a_par constant across b0 is in the kernel of
+    the parallel Ampère operator: the initial Ampère solve is skipped (with a warning) and the given a_par (zero) is
+    kept, instead of dividing the k_perp = 0 noise current by the stabilization of the singular operator."""
+    t, en_phi, en_a, energy_change = _signal(6.0, 1.0, 0.0, 0.05, 2, "split")
+    assert en_a[0] == 0.0, en_a
+    assert np.all(np.isfinite(en_phi)) and np.all(np.isfinite(en_a)), (en_phi, en_a)

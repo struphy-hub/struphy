@@ -413,6 +413,9 @@ class DriftKineticParallelImplicit(Propagator):
             )
             self._ampere.variables.phi = self.variables.a_par
             self._ampere.allocate()
+            # b0 along a logical axis with several elements: every a_par constant across b0 (k_perp = 0) is in the
+            # kernel of S, not only the constants, and the static Ampere law fixes no a_par for such currents
+            self._b0_grid_axis = self._grid_aligned_axis()
         # Q = P grad^T M grad: the quasi-neutrality solve is grad^T M grad phi = sigma_3 sum_s c_s rho_s (sigma_3 = 1/eps_i
         # on the right-hand side only) with c_s = (Z_s/Z_i)/P, and here Q phi = sum_s q_s rho_s, q_s = (Z_s/Z_i)/eps_i
         self._Q = pol * self._qn._diffusion_op
@@ -775,6 +778,18 @@ class DriftKineticParallelImplicit(Propagator):
         r""":math:`\mathbf a^\top \mathbb S \mathbf a = \int |\nabla_\perp A_h|^2 \textrm d \mathbf x` (collective)."""
         return a.inner(self._S.dot(a, out=self._tmp))
 
+    def _grid_aligned_axis(self):
+        """The logical axis along which ``b0`` points everywhere (on a coarse grid of logical points), if that axis
+        has more than one element; else ``None``. Evaluates the equilibrium (no collective)."""
+        pts = xp.linspace(0.05, 0.95, 5)
+        b2 = xp.asarray(self.mass_ops.eq_mhd.unit_b2(pts, pts, pts))
+        mags = xp.max(xp.abs(b2.reshape(3, -1)), axis=1)
+        for k in range(3):
+            others = [mags[i] for i in range(3) if i != k]
+            if self.derham.num_elements[k] > 1 and max(others) <= 1e-12 * mags[k]:
+                return k
+        return None
+
     def solve_ampere(self):
         r"""Solve the parallel Ampère law :math:`\frac{1}{\beta} \mathbb S \mathbf a = \sum_p q_p w_p v_{\parallel,p}
         \Lambda^0(\boldsymbol \eta_p)` for ``a_par`` at the current markers and update the magnetic perturbation
@@ -784,7 +799,15 @@ class DriftKineticParallelImplicit(Propagator):
         so an initial ``a_par`` given in the parameter file is replaced by the solution (its constant part is zero:
         the net current is removed from the right-hand side). Needs ``j_par``."""
         assert self._ampere is not None, "solve_ampere needs the current deposits j_par."
-        self._ampere(1.0)
+        if self._b0_grid_axis is not None:
+            if self.rank == 0:
+                logger.warning(
+                    f"{self.__class__.__name__}: b0 points along the logical axis {self._b0_grid_axis}; the parallel "
+                    "Ampere law fixes no a_par for currents constant across b0 (S is singular on them), so the initial "
+                    "a_par is kept (an inconsistent a_par oscillates with period 2). Tilt b0 against the grid."
+                )
+        else:
+            self._ampere(1.0)
         self.update_b_field()
 
     def update_b_field(self):
