@@ -16,10 +16,12 @@ Landau response of each species,
 
 .. math::
 
-    n_{1,s} = -\\frac{Z_s}{\\varepsilon_s v_{ts}^2}\\, G(\\zeta_s)\\, \\psi\\,,\\qquad
+    n_{1,s} = -\\frac{1}{\\varepsilon_s v_{ts}^2}\\, G(\\zeta_s)\\, \\psi\\,,\\qquad
     G(\\zeta) = 1 + \\zeta Z(\\zeta)\\,,\\qquad \\zeta_s = \\frac{\\omega}{\\sqrt 2 |k_\\parallel| v_{ts}}\\,,
 
-with :math:`E_\\parallel = -\\mathrm i k_\\parallel \\psi`, plus the polarization and the :math:`E \\times B` drift.
+with :math:`E_\\parallel = -\\mathrm i k_\\parallel \\psi` (:math:`\\varepsilon_s` has the sign of the charge),
+plus the polarization and the :math:`E \\times B` drift. Mode amplitudes are only meaningful relative to each other
+(ratios in time, fitted frequencies), not in absolute value.
 """
 
 import numpy as np
@@ -178,7 +180,11 @@ def tilted_slab(k_perp: float, k_par: float, theta_deg: float, n_x: int = 1, n_z
     Lx = 2 * np.pi * abs(n_x) / abs(kx)
     Lz = 2 * np.pi * abs(n_z) / abs(kz)
     # signs of the mode numbers must match those of kx, kz
-    assert np.sign(kx) == np.sign(n_x) and np.sign(kz) == np.sign(n_z), (kx, kz, n_x, n_z)
+    if np.sign(kx) != np.sign(n_x) or np.sign(kz) != np.sign(n_z):
+        raise ValueError(
+            f"The mode ({n_x}, 0, {n_z}) cannot have k_perp={k_perp}, k_par={k_par} at theta={theta_deg} deg "
+            f"(kx={kx:.3g}, kz={kz:.3g}): choose other signs of the mode numbers or a larger tilt."
+        )
     return Lx, Lz, np.sin(th), np.cos(th)
 
 
@@ -213,7 +219,7 @@ def fit_modes(t, s, omega_guesses, constant: bool = True):
     return [complex(res.x[2 * k], res.x[2 * k + 1]) for k in range(n)]
 
 
-def fit_damped(t, s, omega_guess: complex, n_extra: int = 0):
+def fit_damped(t, s, omega_guess: complex):
     """Least-squares fit of :math:`s(t) = \\mathrm{Re}\\, [A e^{-\\mathrm i \\omega t}]` (plus a constant) to a real
     signal, started at ``omega_guess`` (complex, :math:`\\mathrm{Im}\\,\\omega = \\gamma`). Returns the fitted complex
     :math:`\\omega`."""
@@ -237,7 +243,7 @@ def fit_damped(t, s, omega_guess: complex, n_extra: int = 0):
     return complex(wr, g)
 
 
-def mode_amplitude(spline, Lx: float, Lz: float, n_x: int, n_z: int, n_pts: int = 32, comp: int | None = None):
+def mode_amplitude(spline, n_x: int, n_z: int, n_pts: int = 32, comp: int | None = None):
     """Complex amplitude :math:`\\langle f\\, e^{-\\mathrm i (k_x x + k_z z)} \\rangle` of the Fourier mode
     :math:`(n_x, 0, n_z)` of a spline field on the Cuboid :math:`[0, L_x] \\times [0, 1] \\times [0, L_z]` (logical
     point values; for a vector field the component ``comp``). Collective (all ranks evaluate)."""
@@ -294,7 +300,9 @@ def run_uniform_mode(
     callback=None,
 ):
     """Run a drift-kinetic model in the uniform slab with :math:`\\mathbf b_0` tilted by ``theta_deg`` in the x-z
-    plane and an ion density perturbation of the single mode with the given :math:`k_\\perp`, :math:`k_\\parallel`.
+    plane and an initial perturbation (``init``) of the single Fourier mode :math:`(1, 0, -1)` with the given
+    :math:`k_\\perp`, :math:`k_\\parallel`. The propagators are applied in the model's splitting order (Lie-Trotter,
+    first order in time, as in the verification tests of the models).
 
     Parameters
     ----------
@@ -330,6 +338,8 @@ def run_uniform_mode(
         ``signal="field"``.
     model : the model.
     """
+    from maybempi import MPI
+
     from struphy import (
         DerhamOptions,
         EnvironmentOptions,
@@ -344,7 +354,10 @@ def run_uniform_mode(
         perturbations,
     )
     from struphy.linear_algebra.solver import SolverParameters
+    from struphy.utils.threads import limit_blas_threads
 
+    # these runs bypass Simulation.run: one BLAS thread per MPI rank
+    limit_blas_threads(MPI.COMM_WORLD)
     Lx, Lz, b0x, b0z = tilted_slab(k_perp, k_par, theta_deg)
     sp = SolverParameters(tol=solver_tol, maxiter=3000)
     if family == "potentials":
@@ -374,7 +387,8 @@ def run_uniform_mode(
     if init == "b_y":
         assert family == "efield", "init='b_y' needs the E formulation (family='efield')."
         model.em_fields.b_field.add_perturbation(
-            perturbations.ModesSin(ls=(1,), ns=(-1,), given_in_basis="2", comp=1, amps=(amp,))
+            # the logical 2-form component y of the Cuboid is Lx Lz B_y: physical amplitude amp
+            perturbations.ModesSin(ls=(1,), ns=(-1,), given_in_basis="2", comp=1, amps=(amp * Lx * Lz,))
         )
 
     props = model.propagators
@@ -424,7 +438,7 @@ def run_uniform_mode(
     def amplitude():
         if signal == "density_e":
             return marker_mode_amplitude(model.kinetic_electrons.var.particles, 1, -1)
-        return mode_amplitude(field.spline, Lx, Lz, 1, -1, comp=comp)
+        return mode_amplitude(field.spline, 1, -1, comp=comp)
 
     amps = [amplitude()]
     for step in range(n_steps):
