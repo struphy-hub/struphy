@@ -20,7 +20,12 @@ class MarkerArguments:
         Dimension of velocity space.
 
     weight_idx : int
-        Column index of particle weight.
+        Column index of the particle weights used in the simulation (full-f weights :math:`w_p`, or the weights
+        :math:`\\delta w_p` of :math:`f - f_0` with the control variate).
+
+    w0_idx : int
+        Column index of the initial (full-f) weights :math:`w_{p0} = f/(N s)` at :math:`t = 0`, constant along the
+        characteristics (equal to the simulation weights without control variate).
 
     first_diagnostics_idx : int
         Starting index for diagnostics columns:
@@ -58,6 +63,7 @@ class MarkerArguments:
         Np: int,
         vdim: int,
         weight_idx: int,
+        w0_idx: int,
         first_diagnostics_idx: int,
         first_pusher_idx: int,
         first_shift_idx: int,
@@ -72,6 +78,7 @@ class MarkerArguments:
         self.Np = Np
         self.vdim = vdim
         self.weight_idx = weight_idx
+        self.w0_idx = w0_idx
         # markers (columns) the kernels loop over; Particles lowers it to the columns that can hold markers
         # (Particles.n_markers_used)
         self.n_markers = markers.shape[1]

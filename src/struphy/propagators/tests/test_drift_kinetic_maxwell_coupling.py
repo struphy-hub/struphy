@@ -280,17 +280,14 @@ def test_invalid_options():
 
 @pytest.mark.parametrize("matrix_free", [False, True])
 def test_control_variate_full_f_matrices(matrix_free):
-    """With the control variate, the particle matrices use the full-f weights w0: they equal those of the full-f
-    model with the same markers, so the quasi-neutral limit lam=0, alpha_par=0 is allowed. The current uses the
-    delta-f weights."""
+    """The particle matrices always use the initial full-f weights w_p0 (marker column w0): with the control variate
+    they equal those of the full-f model with the same markers, so the quasi-neutral limit lam=0, alpha_par=0 is
+    allowed. The current uses the simulation weights (delta-f weights with the control variate)."""
     x_arr, results = None, []
     for control_variate in (False, True):
         # one model at a time (the propagators share class attributes of the allocated simulation)
         model = _model(lam=0.0, control_variate=control_variate, matrix_free=matrix_free)
         prop = model.propagators.coupling
-        particles = model.kinetic_ions.var.particles
-        expected = "w0" if control_variate else "weights"
-        assert prop._matrix_weight_idxs == [particles.index[expected]]
         prop._accumulate()
         x = _random_v1(prop.derham, seed=3)
         A = prop._A_par if matrix_free else prop._A_lam

@@ -2677,6 +2677,7 @@ class Particles(metaclass=ABCMeta):
             self.Np,
             self.vdim,
             self.index["weights"],
+            self.index["w0"],
             self.first_diagnostics_idx,
             self.first_pusher_idx,
             self.first_shift_idx,
