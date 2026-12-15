@@ -188,3 +188,29 @@ def test_shear_alfven_wave_control_variate(alpha_par):
     # the noise of the background current is large for a cold f0 (f0/s jumps between 1 and 0 once a marker moved by
     # more than VTH): 3e-5 (alpha_par = 0) and 5e-4 (alpha_par = 1), against 2e-10 with full-f weights
     assert abs(energy_change) < 2e-3
+
+
+def test_free_streaming_warm_electrons():
+    """Warm electrons (mass ratio 200, mu = 0, control variate) streaming along b0 tilted by 10 degrees against the
+    grid, without fields (only the parallel push of the electrons): the density mode (1, 0, -1) decays by phase mixing
+    as exp(-(k_par v_te t)^2 / 2)."""
+    from struphy.models.tests.verification.dk_electron_utils import UniformPlasma, run_uniform_mode
+
+    plasma = UniformPlasma(mass_ratio=200.0, beta=0.01)
+    k_perp, k_par = 0.3, 0.3 / plasma.v_alfven
+    t, amps, _ = run_uniform_mode(
+        "efield",
+        plasma,
+        k_perp,
+        k_par,
+        dt=0.25,
+        n_steps=30,
+        ppc=50,
+        variant="implicit",
+        perturbed="electrons",
+        propagators=["push_parallel_e"],
+        signal="density_e",
+        amp=1e-2,
+    )
+    exact = np.exp(-((k_par * plasma.vt_e * t) ** 2) / 2)
+    assert np.max(np.abs(np.abs(amps / amps[0]) - exact)) < 0.03

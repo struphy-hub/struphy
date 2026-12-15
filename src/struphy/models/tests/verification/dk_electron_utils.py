@@ -182,6 +182,37 @@ def tilted_slab(k_perp: float, k_par: float, theta_deg: float, n_x: int = 1, n_z
     return Lx, Lz, np.sin(th), np.cos(th)
 
 
+def fit_modes(t, s, omega_guesses, constant: bool = True):
+    """Least-squares fit of a real signal by a sum of damped oscillations,
+    :math:`s(t) = \\sum_k \\mathrm{Re}\\,[A_k e^{-\\mathrm i \\omega_k t}] (+ c)`, started at the complex
+    frequencies ``omega_guesses``. Returns the fitted complex frequencies (same order)."""
+    from scipy.optimize import least_squares
+
+    t = np.asarray(t)
+    s = np.asarray(s)
+    scale = np.max(np.abs(s))
+    n = len(omega_guesses)
+
+    def basis(w):
+        cols = []
+        for wk in w:
+            env = np.exp(wk.imag * t)
+            cols += [np.cos(wk.real * t) * env, np.sin(wk.real * t) * env]
+        if constant:
+            cols.append(np.ones_like(t))
+        return np.stack(cols, axis=1)
+
+    def residual(p):
+        w = [complex(p[2 * k], p[2 * k + 1]) for k in range(n)]
+        B = basis(w)
+        coef = np.linalg.lstsq(B, s, rcond=None)[0]  # variable projection: linear amplitudes
+        return (B @ coef - s) / scale
+
+    p0 = np.ravel([[complex(w).real, complex(w).imag] for w in omega_guesses])
+    res = least_squares(residual, p0, x_scale="jac")
+    return [complex(res.x[2 * k], res.x[2 * k + 1]) for k in range(n)]
+
+
 def fit_damped(t, s, omega_guess: complex, n_extra: int = 0):
     """Least-squares fit of :math:`s(t) = \\mathrm{Re}\\, [A e^{-\\mathrm i \\omega t}]` (plus a constant) to a real
     signal, started at ``omega_guess`` (complex, :math:`\\mathrm{Im}\\,\\omega = \\gamma`). Returns the fitted complex
@@ -220,6 +251,23 @@ def mode_amplitude(spline, Lx: float, Lz: float, n_x: int, n_z: int, n_pts: int 
     return complex(np.mean(vals * phase))
 
 
+def marker_mode_amplitude(particles, n_x: int, n_z: int) -> complex:
+    r""":math:`\sum_p w_p e^{-2 \pi \mathrm i (n_x \eta_{1,p} + n_z \eta_{3,p})}` over the markers of all ranks
+    (and clones); a collective operation."""
+    from maybempi import MPI
+
+    valid = particles.valid_mks
+    markers = particles.markers
+    w = markers[particles.index["weights"], valid]
+    phase = np.exp(-2j * np.pi * (n_x * markers[0, valid] + n_z * markers[2, valid]))
+    loc = np.array([np.sum(w * phase)])
+    if particles.mpi_comm is not None and particles.mpi_comm.Get_size() > 1:
+        particles.mpi_comm.Allreduce(MPI.IN_PLACE, loc, op=MPI.SUM)
+    if particles.clone_config is not None:
+        particles.clone_config.inter_comm.Allreduce(MPI.IN_PLACE, loc, op=MPI.SUM)
+    return complex(loc[0])
+
+
 def run_uniform_mode(
     family: str,
     plasma: UniformPlasma,
@@ -237,6 +285,11 @@ def run_uniform_mode(
     vth_perp: float = 1e-6,
     seed: int = 1234,
     solver_tol: float = 1e-10,
+    prop_options: dict | None = None,
+    perturbed: str = "ions",
+    init: str = "density",
+    propagators: list | None = None,
+    signal: str = "field",
     callback=None,
 ):
     """Run a drift-kinetic model in the uniform slab with :math:`\\mathbf b_0` tilted by ``theta_deg`` in the x-z
@@ -248,6 +301,20 @@ def run_uniform_mode(
         ``"potentials"`` (DriftKineticElectromagneticTwoSpecies, ``variant`` = ``"split"`` or ``"rk4"``),
         ``"efield"`` (DriftKineticMaxwellTwoSpecies, ``variant`` = ``"implicit"`` or ``"explicit"``) or
         ``"electrostatic"`` (DriftKineticElectrostaticTwoSpecies).
+    prop_options : dict, optional
+        Further options of the field propagator (``parallel``, ``pullback``, ``coupling`` or ``gc_poisson``).
+    perturbed : str
+        Species with the density perturbation of the mode (``"ions"`` or ``"electrons"``), for ``init="density"``.
+    init : str
+        Initial perturbation of the mode, of relative amplitude ``amp``: ``"density"`` (density of ``perturbed``),
+        ``"u_e"`` (parallel flow ``amp * v_te`` of the electrons, i.e. a parallel current) or ``"b_y"`` (magnetic
+        field component y, only ``family="efield"``). The Alfvén branch is best excited without density perturbation:
+        the ballistic response of a density perturbation decays only on the slow time :math:`1/(k_\\parallel v_{ti})`.
+    propagators : list, optional
+        Names of the propagators to step (default: all, in splitting order).
+    signal : str
+        ``"field"`` (see Returns) or ``"density_e"``: the mode of the electron marker density,
+        :math:`\\sum_p w_p e^{-\\mathrm i \\mathbf k \\cdot \\mathbf x_p}` (all ranks).
     callback : callable, optional
         Called as ``callback(model, step)`` after each step.
 
@@ -256,7 +323,8 @@ def run_uniform_mode(
     t : array
         Times.
     amps : complex array
-        Mode amplitude of the signal field: A_par (potentials), b_y (efield) or phi (electrostatic).
+        Mode amplitude of the signal: A_par (potentials), b_y (efield) or phi (electrostatic) for
+        ``signal="field"``.
     model : the model.
     """
     from struphy import (
@@ -291,31 +359,42 @@ def run_uniform_mode(
         )
         kw = dict(vth_para=(vth, None), vth_perp=(vth_perp, None), B0=1.0)
         species.var.add_background(maxwellians.GyroMaxwellian2D(n=(1.0, None), **kw))
-        if species is model.kinetic_ions:
-            n_init = (1.0, perturbations.ModesCos(ls=(1,), ns=(-1,), amps=(amp,)))
+        mode = perturbations.ModesCos(ls=(1,), ns=(-1,), amps=(amp,))
+        if init == "density" and species is getattr(model, f"kinetic_{perturbed}"):
+            init_kw = dict(n=(1.0, mode))
+        elif init == "u_e" and species is model.kinetic_electrons:
+            init_kw = dict(n=(1.0, None), u_para=(0.0, perturbations.ModesCos(ls=(1,), ns=(-1,), amps=(amp * vth,))))
         else:
-            n_init = (1.0, None)
-        species.var.add_initial_condition(maxwellians.GyroMaxwellian2D(n=n_init, **kw))
+            init_kw = dict(n=(1.0, None))
+        species.var.add_initial_condition(maxwellians.GyroMaxwellian2D(**init_kw, **kw))
+    if init == "b_y":
+        assert family == "efield", "init='b_y' needs the E formulation (family='efield')."
+        model.em_fields.b_field.add_perturbation(
+            perturbations.ModesSin(ls=(1,), ns=(-1,), given_in_basis="2", comp=1, amps=(amp,))
+        )
 
     props = model.propagators
     a = plasma.alpha_par
+    extra = {} if prop_options is None else dict(prop_options)
     if family == "potentials":
         if variant == "rk4":
             props.pullback.options = props.pullback.Options(
-                alpha_par=a, poisson_solver_params=sp, ampere_solver_params=sp, mass_solver_params=sp
+                alpha_par=a, poisson_solver_params=sp, ampere_solver_params=sp, mass_solver_params=sp, **extra
             )
         else:
             props.parallel.options = props.parallel.Options(
-                alpha_par=a, solver_params=sp, poisson_solver_params=sp, mass_solver_params=sp
+                alpha_par=a, solver_params=sp, poisson_solver_params=sp, mass_solver_params=sp, **extra
             )
     elif family == "efield":
         props.coupling.options = props.coupling.Options(
-            lam=0.0, alpha_par=a, algo=variant, matrix_free=True, solver_params=sp
+            lam=0.0, alpha_par=a, algo=variant, matrix_free=True, solver_params=sp, **extra
         )
         for push in ("push_bxe", "push_bxe_e"):
             getattr(props, push).options = getattr(props, push).Options(algo="explicit")
     else:
-        props.qn.options = props.qn.Options(alpha_par=a, solver_params=sp) if hasattr(props, "qn") else None
+        props.gc_poisson.options = props.gc_poisson.Options(which_geometry=None, alpha_par=a, solver_params=sp, **extra)
+        for push in ("push_bxe", "push_bxe_e", "push_parallel", "push_parallel_e"):
+            getattr(props, push).options = getattr(props, push).Options(algo="explicit", evaluate_e_field=True)
 
     sim = Simulation(
         model=model,
@@ -333,11 +412,13 @@ def run_uniform_mode(
     else:
         field, comp = model.em_fields.phi, None
 
-    names = list(vars(props))
+    names = list(vars(props)) if propagators is None else list(propagators)  # splitting order of the model
     if family == "efield":
         props.coupling.prepare_time_step(dt)
 
     def amplitude():
+        if signal == "density_e":
+            return marker_mode_amplitude(model.kinetic_electrons.var.particles, 1, -1)
         return mode_amplitude(field.spline, Lx, Lz, 1, -1, comp=comp)
 
     amps = [amplitude()]
