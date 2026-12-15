@@ -290,6 +290,7 @@ def run_uniform_mode(
     init: str = "density",
     propagators: list | None = None,
     signal: str = "field",
+    num_clones: int = 1,
     callback=None,
 ):
     """Run a drift-kinetic model in the uniform slab with :math:`\\mathbf b_0` tilted by ``theta_deg`` in the x-z
@@ -315,6 +316,8 @@ def run_uniform_mode(
     signal : str
         ``"field"`` (see Returns) or ``"density_e"``: the mode of the electron marker density,
         :math:`\\sum_p w_p e^{-\\mathrm i \\mathbf k \\cdot \\mathbf x_p}` (all ranks).
+    num_clones : int
+        Number of domain clones (the markers are split among the clones, the grid among the ranks of a clone).
     callback : callable, optional
         Called as ``callback(model, step)`` after each step.
 
@@ -329,6 +332,7 @@ def run_uniform_mode(
     """
     from struphy import (
         DerhamOptions,
+        EnvironmentOptions,
         LoadingParameters,
         Simulation,
         WeightsParameters,
@@ -402,6 +406,7 @@ def run_uniform_mode(
         equil=equils.HomogenSlab(B0x=b0x, B0z=b0z),
         grid=grids.TensorProductGrid(num_elements=num_elements),
         derham_opts=DerhamOptions(degree=degree),
+        env=EnvironmentOptions(num_clones=num_clones),
     )
     sim.allocate()
 
