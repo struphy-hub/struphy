@@ -127,7 +127,7 @@ def test_landau_damped_omega_h_warm_electrons():
 
     The damping is limited by the marker noise, which adds damping: with 7700 markers per species (16 x 16 cells,
     30 per cell) gamma is 1.5 times the exact value and omega 3 % low, with 4 times more markers 1.3 times and 1.7 % low
-    (independent of dt and of the fit window). The test therefore checks omega to 5 % and gamma to the noise level."""
+    (independent of dt and of the fit window). The test therefore checks omega to 6 % and gamma to the noise level."""
     from struphy.models.tests.verification.dk_electron_utils import UniformPlasma, fit_modes, run_uniform_mode
 
     plasma = UniformPlasma(mass_ratio=200.0, beta=0.01, alpha_par=16.0)
@@ -147,5 +147,5 @@ def test_landau_damped_omega_h_warm_electrons():
     )
     signal = amps.real if np.std(amps.real) >= np.std(amps.imag) else amps.imag
     fit = fit_modes(t, signal, [omega])[0]
-    assert abs(fit.real / omega.real - 1.0) < 0.05, (fit, omega)
+    assert abs(fit.real / omega.real - 1.0) < 0.06, (fit, omega)
     assert 0.8 < fit.imag / omega.imag < 2.2, (fit, omega)

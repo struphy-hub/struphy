@@ -218,7 +218,7 @@ def test_free_streaming_warm_electrons():
 
 def test_kinetic_alfven_wave_warm_electrons():
     """Kinetic Alfvén wave with warm ions and electrons (mass ratio 200, T_e = T_i, mu = 0, beta = 0.01,
-    k_perp rho_i = 0.3, k_par v_A = 0.3 Omega_ci, zeta_e = 0.73: electron Landau damping gamma/omega = -0.05) in the
+    k_perp rho_i = 0.3, k_par v_A = 0.3 Omega_ci, zeta_e = 0.72: electron Landau damping gamma/omega = -0.05) in the
     regularized quasi-neutral limit (lam = 0, alpha_par = 1) with the control variate, b0 tilted by 10 degrees against
     the grid. Initial b_y perturbation; the frequency and the damping of the wave and the frequency of the
     regularization mode (Crank-Nicolson alias at dt = 0.5) are fitted to the mode amplitude of b_y and compared with
@@ -233,7 +233,11 @@ def test_kinetic_alfven_wave_warm_electrons():
     k_perp, k_par_va, dt = 0.3, 0.3, 0.5
     k_par = k_par_va / plasma.v_alfven
     omega = plasma.root("efield", k_par_va, k_perp, k_par)
-    omega_reg = np.sqrt((plasma.M + k_perp**2 * plasma.v_alfven**2) / plasma.alpha_par)
+    # regularization mode: root near omega^2 ~ (omega_LH^2 + k_perp^2 v_A^2) / alpha_par (omega_LH^2 = M here)
+    omega_reg = plasma.root(
+        "efield", np.sqrt((plasma.M + k_perp**2 * plasma.v_alfven**2) / plasma.alpha_par), k_perp, k_par
+    )
+    omega_reg = omega_reg.real
     omega_reg_cn = 2 * np.arctan(omega_reg * dt / 2) / dt
     t, amps, _ = run_uniform_mode(
         "efield", plasma, k_perp, k_par, dt=dt, n_steps=85, ppc=50, variant="implicit", init="b_y", amp=1e-3
