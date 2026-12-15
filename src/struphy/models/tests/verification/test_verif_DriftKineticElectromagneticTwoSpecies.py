@@ -167,10 +167,13 @@ def test_split_initial_ampere():
     from struphy.models.tests.verification.dk_electron_utils import UniformPlasma, run_uniform_mode
 
     plasma = UniformPlasma(mass_ratio=200.0, beta=0.01)
-    t, amps, _ = run_uniform_mode(
+    t, amps, model = run_uniform_mode(
         "potentials", plasma, 0.3, 0.3 / plasma.v_alfven, dt=0.25, n_steps=6, ppc=20, variant="split", init="u_e"
     )
     scale = np.max(np.abs(amps))
+    # no constant offset of a_par from the net (noise) current (S is singular on the constants)
+    a = model.em_fields.a_par.spline.vector.toarray()
+    assert abs(np.mean(a)) < np.max(np.abs(a - np.mean(a))), (np.mean(a), np.max(np.abs(a)))
     # the initial A_par carries the initial current
     assert abs(amps[0]) > 0.5 * scale, amps
     # no period-2 component: |a^n - (a^{n-1} + a^{n+1})/2| is only the curvature of the wave, (omega dt)^2/2 ~ 3e-3

@@ -230,8 +230,10 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
 
     def post_allocate(self):
         """Initial solve of the potentials. ``"split"``: quasi-neutrality for :math:`\\phi` and the parallel Ampère
-        law for ``a_par`` (the loaded velocities are :math:`v_\\parallel`), with the magnetic perturbation from it. ``"rk4"``: the loaded velocities are taken as the mixed variable relative to the
-        initial ``a_par`` (:math:`A^s_\\parallel`); the pullback makes the state consistent with the parallel Ampère
+        law for ``a_par`` (the loaded velocities are :math:`v_\\parallel`; an initial ``a_par`` of the parameter file is
+        replaced), with the magnetic perturbation from it. ``"rk4"``: the loaded velocities are taken as the mixed
+        variable relative to the initial ``a_par`` (:math:`A^s_\\parallel`); the pullback makes the state consistent
+        with the parallel Ampère
         law (velocities shifted by :math:`-A^h_\\parallel/\\varepsilon_s`, negligible for :math:`A_\\parallel(0) = 0`
         and no initial current) and :math:`A^s_\\parallel` the total :math:`A_\\parallel`.
 

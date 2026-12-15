@@ -393,18 +393,21 @@ class DriftKineticParallelImplicit(Propagator):
         self._qn.variables.phi = self.variables.phi
         self._qn.allocate()
 
-        # parallel Ampere law S a = sigma sum_s (Z_s/Z_i) j_s (singular on the constants: compatible right-hand side),
-        # for an initial a_par consistent with the initial currents (solve_ampere)
+        # parallel Ampere law S a = sigma sum_s (Z_s/Z_i) j_s, for an initial a_par consistent with the initial currents
+        # (solve_ampere). S is singular on the constants: the net (noise) current is removed from the right-hand side
+        # (enforce_compatibility), else the constant of a_par would be the net current over the 1e-14 stabilization;
+        # sigma_2 = 0: the solution does not depend on the a_par before the solve
         self._ampere = None
         if self.j_par is not None:
             assert self.j_coeffs is not None and len(self.j_coeffs) == len(self.j_par), "j_coeffs needed for j_par."
             self._ampere = ImplicitDiffusion(rho=self.j_par, rho_coeffs=self.j_coeffs, neutralizing_background=False)
             self._ampere.options = ImplicitDiffusion.Options(
                 sigma_1=0.0,
-                sigma_2=1.0,
+                sigma_2=0.0,
                 sigma_3=self.sigma,
                 divide_by_dt=False,
                 diffusion_mat="M1perp",
+                enforce_compatibility=True,
                 precond=opts.poisson_precond,
                 solver_params=opts.poisson_solver_params,
             )
@@ -777,8 +780,9 @@ class DriftKineticParallelImplicit(Propagator):
         \Lambda^0(\boldsymbol \eta_p)` for ``a_par`` at the current markers and update the magnetic perturbation
         (collective). The implicit step enforces this law at the mid-point: an initial ``a_par`` that violates it
         (e.g. zero with an initial parallel current) leaves an undamped period-2 oscillation of the residual
-        (:math:`\mathbf a^{n+1} - \mathbf a_* = -(\mathbf a^n - \mathbf a_*)`); the model calls this at the setup.
-        Needs ``j_par``."""
+        (:math:`\mathbf a^{n+1} - \mathbf a_* = -(\mathbf a^n - \mathbf a_*)`); the model calls this at the setup,
+        so an initial ``a_par`` given in the parameter file is replaced by the solution (its constant part is zero:
+        the net current is removed from the right-hand side). Needs ``j_par``."""
         assert self._ampere is not None, "solve_ampere needs the current deposits j_par."
         self._ampere(1.0)
         self.update_b_field()
