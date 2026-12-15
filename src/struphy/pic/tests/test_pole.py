@@ -29,6 +29,7 @@ def _marker_args(markers, vdim, bc_type, pole):
         n_mks,
         vdim,
         3 + vdim,
+        5 + vdim,
         7,
         FIRST_PUSHER_IDX,
         FIRST_SHIFT_IDX,

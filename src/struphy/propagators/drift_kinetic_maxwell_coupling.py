@@ -179,10 +179,12 @@ class DriftKineticMaxwellCoupling(Propagator):
     This is ``algo="implicit"`` (default).
 
     **Control variate.** The current :math:`\mathbf j_s(\mathbf V_s^n)` on the right-hand side uses the weights
-    :math:`w_p` of :math:`f_s - f_{0,s}`, the particle matrices :math:`\mathbb A_{\parallel,s}` and
-    :math:`\mathbb S_s` the full-f weights :math:`w_{0,p} = f_s/(N s_p)` (constant along the characteristics). The
-    matrices then contain the response of the whole distribution (the background :math:`f_{0,s}` included, as
-    without control variate), and the scheme is exact up to the Monte-Carlo noise of the background current
+    :math:`\delta w_p` of :math:`f_s - f_{0,s}` instead of :math:`w_p`. The particle matrices
+    :math:`\mathbb A_{\parallel,s}` and :math:`\mathbb S_s` always use the initial full-f weights :math:`w_{p0} =
+    f_s/(N s_p)|_{t=0}` (marker column ``w0``), which are constant along the characteristics and equal :math:`w_p`
+    without control variate. With the control variate the matrices then contain the response of the whole
+    distribution (the background :math:`f_{0,s}` included, as without control variate), and the scheme is exact
+    up to the Monte-Carlo noise of the background current
     :math:`\sum_p f_{0,s}/(N s_p)\, v_{\parallel,p} \mathbf a_p`, whose change in the step is dropped (it is
     evaluated at :math:`\mathbf V_s^n`, not at the mid-point). The energy :math:`H` (with the
     full-f weights in the kinetic part) is conserved up to this noise. This also holds in the quasi-neutral limit
@@ -227,7 +229,8 @@ class DriftKineticMaxwellCoupling(Propagator):
     **Quasi-neutral limit** :math:`\lambda = 0`, :math:`\alpha_\parallel = 0`. The parallel part of :math:`\mathbf e`
     is then determined by :math:`\sum_s c_{2,s} c_{3,s} \mathbb A_{\parallel,s}` alone (positive with the full-f
     weights, also with the control variate, if there are markers everywhere), the perpendicular part by
-    :math:`\chi\, \mathbb M_1^\perp` and the curl-curl operator. The perpendicular field still carries the energy :math:`\frac 12 \mathbf e^\top \mathbb M_E
+    :math:`\chi\, \mathbb M_1^\perp` and the curl-curl operator. The perpendicular field still carries the energy
+    :math:`\frac 12 \mathbf e^\top \mathbb M_E
     \mathbf e`, so the Crank-Nicolson update is kept (storing :math:`\mathbf e^\textnormal{mid}` would dissipate it).
     The parallel part of the stored :math:`\mathbf e^{n+1}` is not determined by the scheme and may oscillate from
     step to step; it does not feed back, since the steps see :math:`\mathbf e^n` only through :math:`\mathbb M_E
@@ -620,13 +623,6 @@ class DriftKineticMaxwellCoupling(Propagator):
                 f"lam**2={self._lam2}, chi={self._chi}, alpha_par={self.options.alpha_par}."
             )
 
-        # marker column of the weights in the particle matrices: the full-f weights w0 with the control variate (the
-        # matrices then contain the response of f0, and stay positive for lam = alpha_par = 0), else the weights
-        self._matrix_weight_idxs = [
-            var.particles.index["w0"] if var.particles.control_variate else var.particles.index["weights"]
-            for var in species_vars
-        ]
-
         self._info = self.options.solver_params.info
 
         # magnetic field: B* (2-form) and B*_parallel with the total field B0 + b (b frozen in a step)
@@ -671,7 +667,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._A_lams = []
         self._args_accum_pres = []
         self._args_accum_posts = []
-        for var, matrix_weight_idx in zip(species_vars, self._matrix_weight_idxs):
+        for var in species_vars:
             particles = var.particles
             eps_s = var.species.equation_params.epsilon
             if self._matrix_free:
@@ -679,7 +675,7 @@ class DriftKineticMaxwellCoupling(Propagator):
                 column = particles.args_markers.first_free_idx
                 assert particles.n_cols_aux >= 7, "matrix_free needs 7 free (auxiliary) marker columns."
                 self._args_accum_pres.append((eps_s,))
-                self._args_accum_posts.append(args_fields + args_unit_b + args_b_par + (column, matrix_weight_idx))
+                self._args_accum_posts.append(args_fields + args_unit_b + args_b_par + (column,))
                 self._accums.append(
                     AccumulatorVector(
                         particles,
@@ -714,7 +710,7 @@ class DriftKineticMaxwellCoupling(Propagator):
             else:
                 # one matrix A_par + skew * S, skew = 2 / (dt * c3) (set in prepare_time_step)
                 self._args_accum_pres.append((eps_s,))
-                self._args_accum_posts.append(args_fields + args_unit_b + args_b_par + (matrix_weight_idx,))
+                self._args_accum_posts.append(args_fields + args_unit_b + args_b_par)
                 accum = Accumulator(
                     particles,
                     "Hcurl",
@@ -981,9 +977,9 @@ class DriftKineticMaxwellCoupling(Propagator):
     def energies(self) -> tuple[float, float, float]:
         r"""The three parts :math:`\frac{1}{2} \mathbf e^\top \mathbb M_E \mathbf e` (displacement and polarization),
         :math:`\frac{c_1}{2} \mathbf b^\top \mathbb M_2 \mathbf b` and
-        :math:`\sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_p (v_{\parallel,p}^2/2 + \mu_p |B_0|(\boldsymbol \eta_p))`
-        (:math:`w_{0,p}` with the control variate)
-        of the energy :meth:`energy` (summed over all MPI ranks; a collective operation)."""
+        :math:`\sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_{p0} (v_{\parallel,p}^2/2 + \mu_p
+        |B_0|(\boldsymbol \eta_p))` (initial full-f weights, also with the control variate) of the energy
+        :meth:`energy` (summed over all MPI ranks; a collective operation)."""
         e = self.variables.e.spline.vector
         b = self.variables.b.spline.vector
 
@@ -996,16 +992,17 @@ class DriftKineticMaxwellCoupling(Propagator):
         return energy_e, energy_b, energy_f
 
     def _kinetic_sum(self, particles) -> float:
-        """:math:`\\sum_p w_p (v_{\\parallel,p}^2/2 + \\mu_p |B_0|)` of one species, summed over all MPI ranks and
-        clones (a collective operation); with the control variate with the full-f weights :math:`w_{0,p}`."""
+        """:math:`\\sum_p w_{p0} (v_{\\parallel,p}^2/2 + \\mu_p |B_0|)` of one species with the initial full-f weights
+        (marker column ``w0``, equal to the simulation weights without control variate), summed over all MPI ranks and
+        clones (a collective operation)."""
         particles.save_magnetic_background_energy()
         valid = particles.valid_mks
         markers = particles.markers
-        w_idx = particles.index["w0"] if particles.control_variate else particles.index["weights"]
+        w0_idx = particles.index["w0"]
         kinetic = xp.array(
             [
                 xp.sum(
-                    markers[w_idx, valid]
+                    markers[w0_idx, valid]
                     * (0.5 * markers[3, valid] ** 2 + markers[particles.first_diagnostics_idx, valid])
                 )
             ]
@@ -1018,10 +1015,10 @@ class DriftKineticMaxwellCoupling(Propagator):
 
     def energy(self) -> float:
         r"""The energy :math:`H = \frac{1}{2} \mathbf e^\top \mathbb M_E \mathbf e + \frac{c_1}{2} \mathbf b^\top
-        \mathbb M_2 \mathbf b + \sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_p (v_{\parallel,p}^2/2
-        + \mu_p |B_0|(\boldsymbol \eta_p))` conserved by the propagator (:math:`w_{0,p}` instead of :math:`w_p` with
-        the control variate, then conserved up to the noise of the background current; summed over all MPI ranks; a
-        collective operation)."""
+        \mathbb M_2 \mathbf b + \sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_{p0} (v_{\parallel,p}^2/2
+        + \mu_p |B_0|(\boldsymbol \eta_p))` with the initial full-f weights, conserved by the propagator (with the
+        control variate up to the noise of the background current; summed over all MPI ranks; a collective
+        operation)."""
         return sum(self.energies())
 
     def _subtract_currents(self, rhs, js):

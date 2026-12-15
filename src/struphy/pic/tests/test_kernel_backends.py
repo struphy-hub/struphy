@@ -29,7 +29,7 @@ from struphy.utils.cuda_arguments import (
 )
 
 N_COLS = 25
-MARKER_INDICES = (3, 6, 7, 8, 14, 17, 18, 4)
+MARKER_INDICES = (3, 6, 8, 7, 8, 14, 17, 18, 4)
 ARGS_DIR = Path(struphy.__file__).parent / "kernel_arguments"
 HEADER = ARGS_DIR / "pusher_args.cuh"
 LOCAL_PROJECTORS_HEADER = ARGS_DIR / "local_projectors_args.cuh"
