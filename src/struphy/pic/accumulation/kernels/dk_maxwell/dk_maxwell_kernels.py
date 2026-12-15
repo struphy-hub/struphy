@@ -53,7 +53,7 @@ def dk_maxwell(
 
     .. math::
 
-        A_p^{\mu\nu} = w_p \left( a_{p,\mu} a_{p,\nu} + \sigma\, S_{p,\mu\nu} \right)\,,
+        A_p^{\mu\nu} = w_{p0} \left( a_{p,\mu} a_{p,\nu} + \sigma\, S_{p,\mu\nu} \right)\,,
         \qquad
         B_p^\mu = w_p\, v_{\parallel,p}\, a_{p,\mu}\,,
         \qquad
@@ -68,6 +68,11 @@ def dk_maxwell(
     :class:`~struphy.propagators.push_guiding_center_bx_estar.PushGuidingCenterBxEstar`. The rank-one part is the
     parallel response, the antisymmetric part :math:`S_p` the :math:`E \times B` current, scaled by ``skew``
     (:math:`\sigma`).
+
+    The vector uses the simulation weights (``weight_idx``): the full-f weights :math:`w_p`, or :math:`\delta w_p`
+    (weights of :math:`f - f_0`) with the control variate. The matrix always uses the initial full-f weights
+    :math:`w_{p0}` (``w0_idx``, constant along the characteristics, equal to :math:`w_p` without control variate), so
+    that it contains the response of the whole distribution, including :math:`f_0`.
     """
 
     markers = args_markers.markers
@@ -88,7 +93,8 @@ def dk_maxwell(
         eta2 = markers[1, ip]
         eta3 = markers[2, ip]
         v = markers[3, ip]
-        weight = markers[5, ip]
+        weight = markers[args_markers.weight_idx, ip]
+        weight0 = markers[args_markers.w0_idx, ip]
 
         evaluation_kernels.df(eta1, eta2, eta3, args_domain, dfm)
         det_df = linalg_kernels.det(dfm)
@@ -111,12 +117,12 @@ def dk_maxwell(
         # unit vector b0 (1-form)
         eval_1form_spline_mpi(span1, span2, span3, args_derham, unit_b1_1, unit_b1_2, unit_b1_3, unit_b1)
 
-        # filling: w (a a^T + skew S), with S x = x cross b0 / B*_parallel
+        # filling: w0 (a a^T + skew S), with S x = x cross b0 / B*_parallel
         for i in range(3):
             for j in range(3):
-                filling_m[i, j] = weight * a[i] * a[j]
+                filling_m[i, j] = weight0 * a[i] * a[j]
 
-        s = weight * skew / b_star_parallel
+        s = weight0 * skew / b_star_parallel
         filling_m[0, 1] += s * unit_b1[2]
         filling_m[0, 2] -= s * unit_b1[1]
         filling_m[1, 0] -= s * unit_b1[2]

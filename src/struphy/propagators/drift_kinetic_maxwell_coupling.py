@@ -178,6 +178,18 @@ class DriftKineticMaxwellCoupling(Propagator):
     :func:`~struphy.pic.pushing.kernels.push_vpar_with_efield.push_vpar_with_efield_kernels.push_vpar_with_efield`.
     This is ``algo="implicit"`` (default).
 
+    **Control variate.** The current :math:`\mathbf j_s(\mathbf V_s^n)` on the right-hand side uses the weights
+    :math:`\delta w_p` of :math:`f_s - f_{0,s}` instead of :math:`w_p`. The particle matrices
+    :math:`\mathbb A_{\parallel,s}` and :math:`\mathbb S_s` always use the initial full-f weights :math:`w_{p0} =
+    f_s/(N s_p)|_{t=0}` (marker column ``w0``), which are constant along the characteristics and equal :math:`w_p`
+    without control variate. With the control variate the matrices then contain the response of the whole
+    distribution (the background :math:`f_{0,s}` included, as without control variate), and the scheme is exact
+    up to the Monte-Carlo noise of the background current
+    :math:`\sum_p f_{0,s}/(N s_p)\, v_{\parallel,p} \mathbf a_p`, whose change in the step is dropped (it is
+    evaluated at :math:`\mathbf V_s^n`, not at the mid-point). The energy :math:`H` (with the
+    full-f weights in the kinetic part) is conserved up to this noise. This also holds in the quasi-neutral limit
+    :math:`\lambda = \alpha_\parallel = 0`, since the matrices stay positive (semi-)definite.
+
     ``algo="explicit"``: Störmer-Verlet (kick-drift-kick), with :math:`\mathbf a_p` and :math:`\mathbb S_s` evaluated
     at the beginning of the step; it needs a regular :math:`\mathbb M_E` (:math:`\lambda > 0` or
     :math:`\alpha_\parallel > 0`). With :math:`\mathbf r(\mathbf b, \mathbf V) = c_1\, \mathbb C^\top \mathbb M_2
@@ -215,9 +227,10 @@ class DriftKineticMaxwellCoupling(Propagator):
     :math:`\Delta t \to 0`, and no projection of the initial state is needed.
 
     **Quasi-neutral limit** :math:`\lambda = 0`, :math:`\alpha_\parallel = 0`. The parallel part of :math:`\mathbf e`
-    is then determined by :math:`\sum_s c_{2,s} c_{3,s} \mathbb A_{\parallel,s}` alone (which needs positive weights,
-    i.e. full-f, and markers everywhere), the perpendicular part by :math:`\chi\, \mathbb M_1^\perp` and the
-    curl-curl operator. The perpendicular field still carries the energy :math:`\frac 12 \mathbf e^\top \mathbb M_E
+    is then determined by :math:`\sum_s c_{2,s} c_{3,s} \mathbb A_{\parallel,s}` alone (positive with the full-f
+    weights, also with the control variate, if there are markers everywhere), the perpendicular part by
+    :math:`\chi\, \mathbb M_1^\perp` and the curl-curl operator. The perpendicular field still carries the energy
+    :math:`\frac 12 \mathbf e^\top \mathbb M_E
     \mathbf e`, so the Crank-Nicolson update is kept (storing :math:`\mathbf e^\textnormal{mid}` would dissipate it).
     The parallel part of the stored :math:`\mathbf e^{n+1}` is not determined by the scheme and may oscillate from
     step to step; it does not feed back, since the steps see :math:`\mathbf e^n` only through :math:`\mathbb M_E
@@ -358,7 +371,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         ----------
         lam : float, default=None
             The displacement current has the coefficient :math:`\lambda^2` (``lam`` :math:`= \lambda \geq 0`);
-            ``lam=0.0`` is the quasi-neutral limit (needs ``chi > 0`` and full-f weights, no control variate). If
+            ``lam=0.0`` is the quasi-neutral limit (needs ``chi > 0``). If
             ``None``, :math:`\varepsilon \lambda_\textrm{s}` of the species (``lam`` and ``epsilon`` of
             its equation parameters).
 
@@ -609,18 +622,6 @@ class DriftKineticMaxwellCoupling(Propagator):
                 'algo="explicit" needs a regular M_E: lam > 0 or alpha_par > 0 (with chi > 0), got '
                 f"lam**2={self._lam2}, chi={self._chi}, alpha_par={self.options.alpha_par}."
             )
-
-        for var in species_vars:
-            if var.particles.control_variate:
-                assert self._regular, (
-                    "The quasi-neutral limit lam=0 (with alpha_par=0) needs full-f weights: with the control variate "
-                    "the accumulated matrix is indefinite and the Schur system is not well-posed."
-                )
-                logger.warning(
-                    "DriftKineticMaxwellCoupling with control variate: the energy is not conserved exactly "
-                    "(the weights change), and the response of the background f0 (parallel response and E x B "
-                    "current) is missing in the particle matrices."
-                )
 
         self._info = self.options.solver_params.info
 
@@ -976,8 +977,9 @@ class DriftKineticMaxwellCoupling(Propagator):
     def energies(self) -> tuple[float, float, float]:
         r"""The three parts :math:`\frac{1}{2} \mathbf e^\top \mathbb M_E \mathbf e` (displacement and polarization),
         :math:`\frac{c_1}{2} \mathbf b^\top \mathbb M_2 \mathbf b` and
-        :math:`\sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_p (v_{\parallel,p}^2/2 + \mu_p |B_0|(\boldsymbol \eta_p))`
-        of the energy :meth:`energy` (summed over all MPI ranks; a collective operation)."""
+        :math:`\sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_{p0} (v_{\parallel,p}^2/2 + \mu_p
+        |B_0|(\boldsymbol \eta_p))` (initial full-f weights, also with the control variate) of the energy
+        :meth:`energy` (summed over all MPI ranks; a collective operation)."""
         e = self.variables.e.spline.vector
         b = self.variables.b.spline.vector
 
@@ -990,15 +992,18 @@ class DriftKineticMaxwellCoupling(Propagator):
         return energy_e, energy_b, energy_f
 
     def _kinetic_sum(self, particles) -> float:
-        """:math:`\\sum_p w_p (v_{\\parallel,p}^2/2 + \\mu_p |B_0|)` of one species, summed over all MPI ranks and
+        """:math:`\\sum_p w_{p0} (v_{\\parallel,p}^2/2 + \\mu_p |B_0|)` of one species with the initial full-f weights
+        (marker column ``w0``, equal to the simulation weights without control variate), summed over all MPI ranks and
         clones (a collective operation)."""
         particles.save_magnetic_background_energy()
         valid = particles.valid_mks
         markers = particles.markers
+        w0_idx = particles.index["w0"]
         kinetic = xp.array(
             [
                 xp.sum(
-                    markers[5, valid] * (0.5 * markers[3, valid] ** 2 + markers[particles.first_diagnostics_idx, valid])
+                    markers[w0_idx, valid]
+                    * (0.5 * markers[3, valid] ** 2 + markers[particles.first_diagnostics_idx, valid])
                 )
             ]
         )
@@ -1010,8 +1015,9 @@ class DriftKineticMaxwellCoupling(Propagator):
 
     def energy(self) -> float:
         r"""The energy :math:`H = \frac{1}{2} \mathbf e^\top \mathbb M_E \mathbf e + \frac{c_1}{2} \mathbf b^\top
-        \mathbb M_2 \mathbf b + \sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_p (v_{\parallel,p}^2/2
-        + \mu_p |B_0|(\boldsymbol \eta_p))` conserved by the propagator (summed over all MPI ranks; a collective
+        \mathbb M_2 \mathbf b + \sum_s \frac{c_{2,s}}{c_{3,s}} \sum_{p \in s} w_{p0} (v_{\parallel,p}^2/2
+        + \mu_p |B_0|(\boldsymbol \eta_p))` with the initial full-f weights, conserved by the propagator (with the
+        control variate up to the noise of the background current; summed over all MPI ranks; a collective
         operation)."""
         return sum(self.energies())
 
@@ -1062,6 +1068,8 @@ class DriftKineticMaxwellCoupling(Propagator):
         b_new += bn
         for pusher in self._pushers:
             pusher(dt / 2)
+        # control variate: weights of the projected velocities (else the next step sees a stale current)
+        self._update_weights()
         self.update_feec_variables(b=b_new)
         logger.info("DriftKineticMaxwellCoupling: projected the initial state onto the constraint (lam = 0).")
 

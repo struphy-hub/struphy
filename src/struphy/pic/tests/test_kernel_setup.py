@@ -39,7 +39,7 @@ def marker_args():
     markers[11, 0] = 1.0  # Initial parallel velocity.
     markers[0, 1] = -1.0  # A hole must never be written to.
     return MarkerArguments(
-        markers, np.array([True, False]), 1, 3, 6, 7, 8, 14, 17, 18, 4, np.zeros(3, dtype=int), False
+        markers, np.array([True, False]), 1, 3, 6, 8, 7, 8, 14, 17, 18, 4, np.zeros(3, dtype=int), False
     )
 
 
@@ -244,7 +244,7 @@ def test_gc_discrete_gradient_residual_at_zero_velocity(derham_args, kernel, n_f
     markers[8:11, 0] = markers[:3, 0]
     markers[18, 0] = markers[21, 0] = 1.0  # B*_parallel and B* = (0, 0, 1) at time n.
     args_markers = MarkerArguments(
-        markers, np.array([True]), 1, 2, 5, 6, 8, 12, 16, 17, 4, np.zeros(3, dtype=int), False
+        markers, np.array([True]), 1, 2, 5, 7, 6, 8, 12, 16, 17, 4, np.zeros(3, dtype=int), False
     )
     kernel(0.1, 0, args_markers, Cuboid().args_domain, derham_args, 1.0, *(coefficients(1.0),) * n_fields, False)
     assert markers[16, 0] == 0.0

@@ -278,12 +278,24 @@ def test_invalid_options():
     Options(solver="pcg", exb_current=False)
 
 
-def test_control_variate_needs_lam():
-    """lam=0 needs full-f weights (the particle matrix is indefinite with the control variate), unless the parallel
-    polarization alpha_par > 0 makes M_E regular."""
-    with pytest.raises(AssertionError):
-        _model(lam=0.0, control_variate=True)
-    _model(lam=0.0, alpha_par=1.0, control_variate=True)
+@pytest.mark.parametrize("matrix_free", [False, True])
+def test_control_variate_full_f_matrices(matrix_free):
+    """The particle matrices always use the initial full-f weights w_p0 (marker column w0): with the control variate
+    they equal those of the full-f model with the same markers, so the quasi-neutral limit lam=0, alpha_par=0 is
+    allowed. The current uses the simulation weights (delta-f weights with the control variate)."""
+    x_arr, results = None, []
+    for control_variate in (False, True):
+        # one model at a time (the propagators share class attributes of the allocated simulation)
+        model = _model(lam=0.0, control_variate=control_variate, matrix_free=matrix_free)
+        prop = model.propagators.coupling
+        prop._accumulate()
+        x = _random_v1(prop.derham, seed=3)
+        A = prop._A_par if matrix_free else prop._A_lam
+        results.append((A.dot(x).toarray(), prop._accum.vectors[0].toarray()))
+    (a_ff, j_ff), (a_cv, j_cv) = results
+    assert xp.allclose(a_cv, a_ff, rtol=1e-12, atol=1e-12 * xp.max(xp.abs(a_ff)))
+    # the current with delta-f weights differs from the full-f current (the background is subtracted)
+    assert not xp.allclose(j_cv, j_ff)
 
 
 @pytest.mark.parametrize("alpha_par", [1.0, 2.0])

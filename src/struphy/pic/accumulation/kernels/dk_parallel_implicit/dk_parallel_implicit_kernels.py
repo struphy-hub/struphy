@@ -51,13 +51,14 @@ def dk_parallel_implicit(
 
     with
 
-    - ``mode=0`` (right-hand side): :math:`f_p = \frac{m_s}{\varepsilon_s} w_p v^n_{\parallel,p}` (weights
-      :math:`w_p` of the control variate, if any); also stores :math:`\mathbf c_p` in the columns ``column`` to
-      ``column + 2`` and :math:`\bar{\boldsymbol \eta}_p` in ``column + 3`` to ``column + 5``;
-    - ``mode=1`` (matrix-vector product): :math:`f_p = \frac{m_s}{\varepsilon_s^2} w_{0,p}\, s_p` with
-      :math:`s_p = \frac{\Delta t}{2} \mathbf g_p \cdot \mathbf x_\phi + \mathbf L_p \cdot \mathbf x_b` (full-f weights
-      :math:`w_{0,p}`), i.e. the marker part :math:`H^\top D H \mathbf x` of the operator of the implicit step, read
-      from the stored columns.
+    - ``mode=0`` (right-hand side): :math:`f_p = \frac{m_s}{\varepsilon_s} w_p v^n_{\parallel,p}` with the
+      simulation weights (:math:`w_p`, or :math:`\delta w_p` with the control variate); also stores
+      :math:`\mathbf c_p` in the columns ``column`` to ``column + 2`` and :math:`\bar{\boldsymbol \eta}_p` in
+      ``column + 3`` to ``column + 5``;
+    - ``mode=1`` (matrix-vector product): :math:`f_p = \frac{m_s}{\varepsilon_s^2} w_{p0}\, s_p` with
+      :math:`s_p = \frac{\Delta t}{2} \mathbf g_p \cdot \mathbf x_\phi + \mathbf L_p \cdot \mathbf x_b` and the
+      initial full-f weights :math:`w_{p0}`, i.e. the marker part :math:`H^\top D H \mathbf x` of the operator of the
+      implicit step, read from the stored columns.
     """
 
     markers = args_markers.markers
@@ -156,8 +157,8 @@ def dk_parallel_implicit(
                             + c3 * n1[il1] * n2[il2] * d3[il3]
                         )
                         s += half_dt * g * x_phi[i1, i2, i3] + lam * x_b[i1, i2, i3]
-            # full-f weight w0 (column weights + 2)
-            filling = mass / epsilon**2 * markers[weight_idx + 2, ip] * s
+            # initial full-f weight w_p0 (constant along the characteristics)
+            filling = mass / epsilon**2 * markers[args_markers.w0_idx, ip] * s
 
         for il1 in range(pn1 + 1):
             i1 = span1 + il1 - starts[0]
