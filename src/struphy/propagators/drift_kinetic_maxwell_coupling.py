@@ -487,7 +487,7 @@ class DriftKineticMaxwellCoupling(Propagator):
             Fourier modes, so :math:`\mathbf e` and :math:`\mathbf b` stay in the range of P and the energy is
             conserved as without filter. ``None`` (default) or ``use_filter=None``: no filter. Only with
             ``algo="implicit"``: in the explicit scheme the filtered runs are less stable than the unfiltered ones
-            (not supported).
+            (not supported, raises NotImplementedError).
         """
 
         # specific literals
@@ -802,6 +802,9 @@ class DriftKineticMaxwellCoupling(Propagator):
         # optional field filter P (after n_ref, a density average that needs the constant mode): P A P for the particle
         # matrices, P j for the currents (in _accumulate)
         fp = resolve_filter_params(self.options.filter_params, self.domain, self.mass_ops.eq_mhd, self.derham)
+        if fp is not None and self._algo == "explicit":
+            # also for options restored from metadata (set field by field, without __post_init__)
+            raise NotImplementedError('filter_params with algo="explicit" is not supported; use algo="implicit".')
         self._filter = AccumFilter(fp, self.derham, "Hcurl") if fp is not None else None
         self._filter_b = AccumFilter(fp, self.derham, "Hdiv") if fp is not None else None
         # the initial e and b are filtered once (first prepare_time_step): the filtered steps keep them there
