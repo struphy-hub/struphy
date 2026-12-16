@@ -14,6 +14,14 @@ from struphy.feec.mass import fused_mass_operator
 from struphy.io.options import OptionsBase
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable
+from struphy.pic.accumulation.filter import (
+    AccumFilter,
+    FilteredOperator,
+    FilterParameters,
+    ProjectedOperator,
+    as_filter_params,
+    resolve_filter_params,
+)
 from struphy.pic.accumulation.kernels.dk_maxwell import dk_maxwell
 from struphy.pic.accumulation.kernels.dk_maxwell_mf import dk_maxwell_mf
 from struphy.pic.accumulation.kernels.marker_operator_asym_dot import marker_operator_asym_dot
@@ -470,6 +478,16 @@ class DriftKineticMaxwellCoupling(Propagator):
             ``"explicit"``, ``solver`` and ``precond`` are not used: the :math:`\mathbb M_E` systems are solved with
             ``pcg`` (``pbicgstab`` with the :math:`E \times B` current) and a mass-matrix preconditioner, with the
             tolerances of ``solver_params``.
+
+        filter_params : FilterParameters, default=None
+            Filter of the fields (e.g. ``use_filter="fourier_mask"`` with
+            :func:`~struphy.pic.accumulation.filter.field_aligned_mask`), applied as a symmetric projector P on
+            :math:`V^1_h` to the currents :math:`\mathbf j_s` and to the particle matrices (:math:`P \mathbb
+            A_{\parallel,s} P`, :math:`P \mathbb S_s P`); the FEEC operators of a uniform periodic slab do not couple
+            Fourier modes, so :math:`\mathbf e` and :math:`\mathbf b` stay in the range of P and the energy is
+            conserved as without filter. ``None`` (default) or ``use_filter=None``: no filter. Only with
+            ``algo="implicit"``: in the explicit scheme the filtered runs are less stable than the unfiltered ones
+            (not supported, raises NotImplementedError).
         """
 
         # specific literals
@@ -499,12 +517,19 @@ class DriftKineticMaxwellCoupling(Propagator):
         matrix_free: bool = False
         initial_projection: bool = True
         algo: OptsAlgo = "implicit"
+        filter_params: FilterParameters = None
 
         def __post_init__(self):
             # checks
+            self.filter_params = as_filter_params(self.filter_params)
             check_option(self.solver, self.OptsSolver)
             check_option(self.algo, self.OptsAlgo)
             if self.algo == "explicit":
+                if self.filter_params is not None and self.filter_params.use_filter is not None:
+                    raise NotImplementedError(
+                        'filter_params with algo="explicit" is not supported (the filtered explicit scheme is less '
+                        'stable than the unfiltered one); use algo="implicit".'
+                    )
                 assert self.matrix_free or not self.exb_current, (
                     'algo="explicit" with the E x B current needs matrix_free=True (A_par and S separately).'
                 )
@@ -774,6 +799,27 @@ class DriftKineticMaxwellCoupling(Propagator):
             self._n_refs = [self.options.n_ref] * len(species_vars)
         self._n_ref = self._n_refs[0]
 
+        # optional field filter P (after n_ref, a density average that needs the constant mode): P A P for the particle
+        # matrices, P j for the currents (in _accumulate)
+        fp = resolve_filter_params(self.options.filter_params, self.domain, self.mass_ops.eq_mhd, self.derham)
+        if fp is not None and self._algo == "explicit":
+            # also for options restored from metadata (set field by field, without __post_init__)
+            raise NotImplementedError('filter_params with algo="explicit" is not supported; use algo="implicit".')
+        self._filter = AccumFilter(fp, self.derham, "Hcurl") if fp is not None else None
+        self._filter_b = AccumFilter(fp, self.derham, "Hdiv") if fp is not None else None
+        # the initial e and b are filtered once (first prepare_time_step): the filtered steps keep them there
+        self._initial_filtered = False
+        if self._filter is not None:
+            if self._matrix_free:
+                self._A_pars = [FilteredOperator(A, self._filter) for A in self._A_pars]
+                self._Ss = [FilteredOperator(S, self._filter) for S in self._Ss]
+                self._A_par = self._A_pars[0]
+                self._S = self._Ss[0]
+            else:
+                self._A_lams = [FilteredOperator(A, self._filter) for A in self._A_lams]
+                self._A_pars = self._A_lams
+                self._A_lam = self._A_lams[0]
+
         # preconditioner (the stiffness preconditioner depends on dt and is built in prepare_time_step)
         self._precond = self.options.precond
         if self._precond == "MassMatrixPreconditioner" and self.derham.polar_splines:
@@ -869,12 +915,19 @@ class DriftKineticMaxwellCoupling(Propagator):
                 accum(*pre, *post)
             else:
                 accum(*pre, skew, *post)
+            if getattr(self, "_filter", None) is not None:
+                self._filter(accum.vectors[0])
 
     def prepare_time_step(self, dt: float):
         """Schur operator, its preconditioner and solver for the time step ``dt``: built in the setup, rebuilt when dt
         changes. The particle matrices enter by reference (assembled, or matrix-free reading the fillings stored in
         the markers), so they are updated by the accumulation in every step. For ``lam=0`` (and
         ``initial_projection``), the first call also projects the state onto the constraint."""
+        if getattr(self, "_filter", None) is not None and not self._initial_filtered:
+            # the state in the range of the filter (else the removed modes of e would flip sign every step)
+            self._filter(self.variables.e.spline.vector)
+            self._filter_b(self.variables.b.spline.vector)
+            self._initial_filtered = True
         if dt == self._schur_dt:
             return
 
@@ -927,6 +980,13 @@ class DriftKineticMaxwellCoupling(Propagator):
         kwargs = dict(self._solver_kwargs)
         if pc is not None:
             kwargs["pc"] = pc
+        if self._filter is not None:
+            # solve in the range of the filter (the Schur operator of the quasi-neutral limit is singular on the
+            # parallel field of the removed modes, where the filtered particle matrices vanish); on the removed modes
+            # the regular operator that the preconditioner approximates (same scale as the kept block)
+            stab_coeff = sum(dt**2 * c2 * c3 * n_ref / 4 for c2, c3, n_ref in zip(self._c2s, self._c3s, self._n_refs))
+            complement = self._ME_apply + stab_coeff * self.mass_ops.M1para + (dt**2 * self._c1 / 4) * self._curl_curl
+            schur = ProjectedOperator(schur, self._filter, complement)
         self._solver = inverse(schur, self.options.solver, **kwargs)
         self._schur_dt = dt
 
@@ -1048,8 +1108,12 @@ class DriftKineticMaxwellCoupling(Propagator):
             rhs -= self._e_tmp
         rhs *= dt / 2
         rhs += self._ME_apply.dot(en, out=self._e_tmp)
+        if self._filter is not None:
+            self._filter(rhs)
 
         e_mid = self._solver.dot(rhs, out=self._e_mid)
+        if self._filter is not None:
+            self._filter(e_mid)
         e_mid.update_ghost_regions()
         if self._e_mid_tp is not e_mid:
             self._E1T.dot(e_mid, out=self._e_mid_tp)

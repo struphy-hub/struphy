@@ -137,7 +137,7 @@ class LiteralOptions:
     OptsMPIsort = Literal["each", "last", None]
 
     # filters
-    OptsFilter = Literal["fourier_in_tor", "hybrid", "three_point", None]
+    OptsFilter = Literal["fourier_in_tor", "hybrid", "three_point", "fourier_mask", None]
 
     # sph: radial smoothing kernels in physical space (see struphy.pic.sph_radial_kernels)
     OptsKernel = Literal["gaussian", "wendland_c2", "cubic_spline"]

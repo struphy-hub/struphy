@@ -435,7 +435,14 @@ def test_run_metadata_names_variable_keys_in_propagator_options(tmp_path):
 
     assert metadata["model"]["species"]["em_fields"]["variables"]["source"]["space"] == "H1"
     assert metadata["model"]["propagator_options"]["poisson"]["filter_params"] == {
-        "em_fields.source": {"use_filter": "fourier_in_tor", "modes": [1, 2], "repeat": 1, "alpha": 0.5}
+        "em_fields.source": {
+            "use_filter": "fourier_in_tor",
+            "modes": [1, 2],
+            "repeat": 1,
+            "alpha": 0.5,
+            "k_perp_min": None,
+            "n_max": None,
+        }
     }
 
 

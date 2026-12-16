@@ -1,8 +1,11 @@
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, field, replace
+from typing import Callable
 
 import cunumpy as xp
+import numpy as np
 from feectools.linalg.basic import LinearOperator
-from scipy.fft import irfft, rfft
+from scipy.fft import fftn, ifftn, irfft, rfft
 
 from struphy.feec.psydac_derham import Derham
 from struphy.io.options import LiteralOptions
@@ -11,12 +14,40 @@ from struphy.pic.accumulation.filter_kernels import apply_three_point_filter_3d
 
 @dataclass
 class FilterParameters:
-    """Parameters for the AccumFilter class"""
+    """Parameters for the AccumFilter class.
+
+    Parameters
+    ----------
+    use_filter : LiteralOptions.OptsFilter | None
+        ``"fourier_in_tor"`` (keep the Fourier ``modes`` along eta_3), ``"three_point"`` (smoothing, ``repeat`` times
+        with ``alpha``), ``"hybrid"`` (both) or ``"fourier_mask"`` (keep the 3D Fourier modes selected by ``keep``).
+    modes : tuple[int, ...]
+        Mode numbers along eta_3 kept by ``"fourier_in_tor"``.
+    repeat : int
+        Number of passes of ``"three_point"``.
+    alpha : float
+        Weight of ``"three_point"``.
+    k_perp_min : float, optional
+        For ``"fourier_mask"`` (serializable form, used by the propagators that support it): remove the Fourier modes
+        with :math:`k_\\perp <` ``k_perp_min`` (in the units of the domain) in a slab with a uniform magnetic field,
+        see :func:`field_aligned_mask` (the mask is built at the allocation of the propagator).
+    n_max : tuple of int, optional
+        With ``k_perp_min``: largest kept mode number per logical direction (default: 2/3 of the largest mode number
+        of the grid in each direction).
+    keep : callable or array of bool, optional
+        For ``"fourier_mask"``, instead of ``k_perp_min``: ``keep(n1, n2, n3)`` returns True for the Fourier mode
+        numbers that are kept (integer arrays broadcast against each other, with n in [-N/2, N/2) along each
+        direction of N coefficients); or a boolean array of shape (N1, N2, N3) in FFT order. The mask is made
+        symmetric under n -> -n (real fields). Not serialized (run metadata, restarts): prefer ``k_perp_min``.
+    """
 
     use_filter: LiteralOptions.OptsFilter | None = None
     modes: tuple[int, ...] = (1,)
     repeat: int = 1
     alpha: float = 0.5
+    k_perp_min: float | None = None
+    n_max: tuple | None = None
+    keep: Callable | np.ndarray | None = field(default=None, compare=False, metadata={"serialize": False})
 
 
 class AccumFilter:
@@ -25,6 +56,8 @@ class AccumFilter:
       - 'fourier_in_tor'
       - 'three_point'
       - 'hybrid' (three_point, then fourier_in_tor)
+      - 'fourier_mask' (keep the 3D Fourier modes of ``params.keep``: a symmetric projector on the coefficients of
+        periodic splines, which removes exactly these Fourier modes of the field; works with domain decomposition)
     """
 
     def __init__(self, params: FilterParameters, derham: Derham, space_id: str):
@@ -82,10 +115,59 @@ class AccumFilter:
             self._apply_three_point(vec, repeat=self._params.repeat, alpha=self._params.alpha)
             self._apply_toroidal_fourier_filter(vec, self._params.modes)
 
+        elif use == "fourier_mask":
+            self._apply_fourier_mask(vec)
+
         else:
-            raise NotImplementedError("The type of filter must be 'fourier_in_tor', 'three_point', or 'hybrid'.")
+            raise NotImplementedError(
+                "The type of filter must be 'fourier_in_tor', 'three_point', 'hybrid' or 'fourier_mask'."
+            )
 
         return vec
+
+    def _mask(self, npts: tuple) -> np.ndarray:
+        """Boolean mask of the kept Fourier modes (FFT order) for coefficient arrays of shape ``npts``, symmetric
+        under n -> -n (cached per shape)."""
+        if not hasattr(self, "_masks"):
+            self._masks = {}
+        npts = tuple(int(n) for n in npts)
+        if npts not in self._masks:
+            keep = self.params.keep
+            assert keep is not None, 'use_filter="fourier_mask" needs FilterParameters.keep.'
+            if callable(keep):
+                n = [np.rint(np.fft.fftfreq(N) * N).astype(int) for N in npts]
+                mask = np.asarray(keep(n[0][:, None, None], n[1][None, :, None], n[2][None, None, :]), dtype=bool)
+                mask = np.broadcast_to(mask, npts).copy()
+            else:
+                mask = np.asarray(keep, dtype=bool)
+                assert mask.shape == npts, f"keep has shape {mask.shape}, the coefficients {npts}."
+            # real fields: keep n only if -n is kept too
+            neg = mask[np.ix_(*[np.mod(-np.arange(N), N) for N in npts])]
+            self._masks[npts] = mask & neg
+        return self._masks[npts]
+
+    def _apply_fourier_mask(self, vec):
+        """Keep the Fourier modes of ``params.keep`` of each component (periodic splines only): the global coefficient
+        array is gathered on all ranks of the Derham communicator, transformed with a 3D FFT, masked and transformed
+        back; each rank writes its own part (collective). Meant for small grids: every call gathers the whole array
+        on every rank (an allgather and a full FFT per component)."""
+        assert all(self.derham.spl_kind), 'use_filter="fourier_mask" needs periodic splines in all directions.'
+        comm = self.derham.comm
+        parallel = comm is not None and comm.Get_size() > 1
+        for _, comp, starts, ends in self._yield_dir_components(vec):
+            space = comp.space
+            npts = tuple(space.npts)
+            local = tuple(slice(p * m, p * m + e - s + 1) for p, m, s, e in zip(space.pads, space.shifts, starts, ends))
+            block = np.array(comp._data[local])
+            pieces = comm.allgather((tuple(starts), tuple(ends), block)) if parallel else [(starts, ends, block)]
+            full = np.zeros(npts)
+            for st, en, blk in pieces:
+                full[tuple(slice(a, b + 1) for a, b in zip(st, en))] = blk
+            coeffs = fftn(full)
+            coeffs[~self._mask(npts)] = 0.0
+            full = ifftn(coeffs).real
+            comp._data[local] = full[tuple(slice(a, b + 1) for a, b in zip(starts, ends))]
+        vec.update_ghost_regions()
 
     def _yield_dir_components(self, vec):
         """
@@ -225,3 +307,147 @@ class FilteredOperator(LinearOperator):
         out.update_ghost_regions()
         self._accfilter(out)
         return out
+
+
+def field_aligned_mask(domain, equil, k_perp_min: float, n_max: tuple | None = None) -> Callable:
+    r"""Mask for ``FilterParameters(use_filter="fourier_mask", keep=...)`` in a slab with a constant Jacobian (e.g.
+    :class:`~struphy.geometry.domains.Cuboid`) and a uniform magnetic field: keep the Fourier modes with
+    :math:`k_\perp \geq` ``k_perp_min`` (in the units of the domain) and :math:`|n_i| \leq` ``n_max[i]``.
+
+    In the nearly field-aligned modes (:math:`k_\perp \to 0`) the field operators of the quasi-neutral drift-kinetic
+    models (:math:`\sim k_\perp^2`) are much smaller than the electron response, and the control-variate weights of
+    the electrons can grow; the grid-scale modes are the next weakest ones.
+
+    Parameters
+    ----------
+    domain : Domain
+        Mapping with a constant Jacobian (checked at a few points).
+    equil : FluidEquilibriumWithB
+        Equilibrium with a uniform ``unit_b_cart`` (checked at a few points).
+    k_perp_min : float
+        Smallest kept perpendicular wavenumber.
+    n_max : tuple of int, optional
+        Largest kept mode number per logical direction (default: no grid-scale cut).
+
+    Returns
+    -------
+    keep : callable
+        ``keep(n1, n2, n3)`` for integer mode-number arrays.
+    """
+    pts = np.array([0.1, 0.5, 0.9])
+    dfs = np.asarray(domain.jacobian(pts, pts, pts))
+    df = dfs[:, :, 0, 0, 0]
+    assert np.allclose(dfs, df[:, :, None, None, None]), "field_aligned_mask needs a constant Jacobian."
+    b = np.asarray(equil.unit_b_cart(pts, pts, pts)[0])
+    b0 = b[:, 0, 0, 0]
+    assert np.allclose(b, b0[:, None, None, None]), "field_aligned_mask needs a uniform magnetic field."
+    df_inv_t = np.linalg.inv(df).T
+
+    def keep(n1, n2, n3):
+        n = np.broadcast_arrays(n1, n2, n3)
+        # physical wave vector k = DF^{-T} (2 pi n)
+        k = np.einsum("ij,j...->i...", df_inv_t, 2 * np.pi * np.array(n, dtype=float))
+        k_par = np.einsum("i,i...->...", b0, k)
+        k_perp = np.sqrt(np.maximum(np.einsum("i...,i...->...", k, k) - k_par**2, 0.0))
+        out = k_perp >= k_perp_min
+        if n_max is not None:
+            for ni, nm in zip(n, n_max):
+                out &= np.abs(ni) <= nm
+        return out
+
+    return keep
+
+
+class ProjectedOperator(LinearOperator):
+    """The linear operator P A P + (I - P) B (I - P) of an operator A, a symmetric projector P (an AccumFilter) and a
+    regular operator B on the complement of P (default: the identity). Solving with it gives the solution of the
+    projected system P A P x = P b in the range of P (for b in the range of P), also when A restricted to the
+    complement of P is singular (e.g. the Schur operator of the quasi-neutral limit, whose filtered particle matrices
+    vanish there). With a preconditioner of A, B should be the operator the preconditioner approximates, so that both
+    blocks have the same scale (with the identity, a preconditioned Krylov solver stalls)."""
+
+    def __init__(self, operator: LinearOperator, accfilter: "AccumFilter", complement: LinearOperator = None):
+        self._operator = operator
+        self._accfilter = accfilter
+        self._complement = complement
+        self._tmp = operator.domain.zeros()
+        self._tmp2 = operator.domain.zeros()
+        self._tmp3 = operator.codomain.zeros()
+
+    @property
+    def domain(self):
+        return self._operator.domain
+
+    @property
+    def codomain(self):
+        return self._operator.codomain
+
+    @property
+    def dtype(self):
+        return self._operator.dtype
+
+    def tosparse(self):
+        raise NotImplementedError()
+
+    def toarray(self):
+        raise NotImplementedError()
+
+    def transpose(self, conjugate=False):
+        comp = None if self._complement is None else self._complement.transpose(conjugate=conjugate)
+        return ProjectedOperator(self._operator.transpose(conjugate=conjugate), self._accfilter, comp)
+
+    def dot(self, v, out=None):
+        if out is None:
+            out = self.codomain.zeros()
+        assert out is not v, "ProjectedOperator.dot needs out different from v."
+        px = v.copy(out=self._tmp)
+        px.update_ghost_regions()
+        self._accfilter(px)
+        self._operator.dot(px, out=out)
+        out.update_ghost_regions()
+        self._accfilter(out)
+        # + (I - P) B (I - P) v
+        rest = v.copy(out=self._tmp2)
+        rest -= px
+        rest.update_ghost_regions()
+        if self._complement is not None:
+            b_rest = self._complement.dot(rest, out=self._tmp3)
+            b_rest.update_ghost_regions()
+            p_b_rest = self._accfilter(b_rest.copy(out=self._tmp))
+            b_rest -= p_b_rest
+            out += b_rest
+        else:
+            out += rest
+        out.update_ghost_regions()
+        return out
+
+
+def as_filter_params(value) -> "FilterParameters | None":
+    """FilterParameters from an option value (also from its dict form in run metadata, which restores options whose
+    default is None as dicts)."""
+    if value is None or isinstance(value, FilterParameters):
+        return value
+    if isinstance(value, dict):
+        value = dict(value)
+        if value.get("n_max") is not None:
+            value["n_max"] = tuple(value["n_max"])
+        if value.get("modes") is not None:
+            value["modes"] = tuple(value["modes"])
+        return FilterParameters(**value)
+    raise TypeError(f"filter_params must be FilterParameters, a dict or None, got {type(value)}.")
+
+
+def resolve_filter_params(value, domain, equil, derham) -> "FilterParameters | None":
+    """The filter parameters of a propagator option, ready for :class:`AccumFilter`: None if no filter; for
+    ``use_filter="fourier_mask"`` with ``k_perp_min``, the mask of :func:`field_aligned_mask` (with the default
+    ``n_max`` of 2/3 of the largest mode number of each direction)."""
+    fp = as_filter_params(value)
+    if fp is None or fp.use_filter is None:
+        return None
+    if fp.use_filter == "fourier_mask" and fp.keep is None:
+        assert fp.k_perp_min is not None, 'use_filter="fourier_mask" needs k_perp_min or keep.'
+        n_max = fp.n_max
+        if n_max is None:
+            n_max = tuple((2 * (n // 2)) // 3 for n in derham.num_elements)
+        fp = replace(fp, keep=field_aligned_mask(domain, equil, fp.k_perp_min, tuple(n_max)))
+    return fp
