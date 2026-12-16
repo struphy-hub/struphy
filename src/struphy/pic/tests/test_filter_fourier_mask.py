@@ -151,3 +151,16 @@ def test_filter_params_serialization():
     assert restored == fp
     assert FilterParameters(use_filter="fourier_mask", keep=_keep) == FilterParameters(use_filter="fourier_mask")
     assert "keep" in asdict(fp) and "keep" not in dct
+
+
+@pytest.mark.mpi_skip
+def test_filter_explicit_dkm_not_supported():
+    """The field filter is refused in the explicit scheme of DriftKineticMaxwellCoupling."""
+    from struphy.pic.accumulation.filter import FilterParameters
+    from struphy.propagators.drift_kinetic_maxwell_coupling import DriftKineticMaxwellCoupling
+
+    fp = FilterParameters(use_filter="fourier_mask", k_perp_min=0.05)
+    with pytest.raises(NotImplementedError):
+        DriftKineticMaxwellCoupling.Options(algo="explicit", alpha_par=1.0, matrix_free=True, filter_params=fp)
+    DriftKineticMaxwellCoupling.Options(algo="implicit", filter_params=fp)
+    DriftKineticMaxwellCoupling.Options(algo="explicit", alpha_par=1.0, matrix_free=True)

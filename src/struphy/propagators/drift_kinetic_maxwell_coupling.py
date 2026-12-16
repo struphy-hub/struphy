@@ -485,7 +485,9 @@ class DriftKineticMaxwellCoupling(Propagator):
             :math:`V^1_h` to the currents :math:`\mathbf j_s` and to the particle matrices (:math:`P \mathbb
             A_{\parallel,s} P`, :math:`P \mathbb S_s P`); the FEEC operators of a uniform periodic slab do not couple
             Fourier modes, so :math:`\mathbf e` and :math:`\mathbf b` stay in the range of P and the energy is
-            conserved as without filter. ``None`` (default) or ``use_filter=None``: no filter.
+            conserved as without filter. ``None`` (default) or ``use_filter=None``: no filter. Only with
+            ``algo="implicit"``: in the explicit scheme the filtered runs are less stable than the unfiltered ones
+            (not supported).
         """
 
         # specific literals
@@ -523,6 +525,11 @@ class DriftKineticMaxwellCoupling(Propagator):
             check_option(self.solver, self.OptsSolver)
             check_option(self.algo, self.OptsAlgo)
             if self.algo == "explicit":
+                if self.filter_params is not None and self.filter_params.use_filter is not None:
+                    raise NotImplementedError(
+                        'filter_params with algo="explicit" is not supported (the filtered explicit scheme is less '
+                        'stable than the unfiltered one); use algo="implicit".'
+                    )
                 assert self.matrix_free or not self.exb_current, (
                     'algo="explicit" with the E x B current needs matrix_free=True (A_par and S separately).'
                 )
