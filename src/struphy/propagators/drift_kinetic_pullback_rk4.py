@@ -10,7 +10,7 @@ from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable
 from struphy.ode.utils import ButcherTableau
-from struphy.pic.accumulation.filter import FilterParameters
+from struphy.pic.accumulation.filter import AccumFilter, FilterParameters, as_filter_params, resolve_filter_params
 from struphy.pic.accumulation.particles_to_grid import ParticlesToGrid
 from struphy.pic.pushing.kernels.push_gc_em_pullback_stage import push_gc_em_pullback_stage
 from struphy.pic.pushing.pusher import Pusher
@@ -339,6 +339,7 @@ class DriftKineticPullbackRK4(Propagator):
         def __post_init__(self):
             check_option(self.poisson_precond, LiteralOptions.OptsDiffusionPrecond)
             check_option(self.ampere_precond, LiteralOptions.OptsDiffusionPrecond)
+            self.filter_params = as_filter_params(self.filter_params)
             assert self.alpha_par >= 0.0, f"alpha_par must be >= 0, got {self.alpha_par}."
             if self.butcher is None:
                 self.butcher = ButcherTableau("rk4")
@@ -363,20 +364,22 @@ class DriftKineticPullbackRK4(Propagator):
         self._options = new
         logger.info(f"\nNew options for propagator '{self.__class__.__name__}':\n{self._options}")
 
-    @profile
     def _species_filters(self, species) -> dict | None:
-        """The filter of the option ``filter_params`` for the charge deposits of each species (or None)."""
-        fp = self.options.filter_params
-        if fp is None or fp.use_filter is None:
+        """The resolved filter for the charge deposits of each species (or None)."""
+        if self._fp is None:
             return None
-        return {var: fp for var in species}
+        return {var: self._fp for var in species}
 
+    @profile
     def allocate(self):
         assert self.skin > 0.0, f"The skin coefficient must be positive, got {self.skin}."
         derham = self.derham
         opts = self.options
         species = (self.variables.ions, self.variables.electrons)
         self._eps_s = [var.species.equation_params.epsilon for var in species]
+        # optional field filter (deposits of both solves; a^s is filtered in solve_potentials)
+        self._fp = resolve_filter_params(opts.filter_params, self.domain, self.mass_ops.eq_mhd, derham)
+        self._filter = AccumFilter(self._fp, derham, "H1") if self._fp is not None else None
 
         # quasi-neutrality (no adiabatic electrons, no flux-surface average)
         self._qn = GyrokineticPoissonSolve(
@@ -404,7 +407,7 @@ class DriftKineticPullbackRK4(Propagator):
             self.sigma,
             opts.ampere_precond,
             opts.ampere_solver_params,
-            filter_params=opts.filter_params,
+            filter_params=self._fp,
         )
         self._grad_par = ParallelGradientProjection(derham, self.mass_ops, opts.mass_solver_params)
         self._delta_b = MagneticPerturbationProjection(derham, self.mass_ops, opts.mass_solver_params)
@@ -486,6 +489,9 @@ class DriftKineticPullbackRK4(Propagator):
         :math:`\mathbf a^h` from the current markers and :math:`\mathbf a^s`, compute
         :math:`\dot{\mathbf a}^s`, and update the tensor-product coefficients used by the kernels."""
         derham = self.derham
+        if self._filter is not None:
+            # a^s in the filter (a given initial a_par; later steps keep it there)
+            self._filter(self._a_s)
 
         # phi (written to the variable phi by the solve)
         self._qn(1.0)

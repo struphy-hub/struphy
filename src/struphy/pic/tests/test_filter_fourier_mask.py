@@ -134,3 +134,20 @@ def test_projected_operator():
     out = ProjectedOperator(m1, filt).dot(x)
     expected = filt(m1.dot(px)) + rest
     assert np.allclose(out.toarray(), expected.toarray(), atol=1e-12)
+
+
+@pytest.mark.mpi_skip
+def test_filter_params_serialization():
+    """FilterParameters with k_perp_min round-trips through its dict form (run metadata); a callable keep is not
+    compared (dataclass equality) and not serialized."""
+    import json
+    from dataclasses import asdict, fields
+
+    from struphy.pic.accumulation.filter import FilterParameters, as_filter_params
+
+    fp = FilterParameters(use_filter="fourier_mask", k_perp_min=0.05, n_max=(5, 0, 5))
+    dct = {f.name: getattr(fp, f.name) for f in fields(fp) if f.metadata.get("serialize", True)}
+    restored = as_filter_params(json.loads(json.dumps(dct)))
+    assert restored == fp
+    assert FilterParameters(use_filter="fourier_mask", keep=_keep) == FilterParameters(use_filter="fourier_mask")
+    assert "keep" in asdict(fp) and "keep" not in dct

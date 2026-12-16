@@ -14,7 +14,14 @@ from struphy.feec.mass import fused_mass_operator
 from struphy.io.options import OptionsBase
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable
-from struphy.pic.accumulation.filter import AccumFilter, FilteredOperator, FilterParameters, ProjectedOperator
+from struphy.pic.accumulation.filter import (
+    AccumFilter,
+    FilteredOperator,
+    FilterParameters,
+    ProjectedOperator,
+    as_filter_params,
+    resolve_filter_params,
+)
 from struphy.pic.accumulation.kernels.dk_maxwell import dk_maxwell
 from struphy.pic.accumulation.kernels.dk_maxwell_mf import dk_maxwell_mf
 from struphy.pic.accumulation.kernels.marker_operator_asym_dot import marker_operator_asym_dot
@@ -512,6 +519,7 @@ class DriftKineticMaxwellCoupling(Propagator):
 
         def __post_init__(self):
             # checks
+            self.filter_params = as_filter_params(self.filter_params)
             check_option(self.solver, self.OptsSolver)
             check_option(self.algo, self.OptsAlgo)
             if self.algo == "explicit":
@@ -786,8 +794,11 @@ class DriftKineticMaxwellCoupling(Propagator):
 
         # optional field filter P (after n_ref, a density average that needs the constant mode): P A P for the particle
         # matrices, P j for the currents (in _accumulate)
-        fp = self.options.filter_params
-        self._filter = AccumFilter(fp, self.derham, "Hcurl") if fp is not None and fp.use_filter is not None else None
+        fp = resolve_filter_params(self.options.filter_params, self.domain, self.mass_ops.eq_mhd, self.derham)
+        self._filter = AccumFilter(fp, self.derham, "Hcurl") if fp is not None else None
+        self._filter_b = AccumFilter(fp, self.derham, "Hdiv") if fp is not None else None
+        # the initial e and b are filtered once (first prepare_time_step): the filtered steps keep them there
+        self._initial_filtered = False
         if self._filter is not None:
             if self._matrix_free:
                 self._A_pars = [FilteredOperator(A, self._filter) for A in self._A_pars]
@@ -902,6 +913,11 @@ class DriftKineticMaxwellCoupling(Propagator):
         changes. The particle matrices enter by reference (assembled, or matrix-free reading the fillings stored in
         the markers), so they are updated by the accumulation in every step. For ``lam=0`` (and
         ``initial_projection``), the first call also projects the state onto the constraint."""
+        if getattr(self, "_filter", None) is not None and not self._initial_filtered:
+            # the state in the range of the filter (else the removed modes of e would flip sign every step)
+            self._filter(self.variables.e.spline.vector)
+            self._filter_b(self.variables.b.spline.vector)
+            self._initial_filtered = True
         if dt == self._schur_dt:
             return
 

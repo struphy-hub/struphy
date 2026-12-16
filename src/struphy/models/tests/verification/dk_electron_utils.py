@@ -406,15 +406,15 @@ def run_uniform_mode(
     a = plasma.alpha_par
     extra = {} if prop_options is None else dict(prop_options)
     if filter_k_perp_min is not None:
-        from struphy.pic.accumulation.filter import FilterParameters, field_aligned_mask
+        from struphy.pic.accumulation.filter import FilterParameters
 
         assert family != "electrostatic", "The field filter is not implemented for the electrostatic model."
 
-        if filter_n_max is None:
-            filter_n_max = tuple((2 * (n // 2)) // 3 for n in num_elements)
-        equil.domain = domain
-        keep = field_aligned_mask(domain, equil, filter_k_perp_min, filter_n_max)
-        extra["filter_params"] = FilterParameters(use_filter="fourier_mask", keep=keep)
+        extra["filter_params"] = FilterParameters(
+            use_filter="fourier_mask",
+            k_perp_min=filter_k_perp_min,
+            n_max=None if filter_n_max is None else tuple(filter_n_max),
+        )
     if family == "potentials":
         if variant == "rk4":
             props.pullback.options = props.pullback.Options(

@@ -1213,11 +1213,19 @@ You can now launch a simulation with 'python params_{self.__class__.__name__}.py
     def _serialize_propagator_option(self, value):
         """Convert nested option dataclasses and variable references to JSON data."""
         if is_dataclass(value) and not isinstance(value, type):
-            return {
-                field.name: self._serialize_propagator_option(getattr(value, field.name))
-                for field in fields(value)
-                if field.init
-            }
+            out = {}
+            for field in fields(value):
+                if not field.init:
+                    continue
+                if field.metadata.get("serialize", True) is False:
+                    # e.g. a callable filter mask: not restorable from the metadata
+                    if getattr(value, field.name) is not None:
+                        logger.warning(
+                            f"{type(value).__name__}.{field.name} is not serialized (run metadata, restarts)."
+                        )
+                    continue
+                out[field.name] = self._serialize_propagator_option(getattr(value, field.name))
+            return out
         if isinstance(value, dict):
             variable_names = {
                 id(variable): f"{species_name}.{variable_name}"

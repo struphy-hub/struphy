@@ -822,8 +822,12 @@ The deposits (and, in implicit couplings, the particle matrices) can be filtered
   the filter is a projector :math:`P` that commutes with them: filtering the deposits and the particle matrices
   (:math:`P \mathbb A P`, :class:`~struphy.pic.accumulation.filter.FilteredOperator`) keeps the fields in the range of
   :math:`P`, and the energy of the implicit couplings is conserved as without filter.
-  :func:`~struphy.pic.accumulation.filter.field_aligned_mask` builds the mask for a slab with a uniform magnetic
-  field: it removes the modes with :math:`k_\perp < k_{\perp,\min}` and beyond a largest mode number.
+  With ``k_perp_min`` (and optionally ``n_max``) instead of ``keep``, the propagators build the mask with
+  :func:`~struphy.pic.accumulation.filter.field_aligned_mask` for a slab with a uniform magnetic field: it removes the
+  modes with :math:`k_\perp < k_{\perp,\min}` and beyond a largest mode number (default: 2/3 of the grid's); this
+  form is stored in the run metadata, a callable ``keep`` is not. Each call gathers the whole coefficient array on
+  every rank (meant for small grids). The propagators filter their fields once at the start, so that the state stays in
+  the range of the filter.
 
 The Fourier mask is needed for the quasi-neutral drift-kinetic models with kinetic electrons and the control variate
 in the unregularized limit :math:`\alpha_\parallel = 0`: in the nearly field-aligned box modes
@@ -832,7 +836,8 @@ and the delta-f weights of the electrons grow, driven by the noise (an instabili
 problem of electromagnetic delta-f gyrokinetics). Removing these modes (and the grid-scale ones) stabilizes the runs.
 In a Schur system that becomes singular on the removed modes (the DAE of the quasi-neutral limit), the solve is
 projected with :class:`~struphy.pic.accumulation.filter.ProjectedOperator`. The regularized models
-(:math:`\alpha_\parallel > 0`) do not need the filter.
+(:math:`\alpha_\parallel > 0`) do not need the filter. With full-f weights the neutralizing background of the
+quasi-neutrality equation is not filtered (meant for the control variate / delta-f).
 
 
 .. _binning:

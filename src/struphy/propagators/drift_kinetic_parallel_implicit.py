@@ -15,7 +15,7 @@ from struphy.feec.utilities import LocalProjectionMatrix
 from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable
-from struphy.pic.accumulation.filter import AccumFilter, FilterParameters
+from struphy.pic.accumulation.filter import AccumFilter, FilterParameters, as_filter_params, resolve_filter_params
 from struphy.pic.accumulation.kernels.dk_parallel_implicit import dk_parallel_implicit
 from struphy.pic.accumulation.particles_to_grid import AccumulatorVector, ParticlesToGrid
 from struphy.pic.pushing.kernels.push_gc_parallel_implicit import push_gc_parallel_implicit
@@ -335,6 +335,7 @@ class DriftKineticParallelImplicit(Propagator):
         def __post_init__(self):
             assert self.alpha_par >= 0.0, f"alpha_par must be >= 0, got {self.alpha_par}."
             assert isinstance(self.resolve_potential, bool)
+            self.filter_params = as_filter_params(self.filter_params)
             assert self.precond in ("schur", "block", None), (
                 f"precond must be 'schur', 'block' or None, got {self.precond}."
             )
@@ -393,8 +394,8 @@ class DriftKineticParallelImplicit(Propagator):
             adiabatic_electrons=False,
         )
         # optional field filter (one projector for both potentials, all deposits and the implicit step)
-        fp = opts.filter_params
-        self._filter = AccumFilter(fp, derham, "H1") if fp is not None and fp.use_filter is not None else None
+        fp = resolve_filter_params(opts.filter_params, self.domain, self.mass_ops.eq_mhd, derham)
+        self._filter = AccumFilter(fp, derham, "H1") if fp is not None else None
         species_filters = None if self._filter is None else {var: fp for var in species}
         self._qn.options = GyrokineticPoissonSolve.Options(
             which_geometry=None,
@@ -835,6 +836,9 @@ class DriftKineticParallelImplicit(Propagator):
                 )
         else:
             self._ampere(1.0)
+        if self._filter is not None:
+            # also a given a_par (grid-aligned b0, or the Ampere solution up to the solver tolerance) in the filter
+            self._filter(self.variables.a_par.spline.vector)
         self.update_b_field()
 
     def update_b_field(self):
