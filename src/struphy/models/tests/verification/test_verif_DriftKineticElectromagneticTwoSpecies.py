@@ -157,3 +157,36 @@ def test_inertial_alfven_wave(time_stepping, kappa, alpha_par, bx, dt, n_steps):
         omega_a = _fit(t, en_a / en_a.max(), (2 * omega,))[0] / 2
         assert abs(omega_a / omega - 1.0) < 0.02, (omega_a, omega)
     assert abs(energy_change) < (2e-2 if time_stepping == "rk4" else 1e-3), energy_change
+
+
+def test_split_initial_ampere():
+    """time_stepping="split" starting from an electron parallel flow (warm electrons, control variate): the setup
+    solves the parallel Ampère law for the initial a_par. Without it (a_par = 0 with an initial current) the implicit
+    mid-point step, which enforces Ampère's law at the mid-point, leaves an undamped period-2 oscillation of the
+    residual, a^{n+1} - a_* = -(a^n - a_*), as large as the wave itself."""
+    from struphy.models.tests.verification.dk_electron_utils import UniformPlasma, run_uniform_mode
+
+    plasma = UniformPlasma(mass_ratio=200.0, beta=0.01)
+    t, amps, model = run_uniform_mode(
+        "potentials", plasma, 0.3, 0.3 / plasma.v_alfven, dt=0.25, n_steps=6, ppc=20, variant="split", init="u_e"
+    )
+    scale = np.max(np.abs(amps))
+    # no constant offset of a_par from the net (noise) current (S is singular on the constants; without the
+    # compatible right-hand side the constant was ~1e13 times the wave); the steps leave the gauge free: ~1e-5 drift
+    a = model.em_fields.a_par.spline.vector.toarray()
+    assert abs(np.mean(a)) < 1e-3 * np.max(np.abs(a)), (np.mean(a), np.max(np.abs(a)))
+    # the initial A_par carries the initial current
+    assert abs(amps[0]) > 0.5 * scale, amps
+    # no period-2 component: |a^n - (a^{n-1} + a^{n+1})/2| is only the curvature of the wave, (omega dt)^2/2 ~ 3e-3
+    alternating = np.abs(amps[1:-1] - 0.5 * (amps[:-2] + amps[2:]))
+    assert np.max(alternating) < 0.02 * scale, alternating / scale
+
+
+def test_split_grid_aligned_b0_keeps_a_par():
+    """With b0 along a logical axis (several elements along it), every a_par constant across b0 is in the kernel of
+    the parallel Ampère operator: the initial Ampère solve is skipped (with a warning) and the given a_par (zero) is
+    kept, instead of dividing the k_perp = 0 noise current by the stabilization of the singular operator."""
+    t, en_phi, en_a, energy_change = _signal(6.0, 1.0, 0.0, 0.05, 2, "split")
+    # _signal sets no initial a_par: the kept a_par is zero
+    assert en_a[0] == 0.0, en_a
+    assert np.all(np.isfinite(en_phi)) and np.all(np.isfinite(en_a)), (en_phi, en_a)

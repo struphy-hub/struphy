@@ -21,6 +21,7 @@ from struphy.pic.pushing.kernels.push_gc_parallel_implicit import push_gc_parall
 from struphy.pic.pushing.pusher import Pusher
 from struphy.propagators.base import Propagator
 from struphy.propagators.gyrokinetic_poisson_solve import GyrokineticPoissonSolve
+from struphy.propagators.implicit_diffusion import ImplicitDiffusion
 from struphy.propagators.utils import MagneticPerturbationProjection
 from struphy.utils.utils import check_option
 
@@ -163,6 +164,11 @@ class DriftKineticParallelImplicit(Propagator):
     sigma : float
         :math:`\varepsilon_i \kappa_i^2` (current coefficient of the parallel Ampère law), :math:`\beta =
         \varepsilon_i \sigma`.
+    j_par : list of ParticlesToGrid, optional
+        Parallel current deposits :math:`\sum_p w_p v_{\parallel,p} \Lambda^0(\boldsymbol \eta_p)` of the ions and
+        the electrons, for the initial solve of the parallel Ampère law (:meth:`solve_ampere`).
+    j_coeffs : list of float, optional
+        Coefficients :math:`Z_s/Z_i` of the current deposits.
     """
 
     class Variables:
@@ -230,12 +236,16 @@ class DriftKineticParallelImplicit(Propagator):
         epsilon: float = 1.0,
         Z: int = 1,
         sigma: float = 1.0,
+        j_par: list = None,
+        j_coeffs: list = None,
     ):
         self.variables = self.Variables()
-        for src in rho or []:
+        for src in (rho or []) + (j_par or []):
             assert isinstance(src, ParticlesToGrid)
         self.rho = rho
         self.rho_coeffs = rho_coeffs
+        self.j_par = j_par
+        self.j_coeffs = j_coeffs
         self.epsilon = epsilon
         self.Z = Z
         self.sigma = sigma
@@ -382,6 +392,30 @@ class DriftKineticParallelImplicit(Propagator):
         )
         self._qn.variables.phi = self.variables.phi
         self._qn.allocate()
+
+        # parallel Ampere law S a = sigma sum_s (Z_s/Z_i) j_s, for an initial a_par consistent with the initial currents
+        # (solve_ampere). S is singular on the constants: the net (noise) current is removed from the right-hand side
+        # (enforce_compatibility), else the constant of a_par would be the net current over the 1e-14 stabilization;
+        # sigma_2 = 0: the solution does not depend on the a_par before the solve
+        self._ampere = None
+        if self.j_par is not None:
+            assert self.j_coeffs is not None and len(self.j_coeffs) == len(self.j_par), "j_coeffs needed for j_par."
+            self._ampere = ImplicitDiffusion(rho=self.j_par, rho_coeffs=self.j_coeffs, neutralizing_background=False)
+            self._ampere.options = ImplicitDiffusion.Options(
+                sigma_1=0.0,
+                sigma_2=0.0,
+                sigma_3=self.sigma,
+                divide_by_dt=False,
+                diffusion_mat="M1perp",
+                enforce_compatibility=True,
+                precond=opts.poisson_precond,
+                solver_params=opts.poisson_solver_params,
+            )
+            self._ampere.variables.phi = self.variables.a_par
+            self._ampere.allocate()
+            # b0 along a logical axis with several elements: every a_par constant across b0 (k_perp = 0) is in the
+            # kernel of S, not only the constants, and the static Ampere law fixes no a_par for such currents
+            self._b0_grid_axis = self._grid_aligned_axis()
         # Q = P grad^T M grad: the quasi-neutrality solve is grad^T M grad phi = sigma_3 sum_s c_s rho_s (sigma_3 = 1/eps_i
         # on the right-hand side only) with c_s = (Z_s/Z_i)/P, and here Q phi = sum_s q_s rho_s, q_s = (Z_s/Z_i)/eps_i
         self._Q = pol * self._qn._diffusion_op
@@ -743,6 +777,42 @@ class DriftKineticParallelImplicit(Propagator):
     def perp_quadratic_form(self, a) -> float:
         r""":math:`\mathbf a^\top \mathbb S \mathbf a = \int |\nabla_\perp A_h|^2 \textrm d \mathbf x` (collective)."""
         return a.inner(self._S.dot(a, out=self._tmp))
+
+    def _grid_aligned_axis(self):
+        """The logical axis k with ``b0`` parallel to grad eta_k everywhere (on a coarse grid of logical points), if that
+        axis has more than one element; else ``None``. Then every a(eta_k) is in the kernel of
+        :math:`\\mathbb S = \\mathbb G^\\top \\mathbb M^1_\\perp \\mathbb G` (its quadratic form is
+        :math:`\\int (\\partial_k a)^2 (G^{-1}_{kk} - \\hat b_k^2)`, zero iff the covariant components of
+        :math:`\\mathbf b_0` other than k vanish), not only the constants. Evaluates the equilibrium (no collective)."""
+        pts = xp.linspace(0.05, 0.95, 5)
+        b1 = xp.asarray(self.mass_ops.eq_mhd.unit_b1(pts, pts, pts))
+        mags = xp.max(xp.abs(b1.reshape(3, -1)), axis=1)
+        for k in range(3):
+            others = [mags[i] for i in range(3) if i != k]
+            # 1e-10: roundoff of numerically mapped domains
+            if self.derham.num_elements[k] > 1 and max(others) <= 1e-10 * mags[k]:
+                return k
+        return None
+
+    def solve_ampere(self):
+        r"""Solve the parallel Ampère law :math:`\frac{1}{\beta} \mathbb S \mathbf a = \sum_p q_p w_p v_{\parallel,p}
+        \Lambda^0(\boldsymbol \eta_p)` for ``a_par`` at the current markers and update the magnetic perturbation
+        (collective). The implicit step enforces this law at the mid-point: an initial ``a_par`` that violates it
+        (e.g. zero with an initial parallel current) leaves an undamped period-2 oscillation of the residual
+        (:math:`\mathbf a^{n+1} - \mathbf a_* = -(\mathbf a^n - \mathbf a_*)`); the model calls this at the setup,
+        so an initial ``a_par`` given in the parameter file is replaced by the solution (its constant part is zero:
+        the net current is removed from the right-hand side). Needs ``j_par``."""
+        assert self._ampere is not None, "solve_ampere needs the current deposits j_par."
+        if self._b0_grid_axis is not None:
+            if self.rank == 0:
+                logger.warning(
+                    f"{self.__class__.__name__}: b0 is parallel to grad eta_{self._b0_grid_axis + 1}; the parallel "
+                    "Ampere law fixes no a_par for currents constant across b0 (S is singular on them), so the initial "
+                    "a_par is kept (an inconsistent a_par oscillates with period 2). Tilt b0 against the grid."
+                )
+        else:
+            self._ampere(1.0)
+        self.update_b_field()
 
     def update_b_field(self):
         """Magnetic perturbation from ``a_par`` (collective)."""

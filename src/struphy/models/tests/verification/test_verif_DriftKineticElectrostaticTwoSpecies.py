@@ -116,3 +116,36 @@ def test_omega_h_mode(alpha_par, mass_ratio, n_steps):
     # en_phi ~ cos^2(omega t) = (1 + cos(2 omega t)) / 2
     omegas = _fit(t, s, (2 * omega,)) / 2
     assert abs(omegas[0] / omega - 1.0) < 0.03, (omegas, omega)
+
+
+def test_landau_damped_omega_h_warm_electrons():
+    """The omega_H mode with warm electrons (mass ratio 200, T_e = T_i, mu = 0, k_perp rho_i = 0.5,
+    k_par rho_i = 0.04, zeta_e = 2: electron Landau damping gamma/omega = -0.12), parallel polarization
+    alpha_par = 16 (the explicit pushers are stable at dt = 0.02), control variate, b0 tilted by 10 degrees against the
+    grid, initial electron density perturbation. Frequency and damping of the mode amplitude of phi against the root of
+    the exact dispersion relation (dk_electron_utils.UniformPlasma.d_electrostatic).
+
+    The damping is limited by the marker noise, which adds damping: with 7700 markers per species (16 x 16 cells,
+    30 per cell) gamma is 1.5 times the exact value and omega 3 % low, with 4 times more markers 1.3 times and 1.7 % low
+    (independent of dt and of the fit window). The test therefore checks omega to 6 % and gamma to the noise level."""
+    from struphy.models.tests.verification.dk_electron_utils import UniformPlasma, fit_modes, run_uniform_mode
+
+    plasma = UniformPlasma(mass_ratio=200.0, beta=0.01, alpha_par=16.0)
+    k_perp, k_par = 0.5, 0.04
+    omega = plasma.root("electrostatic", 40 * k_par - 2j * k_par, k_perp, k_par)
+    t, amps, _ = run_uniform_mode(
+        "electrostatic",
+        plasma,
+        k_perp,
+        k_par,
+        dt=0.02,
+        n_steps=400,
+        ppc=30,
+        init="density",
+        perturbed="electrons",
+        amp=1e-3,
+    )
+    signal = amps.real if np.std(amps.real) >= np.std(amps.imag) else amps.imag
+    fit = fit_modes(t, signal, [omega])[0]
+    assert abs(fit.real / omega.real - 1.0) < 0.06, (fit, omega)
+    assert 0.8 < fit.imag / omega.imag < 2.2, (fit, omega)

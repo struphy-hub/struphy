@@ -129,6 +129,8 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
                 epsilon=kwargs.get("epsilon", 1.0),
                 Z=kwargs.get("Z", 1),
                 sigma=sigma,
+                j_par=j_par,
+                j_coeffs=j_coeffs,
             )
             self.splitting_order = ("push_bxe", "push_bxe_e", "parallel")
 
@@ -227,10 +229,11 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         }
 
     def post_allocate(self):
-        """Initial solve of the potentials. ``"split"``: quasi-neutrality for :math:`\\phi` and the magnetic
-        perturbation of the initial ``a_par`` (the loaded velocities are :math:`v_\\parallel`, ``a_par`` the total
-        :math:`A_\\parallel`). ``"rk4"``: the loaded velocities are taken as the mixed variable relative to the
-        initial ``a_par`` (:math:`A^s_\\parallel`); the pullback makes the state consistent with the parallel Ampère
+        """Initial solve of the potentials. ``"split"``: quasi-neutrality for :math:`\\phi` and the parallel Ampère
+        law for ``a_par`` (the loaded velocities are :math:`v_\\parallel`; an initial ``a_par`` of the parameter file is
+        replaced), with the magnetic perturbation from it. ``"rk4"``: the loaded velocities are taken as the mixed
+        variable relative to the initial ``a_par`` (:math:`A^s_\\parallel`); the pullback makes the state consistent
+        with the parallel Ampère
         law (velocities shifted by :math:`-A^h_\\parallel/\\varepsilon_s`, negligible for :math:`A_\\parallel(0) = 0`
         and no initial current) and :math:`A^s_\\parallel` the total :math:`A_\\parallel`.
 
@@ -240,8 +243,10 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
             self.propagators.pullback.solve_potentials()
             self.propagators.pullback.pullback()
         else:
+            # quasi-neutrality and the parallel Ampere law at the initial markers (an a_par inconsistent with the
+            # initial currents would oscillate with period 2 in the implicit mid-point step)
             self.propagators.parallel.poisson(1.0)
-            self.propagators.parallel.update_b_field()
+            self.propagators.parallel.solve_ampere()
 
     def _compute_en_phi(self):
         # (P/2) phi^T (G^T M_pol G) phi: the polarization factor is in the source coefficients of the solve
