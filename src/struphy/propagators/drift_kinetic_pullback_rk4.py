@@ -10,6 +10,7 @@ from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable
 from struphy.ode.utils import ButcherTableau
+from struphy.pic.accumulation.filter import FilterParameters
 from struphy.pic.accumulation.particles_to_grid import ParticlesToGrid
 from struphy.pic.pushing.kernels.push_gc_em_pullback_stage import push_gc_em_pullback_stage
 from struphy.pic.pushing.pusher import Pusher
@@ -319,6 +320,11 @@ class DriftKineticPullbackRK4(Propagator):
         mass_solver_params : SolverParameters, default=None
             Solver parameters of the mass-matrix solves for :math:`\partial_t A^s_\parallel` and the magnetic
             perturbation (pcg with the mass-matrix preconditioner); ``None`` gives ``SolverParameters()``.
+        filter_params : FilterParameters, default=None
+            Filter of the charge and current deposits of the quasi-neutrality and Ampère solves (e.g.
+            ``use_filter="fourier_mask"`` with :func:`~struphy.pic.accumulation.filter.field_aligned_mask`); the
+            potentials then stay in the filtered modes (the field operators of a uniform periodic slab do not couple
+            Fourier modes). ``None`` (default) or ``use_filter=None``: no filter.
         """
 
         butcher: ButcherTableau = None
@@ -328,6 +334,7 @@ class DriftKineticPullbackRK4(Propagator):
         ampere_precond: LiteralOptions.OptsDiffusionPrecond = "MassMatrixPreconditioner"
         ampere_solver_params: SolverParameters = None
         mass_solver_params: SolverParameters = None
+        filter_params: FilterParameters = None
 
         def __post_init__(self):
             check_option(self.poisson_precond, LiteralOptions.OptsDiffusionPrecond)
@@ -357,6 +364,13 @@ class DriftKineticPullbackRK4(Propagator):
         logger.info(f"\nNew options for propagator '{self.__class__.__name__}':\n{self._options}")
 
     @profile
+    def _species_filters(self, species) -> dict | None:
+        """The filter of the option ``filter_params`` for the charge deposits of each species (or None)."""
+        fp = self.options.filter_params
+        if fp is None or fp.use_filter is None:
+            return None
+        return {var: fp for var in species}
+
     def allocate(self):
         assert self.skin > 0.0, f"The skin coefficient must be positive, got {self.skin}."
         derham = self.derham
@@ -377,13 +391,20 @@ class DriftKineticPullbackRK4(Propagator):
             alpha_par=opts.alpha_par,
             precond=opts.poisson_precond,
             solver_params=opts.poisson_solver_params,
+            filter_params=self._species_filters(species),
         )
         self._qn.variables.phi = self.variables.phi
         self._qn.allocate()
 
         # parallel Ampere law for a^h, projections of b0 . grad phi and of grad a^s x b0, the pullback of the markers
         self._ampere = ParallelAmpereSolver(
-            self.j_par, self.j_coeffs, self.skin, self.sigma, opts.ampere_precond, opts.ampere_solver_params
+            self.j_par,
+            self.j_coeffs,
+            self.skin,
+            self.sigma,
+            opts.ampere_precond,
+            opts.ampere_solver_params,
+            filter_params=opts.filter_params,
         )
         self._grad_par = ParallelGradientProjection(derham, self.mass_ops, opts.mass_solver_params)
         self._delta_b = MagneticPerturbationProjection(derham, self.mass_ops, opts.mass_solver_params)

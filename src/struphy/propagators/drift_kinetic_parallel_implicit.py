@@ -15,6 +15,7 @@ from struphy.feec.utilities import LocalProjectionMatrix
 from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable
+from struphy.pic.accumulation.filter import AccumFilter, FilterParameters
 from struphy.pic.accumulation.kernels.dk_parallel_implicit import dk_parallel_implicit
 from struphy.pic.accumulation.particles_to_grid import AccumulatorVector, ParticlesToGrid
 from struphy.pic.pushing.kernels.push_gc_parallel_implicit import push_gc_parallel_implicit
@@ -310,6 +311,12 @@ class DriftKineticParallelImplicit(Propagator):
         mass_solver_params : SolverParameters, default=None
             Solver parameters of the mass-matrix solve for the magnetic perturbation; ``None`` gives
             ``SolverParameters()``.
+        filter_params : FilterParameters, default=None
+            Filter of the fields (e.g. ``use_filter="fourier_mask"`` with
+            :func:`~struphy.pic.accumulation.filter.field_aligned_mask`): applied as a symmetric projector P to the
+            charge and current deposits of the quasi-neutrality and Ampère solves and to the marker part of the
+            implicit step (right-hand side and P H^T D H P), so that phi and a_par stay in the range of P. ``None``
+            (default) or ``use_filter=None``: no filter.
         """
 
         alpha_par: float = 0.0
@@ -323,6 +330,7 @@ class DriftKineticParallelImplicit(Propagator):
         poisson_precond: LiteralOptions.OptsDiffusionPrecond = "MassMatrixPreconditioner"
         poisson_solver_params: SolverParameters = None
         mass_solver_params: SolverParameters = None
+        filter_params: FilterParameters = None
 
         def __post_init__(self):
             assert self.alpha_par >= 0.0, f"alpha_par must be >= 0, got {self.alpha_par}."
@@ -384,11 +392,16 @@ class DriftKineticParallelImplicit(Propagator):
             Z=self.Z,
             adiabatic_electrons=False,
         )
+        # optional field filter (one projector for both potentials, all deposits and the implicit step)
+        fp = opts.filter_params
+        self._filter = AccumFilter(fp, derham, "H1") if fp is not None and fp.use_filter is not None else None
+        species_filters = None if self._filter is None else {var: fp for var in species}
         self._qn.options = GyrokineticPoissonSolve.Options(
             which_geometry=None,
             alpha_par=opts.alpha_par,
             precond=opts.poisson_precond,
             solver_params=opts.poisson_solver_params,
+            filter_params=species_filters,
         )
         self._qn.variables.phi = self.variables.phi
         self._qn.allocate()
@@ -410,6 +423,7 @@ class DriftKineticParallelImplicit(Propagator):
                 enforce_compatibility=True,
                 precond=opts.poisson_precond,
                 solver_params=opts.poisson_solver_params,
+                filter_params=None if self._filter is None else {src.pic_variable: fp for src in self.j_par},
             )
             self._ampere.variables.phi = self.variables.a_par
             self._ampere.allocate()
@@ -534,6 +548,8 @@ class DriftKineticParallelImplicit(Propagator):
         self._x = BlockVector(v2, blocks=(self._phi_bar, self._b))
         self._rhs = v2.zeros()
         self._z = (v0.zeros(), v0.zeros())
+        # filtered copies of the arguments of the marker part (filter only)
+        self._xf = (v0.zeros(), v0.zeros())
         # buffers of the Schur preconditioner
         self._y_b = v0.zeros()
         self._r_phi = v0.zeros()
@@ -570,7 +586,11 @@ class DriftKineticParallelImplicit(Propagator):
 
     def _accumulate(self, mode: int, half_dt: float, x_phi=None, x_b=None):
         """Sum over the species of the marker part (mode 0: right-hand side; mode 1: H^T D H x), into self._tmp
-        buffers of the accumulators; returns the two summed FE vectors in self._z."""
+        buffers of the accumulators; returns the two summed FE vectors in self._z. With the filter P: the marker part
+        P H^T D H P x (mode 1) and P times the right-hand side (mode 0)."""
+        if mode == 1 and self._filter is not None:
+            x_phi = self._filter(x_phi.copy(out=self._xf[0]))
+            x_b = self._filter(x_b.copy(out=self._xf[1]))
         if mode == 1:
             self._E0T.dot(x_phi, out=self._x_phi_tp)
             self._E0T.dot(x_b, out=self._x_b_tp)
@@ -584,6 +604,9 @@ class DriftKineticParallelImplicit(Propagator):
             vec_phi, vec_b = accum.vectors
             out_phi += vec_phi
             out_b += vec_b
+        if self._filter is not None:
+            self._filter(out_phi)
+            self._filter(out_b)
         return out_phi, out_b
 
     def _apply(self, x, out, half_dt):
@@ -876,6 +899,10 @@ class DriftKineticParallelImplicit(Propagator):
             )
             niter += info["niter"]
             nrestart += info["nrestart"]
+            if self._filter is not None:
+                # in the range of P up to the solver tolerance; remove the rest
+                self._filter(self._phi_bar)
+                self._filter(self._b)
 
             # markers: v^{n+1}, eta^{n+1} (with phi_bar and b in the tensor-product buffers)
             self._E0T.dot(self._phi_bar, out=self._x_phi_tp)

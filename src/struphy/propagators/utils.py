@@ -480,9 +480,13 @@ class ParallelAmpereSolver:
         Preconditioner of the solve (pcg).
     solver_params : SolverParameters
         Solver parameters.
+    filter_params : FilterParameters, optional
+        Filter of the current deposits (e.g. ``use_filter="fourier_mask"``); None: no filter.
     """
 
-    def __init__(self, j_par: list, j_coeffs: list, skin: float, sigma: float, precond, solver_params):
+    def __init__(
+        self, j_par: list, j_coeffs: list, skin: float, sigma: float, precond, solver_params, filter_params=None
+    ):
         from struphy.models.variables import FEECVariable
         from struphy.propagators.base import Propagator
         from struphy.propagators.implicit_diffusion import ImplicitDiffusion
@@ -503,6 +507,11 @@ class ParallelAmpereSolver:
             diffusion_mat="M1perp",
             precond=precond,
             solver_params=solver_params,
+            filter_params=(
+                None
+                if filter_params is None or filter_params.use_filter is None
+                else {src.pic_variable: filter_params for src in j_par}
+            ),
         )
         self._ampere.variables.phi = self._a_tot
         self._ampere.allocate()

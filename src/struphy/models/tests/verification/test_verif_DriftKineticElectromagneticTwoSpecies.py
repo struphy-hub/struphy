@@ -190,3 +190,51 @@ def test_split_grid_aligned_b0_keeps_a_par():
     # _signal sets no initial a_par: the kept a_par is zero
     assert en_a[0] == 0.0, en_a
     assert np.all(np.isfinite(en_phi)) and np.all(np.isfinite(en_a)), (en_phi, en_a)
+
+
+def _filtered_run(family, variant, dt, n_steps):
+    """Warm electrons with the control variate in the box where the delta-f weights of the electrons are most
+    unstable at alpha_par = 0 (mass ratio 200, beta = 0.04, k_perp rho_i = 0.1, 20 markers per cell), with the field
+    filter (k_perp rho_i >= 0.05, |n| <= 5). Returns the field rms per step, the wave mode (1, 0, -1) and the largest
+    nearly field-aligned mode (0, 0, +-1)."""
+    from struphy.models.tests.verification.dk_electron_utils import UniformPlasma, mode_amplitude, run_uniform_mode
+
+    plasma = UniformPlasma(mass_ratio=200.0, beta=0.04)
+    pts = (np.arange(32) + 0.5) / 32
+    rms, aligned = [], []
+
+    def callback(model, step):
+        field = model.em_fields.a_par if family == "potentials" else model.em_fields.b_field
+        comp = None if family == "potentials" else 1
+        vals = np.asarray(field.spline(pts, np.array([0.5]), pts, squeeze_out=False))
+        vals = vals if comp is None else vals[comp]
+        rms.append(float(np.sqrt(np.mean(vals**2))))
+        aligned.append(max(abs(mode_amplitude(field.spline, 0, n, comp=comp)) for n in (1, -1)))
+
+    t, amps, _ = run_uniform_mode(
+        family,
+        plasma,
+        0.1,
+        0.1 / plasma.v_alfven,
+        dt=dt,
+        n_steps=n_steps,
+        ppc=20,
+        variant=variant,
+        init="u_e" if family == "potentials" else "b_y",
+        amp=1e-3,
+        filter_k_perp_min=0.05,
+        callback=callback,
+    )
+    return np.array(rms), np.abs(amps), np.array(aligned)
+
+
+@pytest.mark.parametrize("variant, dt, n_steps", [("split", 0.25, 20), ("rk4", 0.0125, 50)])
+def test_field_filter_delta_f(variant, dt, n_steps):
+    """With the control variate at alpha_par = 0, the electron delta-f weights grow, driven by noise, in the nearly
+    field-aligned box modes (field operators ~ k_perp^2): without filter the field rms grows by x128 in 20 split
+    steps (the rk4 run blows up). With the field filter (FilterParameters(use_filter="fourier_mask") of
+    field_aligned_mask) the run is stable, the field-aligned modes stay out, and the wave decays."""
+    rms, amps, aligned = _filtered_run("potentials", variant, dt, n_steps)
+    assert np.all(np.isfinite(rms)) and rms[-1] < 2.0 * rms[0], rms
+    assert np.max(aligned) < 1e-10 * np.max(amps), (aligned, amps)
+    assert amps[-1] < 1.2 * amps[1], amps

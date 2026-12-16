@@ -804,6 +804,37 @@ weight. The opposite direction, fields evaluated at the marker positions in the 
 functions.
 
 
+.. _pic_filters:
+
+Filters of the deposits
+^^^^^^^^^^^^^^^^^^^^^^^
+
+The deposits (and, in implicit couplings, the particle matrices) can be filtered with
+:class:`~struphy.pic.accumulation.filter.AccumFilter`, configured by
+:class:`~struphy.pic.accumulation.filter.FilterParameters` (option ``filter_params`` of the propagators):
+
+* ``"three_point"``: binomial smoothing of the coefficients, ``repeat`` times;
+* ``"fourier_in_tor"``: keep the Fourier ``modes`` along :math:`\eta_3` (no domain decomposition along
+  :math:`\eta_3`);
+* ``"hybrid"``: both;
+* ``"fourier_mask"``: keep the 3D Fourier modes selected by ``keep(n1, n2, n3)`` (periodic splines, any domain
+  decomposition). For uniform periodic splines the mass, gradient and curl matrices do not couple Fourier modes, so
+  the filter is a projector :math:`P` that commutes with them: filtering the deposits and the particle matrices
+  (:math:`P \mathbb A P`, :class:`~struphy.pic.accumulation.filter.FilteredOperator`) keeps the fields in the range of
+  :math:`P`, and the energy of the implicit couplings is conserved as without filter.
+  :func:`~struphy.pic.accumulation.filter.field_aligned_mask` builds the mask for a slab with a uniform magnetic
+  field: it removes the modes with :math:`k_\perp < k_{\perp,\min}` and beyond a largest mode number.
+
+The Fourier mask is needed for the quasi-neutral drift-kinetic models with kinetic electrons and the control variate
+in the unregularized limit :math:`\alpha_\parallel = 0`: in the nearly field-aligned box modes
+(:math:`k_\perp \to 0`) the field operators (:math:`\sim k_\perp^2`) are much smaller than the electron response,
+and the delta-f weights of the electrons grow, driven by the noise (an instability of the type of the cancellation
+problem of electromagnetic delta-f gyrokinetics). Removing these modes (and the grid-scale ones) stabilizes the runs.
+In a Schur system that becomes singular on the removed modes (the DAE of the quasi-neutral limit), the solve is
+projected with :class:`~struphy.pic.accumulation.filter.ProjectedOperator`. The regularized models
+(:math:`\alpha_\parallel > 0`) do not need the filter.
+
+
 .. _binning:
 
 Particle binning

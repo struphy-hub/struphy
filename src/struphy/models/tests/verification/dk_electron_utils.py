@@ -297,6 +297,8 @@ def run_uniform_mode(
     propagators: list | None = None,
     signal: str = "field",
     num_clones: int = 1,
+    filter_k_perp_min: float | None = None,
+    filter_n_max: tuple | None = None,
     callback=None,
 ):
     """Run a drift-kinetic model in the uniform slab with :math:`\\mathbf b_0` tilted by ``theta_deg`` in the x-z
@@ -326,6 +328,13 @@ def run_uniform_mode(
         :math:`\\sum_p w_p e^{-\\mathrm i \\mathbf k \\cdot \\mathbf x_p}` (all ranks).
     num_clones : int
         Number of domain clones (the markers are split among the clones, the grid among the ranks of a clone).
+    filter_k_perp_min : float, optional
+        Field filter (``FilterParameters(use_filter="fourier_mask")`` with
+        :func:`~struphy.pic.accumulation.filter.field_aligned_mask`) of the field propagator: drop the Fourier modes
+        with :math:`k_\\perp <` ``filter_k_perp_min`` (the nearly field-aligned box modes) and those beyond
+        ``filter_n_max`` (default: 2/3 of the largest mode number of each direction). None: no filter.
+    filter_n_max : tuple of int, optional
+        Largest kept mode number per direction for the filter.
     callback : callable, optional
         Called as ``callback(model, step)`` after each step.
 
@@ -360,6 +369,8 @@ def run_uniform_mode(
     limit_blas_threads(MPI.COMM_WORLD)
     Lx, Lz, b0x, b0z = tilted_slab(k_perp, k_par, theta_deg)
     sp = SolverParameters(tol=solver_tol, maxiter=3000)
+    domain = domains.Cuboid(r1=Lx, r2=1.0, r3=Lz)
+    equil = equils.HomogenSlab(B0x=b0x, B0z=b0z)
     if family == "potentials":
         model = models.DriftKineticElectromagneticTwoSpecies(**plasma.model_params_dkem, time_stepping=variant)
     elif family == "efield":
@@ -394,6 +405,16 @@ def run_uniform_mode(
     props = model.propagators
     a = plasma.alpha_par
     extra = {} if prop_options is None else dict(prop_options)
+    if filter_k_perp_min is not None:
+        from struphy.pic.accumulation.filter import FilterParameters, field_aligned_mask
+
+        assert family != "electrostatic", "The field filter is not implemented for the electrostatic model."
+
+        if filter_n_max is None:
+            filter_n_max = tuple((2 * (n // 2)) // 3 for n in num_elements)
+        equil.domain = domain
+        keep = field_aligned_mask(domain, equil, filter_k_perp_min, filter_n_max)
+        extra["filter_params"] = FilterParameters(use_filter="fourier_mask", keep=keep)
     if family == "potentials":
         if variant == "rk4":
             props.pullback.options = props.pullback.Options(
@@ -416,8 +437,8 @@ def run_uniform_mode(
 
     sim = Simulation(
         model=model,
-        domain=domains.Cuboid(r1=Lx, r2=1.0, r3=Lz),
-        equil=equils.HomogenSlab(B0x=b0x, B0z=b0z),
+        domain=domain,
+        equil=equil,
         grid=grids.TensorProductGrid(num_elements=num_elements),
         derham_opts=DerhamOptions(degree=degree),
         env=EnvironmentOptions(num_clones=num_clones),
