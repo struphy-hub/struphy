@@ -143,3 +143,24 @@ def test_pullback_and_energy():
     assert norm_h < 1e-2 * norm_s, (norm_h, norm_s)
 
     assert abs(total_energy() / energy_0 - 1.0) < 1e-2
+
+
+@pytest.mark.parametrize("electrons, walls", [("kinetic", False), ("adiabatic", True)])
+def test_energy_electrostatic(electrons, walls):
+    """Electrostatic version (no a_par, models with time_stepping="rk4"): the total energy, parallel kinetic energy
+    plus (1/2) phi^T Q phi, is conserved by the explicit RK4 steps up to the time discretization and noise (kinetic
+    electrons with alpha_par = 1, below the explicit stability limit; adiabatic electrons with Dirichlet walls)."""
+    from struphy.propagators.tests.test_drift_kinetic_parallel_implicit import _es_kinetic_energy, _es_model
+
+    model = _es_model(electrons, "rk4", walls=walls, alpha_par=1.0 if electrons == "kinetic" else 0.0)
+    prop = model.propagators.rk4
+
+    def total_energy():
+        # the field energy of the model (with the polarization factor P = 1 + m_e/m_i of the scaled solve)
+        return _es_kinetic_energy(model, weights="weights") + model._compute_en_phi()
+
+    # the energy error of RK4 at t = 1 converges like dt^4 (kinetic electrons: 9e-3, 3e-4, 1e-5 for dt = 0.1, 0.05, 0.025)
+    energy_0 = total_energy()
+    for _ in range(20):
+        prop(0.05)
+    assert abs(total_energy() / energy_0 - 1.0) < 2e-3

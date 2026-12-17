@@ -37,7 +37,9 @@ and **ask whether to add it to that family** as a child, before writing code. Th
 - **Guiding-center family**: `GuidingCenter` → `DriftKineticElectrostaticAdiabatic`; `GuidingCenter` →
   `DriftKineticElectrostaticTwoSpecies` (kinetic electrons) → `DriftKineticElectromagneticTwoSpecies` (potentials
   phi and A_par; `time_stepping="rk4"`: one RK4 propagator, `"split"`: the parent's drift pushers plus an implicit,
-  energy-conserving parallel step); `GuidingCenter` →
+  energy-conserving parallel step). The two electrostatic models have the same schemes without A_par
+  (`time_stepping="split"` and `"rk4"`, with the same propagators in their electrostatic version) besides the default
+  `"frozen"` (explicit pushers, potential frozen between quasi-neutrality solves); `GuidingCenter` →
   `DriftKineticMaxwell` → `DriftKineticMaxwellTwoSpecies` (kinetic electrons).
 - **LinearEuler family** (zero-flow equilibrium): `LinearEuler` → `LinearMHD` → `LinearMHDVlasovCC`,
   `LinearMHDVlasovPC`, `LinearMHDDriftkineticCC` (hybrid models with energetic ions).

@@ -79,6 +79,54 @@ def test_fourier_mask_projector(space_id):
     assert abs(px.inner(y) - x.inner(py)) < 1e-12 * abs(x.inner(y)) + 1e-12
 
 
+@pytest.mark.parametrize("space_id", ["H1", "Hcurl"])
+def test_fourier_mask_dirichlet_direction(space_id):
+    """With Dirichlet conditions in eta_1 (non-periodic), the filter transforms only eta_2 and eta_3: it removes the
+    masked (n2, n3) modes for every coefficient along eta_1 (the mask evaluated at n1 = 0), keeps the others, and is
+    an idempotent, symmetric projector (1 or several ranks)."""
+    from maybempi import MPI
+
+    from struphy.feec.psydac_derham import Derham
+    from struphy.io.options import DerhamOptions
+    from struphy.pic.accumulation.filter import AccumFilter, FilterParameters
+    from struphy.topology.grids import TensorProductGrid
+
+    derham = Derham(
+        TensorProductGrid(num_elements=NEL),
+        DerhamOptions(degree=DEGREE, bcs=(("dirichlet", "dirichlet"), None, None)),
+        comm=MPI.COMM_WORLD,
+    )
+    assert derham.spl_kind == (False, True, True)
+
+    def keep(n1, n2, n3):
+        # n1 is 0 along the non-periodic direction
+        assert np.all(n1 == 0)
+        return (np.abs(n2) >= 1) & (np.abs(n3) <= 2)
+
+    filt = AccumFilter(FilterParameters(use_filter="fourier_mask", keep=keep), derham, space_id)
+    assert filt.fourier_axes == (1, 2)
+    x = _random(derham, space_id, 11)
+    y = _random(derham, space_id, 17)
+    px = filt(x.copy())
+    py = filt(y.copy())
+
+    comps_x = [x] if space_id == "H1" else list(x.blocks)
+    comps_px = [px] if space_id == "H1" else list(px.blocks)
+    for cx, cpx in zip(comps_x, comps_px):
+        npts = tuple(cx.space.npts)
+        n2 = np.rint(np.fft.fftfreq(npts[1]) * npts[1]).astype(int)
+        n3 = np.rint(np.fft.fftfreq(npts[2]) * npts[2]).astype(int)
+        mask = np.broadcast_to(keep(np.zeros(1, dtype=int)[:, None, None], n2[None, :, None], n3[None, None, :]), npts)
+        fx = np.fft.fftn(_global(cx), axes=(1, 2))
+        fpx = np.fft.fftn(_global(cpx), axes=(1, 2))
+        assert np.allclose(fpx[~mask], 0.0, atol=1e-12)
+        assert np.allclose(fpx[mask], fx[mask], atol=1e-12)
+
+    ppx = filt(px.copy())
+    assert np.allclose((ppx - px).toarray(), 0.0, atol=1e-12)
+    assert abs(px.inner(y) - x.inner(py)) < 1e-12 * abs(x.inner(y)) + 1e-12
+
+
 def test_filter_none_is_identity():
     """use_filter=None leaves the vector unchanged."""
     from struphy.pic.accumulation.filter import AccumFilter, FilterParameters

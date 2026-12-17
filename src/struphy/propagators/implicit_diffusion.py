@@ -17,7 +17,7 @@ from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.multigrid.preconditioner import MultiGridOptions, MultiGridPreconditioner
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable, SPHVariable
-from struphy.pic.accumulation.filter import FilterParameters
+from struphy.pic.accumulation.filter import FilterParameters, resolve_filter_params
 from struphy.pic.accumulation.particles_to_grid import AccumulatorVector, ParticlesToGrid
 from struphy.pic.particles import DeltaFParticles6D
 from struphy.propagators.base import Propagator
@@ -393,7 +393,13 @@ class ImplicitDiffusion(Propagator):
             elif isinstance(rho, ParticlesToGrid):
                 filter_params = None
                 if self.options.filter_params is not None:
-                    filter_params = self.options.filter_params.get(rho.pic_variable)
+                    # e.g. "fourier_mask" with k_perp_min: the mask is built here, from the domain and the equilibrium
+                    filter_params = resolve_filter_params(
+                        self.options.filter_params.get(rho.pic_variable),
+                        Propagator.domain,
+                        Propagator.mass_ops.eq_mhd,
+                        Propagator.derham,
+                    )
 
                 rhs = AccumulatorVector(
                     rho.pic_variable.particles,

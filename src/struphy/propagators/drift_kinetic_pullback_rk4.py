@@ -190,10 +190,25 @@ class DriftKineticPullbackRK4(Propagator):
     scheme is explicit: the time step is limited by the fastest mode, the :math:`\omega_H` mode
     (:math:`\alpha_\parallel = 0`) or the electron transit.
 
+    *Electrostatic version* (continuous, semi-discrete and time-discrete problem). Without the variable ``a_par`` (models
+    :class:`~struphy.models.DriftKineticElectrostaticTwoSpecies` and
+    :class:`~struphy.models.DriftKineticElectrostaticAdiabatic` with ``time_stepping="rk4"``) there is no
+    :math:`A_\parallel` (:math:`A^s_\parallel = A^h_\parallel = 0`, :math:`p_\parallel = v_\parallel`): the
+    markers move with :math:`\mathbf E^*_s = -\nabla \phi - \varepsilon_s \mu \nabla |B_0|`, only the
+    quasi-neutrality equation is solved at every stage, and there is no pullback. The electrons are optional: with
+    ``adiabatic_electrons=True`` (constructor argument, fixed by the model) only the ions are kinetic and the
+    quasi-neutrality equation has the adiabatic term of
+    :class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve` (without flux-surface average,
+    ``which_geometry=None``). The time step of the explicit scheme is then limited by the :math:`\omega_H` mode
+    (kinetic electrons, :math:`\alpha_\parallel = 0`: unbounded for :math:`k_\perp \to 0`), by
+    :math:`\omega_\textnormal{LH}/\sqrt{\alpha_\parallel}` (:math:`\alpha_\parallel > 0`) or by the transit
+    and drift frequencies of the grid.
+
     Parameters
     ----------
     rho : list of ParticlesToGrid, optional
-        Guiding-center density deposits of the ions and the electrons (quasi-neutrality).
+        Guiding-center density deposits of the ions and the electrons (quasi-neutrality; only the ions with
+        ``adiabatic_electrons=True``).
     rho_coeffs : list of float, optional
         Coefficients :math:`c_{\rho,s}` of the densities.
     j_par : list of ParticlesToGrid, optional
@@ -208,6 +223,9 @@ class DriftKineticPullbackRK4(Propagator):
         Skin coefficient :math:`K > 0` of the parallel Ampère law.
     sigma : float
         Coefficient :math:`\sigma` of the currents in the parallel Ampère law.
+    adiabatic_electrons : bool
+        Electrostatic version with adiabatic electrons (ions only, adiabatic term in the quasi-neutrality equation).
+        Default ``False``: the charge of all species is in ``rho``.
     """
 
     class Variables:
@@ -278,6 +296,7 @@ class DriftKineticPullbackRK4(Propagator):
         Z: int = 1,
         skin: float = 1.0,
         sigma: float = 1.0,
+        adiabatic_electrons: bool = False,
     ):
         self.variables = self.Variables()
         for src in (rho or []) + (j_par or []):
@@ -290,6 +309,7 @@ class DriftKineticPullbackRK4(Propagator):
         self.Z = Z
         self.skin = skin
         self.sigma = sigma
+        self.adiabatic_electrons = adiabatic_electrons
 
     @dataclass(repr=False)
     class Options(OptionsBase):
@@ -372,22 +392,30 @@ class DriftKineticPullbackRK4(Propagator):
 
     @profile
     def allocate(self):
-        assert self.skin > 0.0, f"The skin coefficient must be positive, got {self.skin}."
         derham = self.derham
         opts = self.options
-        species = (self.variables.ions, self.variables.electrons)
+        # electromagnetic (with a_par) or electrostatic; kinetic electrons or adiabatic ones (ions only)
+        self._em = self.variables.a_par is not None
+        if self._em:
+            assert self.skin > 0.0, f"The skin coefficient must be positive, got {self.skin}."
+        if self.adiabatic_electrons:
+            assert self.variables.electrons is None, "adiabatic_electrons=True: no kinetic electrons."
+            assert not self._em, "adiabatic_electrons=True needs the electrostatic version (no a_par)."
+        else:
+            assert self.variables.electrons is not None, "Kinetic electrons needed (or adiabatic_electrons=True)."
+        species = tuple(var for var in (self.variables.ions, self.variables.electrons) if var is not None)
         self._eps_s = [var.species.equation_params.epsilon for var in species]
         # optional field filter (deposits of both solves; a^s is filtered in solve_potentials)
         self._fp = resolve_filter_params(opts.filter_params, self.domain, self.mass_ops.eq_mhd, derham)
         self._filter = AccumFilter(self._fp, derham, "H1") if self._fp is not None else None
 
-        # quasi-neutrality (no adiabatic electrons, no flux-surface average)
+        # quasi-neutrality (no flux-surface average)
         self._qn = GyrokineticPoissonSolve(
             rho=self.rho,
             rho_coeffs=self.rho_coeffs,
             epsilon=self.epsilon,
             Z=self.Z,
-            adiabatic_electrons=False,
+            adiabatic_electrons=self.adiabatic_electrons,
         )
         self._qn.options = GyrokineticPoissonSolve.Options(
             which_geometry=None,
@@ -400,25 +428,27 @@ class DriftKineticPullbackRK4(Propagator):
         self._qn.allocate()
 
         # parallel Ampere law for a^h, projections of b0 . grad phi and of grad a^s x b0, the pullback of the markers
-        self._ampere = ParallelAmpereSolver(
-            self.j_par,
-            self.j_coeffs,
-            self.skin,
-            self.sigma,
-            opts.ampere_precond,
-            opts.ampere_solver_params,
-            filter_params=self._fp,
-        )
-        self._grad_par = ParallelGradientProjection(derham, self.mass_ops, opts.mass_solver_params)
-        self._delta_b = MagneticPerturbationProjection(derham, self.mass_ops, opts.mass_solver_params)
-        self._shift = MarkerParallelShift(list(species), derham, self.domain.args_domain, self.projected_equil)
+        # (electrostatic: none of them, A^s = A^h = 0)
+        if self._em:
+            self._ampere = ParallelAmpereSolver(
+                self.j_par,
+                self.j_coeffs,
+                self.skin,
+                self.sigma,
+                opts.ampere_precond,
+                opts.ampere_solver_params,
+                filter_params=self._fp,
+            )
+            self._grad_par = ParallelGradientProjection(derham, self.mass_ops, opts.mass_solver_params)
+            self._delta_b = MagneticPerturbationProjection(derham, self.mass_ops, opts.mass_solver_params)
+            self._shift = MarkerParallelShift(list(species), derham, self.domain.args_domain, self.projected_equil)
 
         # FE vectors (polar or tensor-product) and tensor-product coefficients for the kernels
         self._E0T = derham.extraction_ops["0"].transpose()
         self._E1T = derham.extraction_ops["1"].transpose()
         v0 = self.variables.phi.spline.vector.space
         v1 = derham.grad.codomain
-        self._a_s = self.variables.a_par.spline.vector
+        self._a_s = self.variables.a_par.spline.vector if self._em else v0.zeros()
         self._a_s0 = v0.zeros()
         self._a_s_acc = v0.zeros()
         self._a_h = v0.zeros()
@@ -489,13 +519,19 @@ class DriftKineticPullbackRK4(Propagator):
         :math:`\mathbf a^h` from the current markers and :math:`\mathbf a^s`, compute
         :math:`\dot{\mathbf a}^s`, and update the tensor-product coefficients used by the kernels."""
         derham = self.derham
-        if self._filter is not None:
+        if self._em and self._filter is not None:
             # a^s in the filter (a given initial a_par; later steps keep it there)
             self._filter(self._a_s)
 
         # phi (written to the variable phi by the solve)
         self._qn(1.0)
         phi = self.variables.phi.spline.vector
+        if not self._em:
+            # electrostatic: only grad phi (the a^s, a^h buffers of the kernel stay zero)
+            grad_phi = derham.grad.dot(phi, out=self._tmp1)
+            self._E1T.dot(grad_phi, out=self._grad_phi_tp)
+            self._grad_phi_tp.update_ghost_regions()
+            return
 
         # a^h from the parallel Ampere law, d_t a^s = - P0(b0 . grad phi)
         self._ampere.solve(self._a_s, out=self._a_h)
@@ -516,7 +552,10 @@ class DriftKineticPullbackRK4(Propagator):
         r"""Pullback with the :math:`\mathbf a^h` of the last :meth:`solve_potentials`:
         :math:`\mathbf a^s \leftarrow \mathbf a^s + \mathbf a^h`, :math:`p_{\parallel,p} \leftarrow p_{\parallel,p}
         - A^h_\parallel(\boldsymbol \eta_p) / \varepsilon_s`, and the control-variate weights at the new
-        coordinates; then the magnetic perturbation ``b_field`` from :math:`\mathbf a^s`."""
+        coordinates; then the magnetic perturbation ``b_field`` from :math:`\mathbf a^s`. Nothing in the electrostatic
+        version."""
+        if not self._em:
+            return
         self._shift(self._a_h)
         self._a_s += self._a_h
         self._a_s.update_ghost_regions()
@@ -531,6 +570,7 @@ class DriftKineticPullbackRK4(Propagator):
     def perp_quadratic_form(self, a) -> float:
         r""":math:`\mathbf a^\top \mathbb G^\top \mathbb M^1_\perp \mathbb G\, \mathbf a`, i.e.
         :math:`\int |\nabla_\perp A_\parallel|^2 \textrm d \mathbf x` (collective)."""
+        assert self._em, "perp_quadratic_form needs the electromagnetic version (a_par)."
         return self._ampere.perp_quadratic_form(a)
 
     @property
@@ -558,6 +598,8 @@ class DriftKineticPullbackRK4(Propagator):
             for pusher in self._pushers:
                 pusher.push_stage(dt, stage)
 
+            if not self._em:
+                continue
             # a^s, as in the kernels: a^s = a^s_0 + dt a_stage k + last * sum_stages dt b k
             self._a_s_acc.mul_iadd(dt * b[stage], self._dt_a_s)
             self._a_s0.copy(out=self._a_s)
@@ -573,7 +615,7 @@ class DriftKineticPullbackRK4(Propagator):
         self.solve_potentials()
         self.pullback()
 
-        if self._info:
+        if self._info and self._em:
             # M0-norm on all ranks (collective), printed on rank 0
             norm_h = xp.sqrt(self._a_h.inner(self.mass_ops.M0.dot(self._a_h, out=self._tmp0)))
             if self.rank == 0:

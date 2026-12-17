@@ -277,6 +277,36 @@ def test_drift_kinetic_em_rk4(tmp_path, mpi_out_folder: str, update_baselines: b
 
 
 @pytest.mark.models
+@pytest.mark.kinetic
+@pytest.mark.parametrize(
+    "model_cls_name", ["DriftKineticElectrostaticAdiabatic", "DriftKineticElectrostaticTwoSpecies"]
+)
+@pytest.mark.parametrize("time_stepping, names", [("split", None), ("rk4", ["rk4"])])
+def test_drift_kinetic_es_time_stepping(
+    model_cls_name: str, time_stepping: str, names, tmp_path, mpi_out_folder: str, update_baselines: bool
+):
+    """The electrostatic drift-kinetic models with time_stepping="split" and "rk4" (the default is "frozen"): the
+    flag survives the generated parameter file, the propagators are those of the scheme."""
+    from struphy.io.setup import import_parameters_py
+
+    model = models_utils.get_model_by_name(model_cls_name)(time_stepping=time_stepping)
+    path = os.path.join(tmp_path, f"params_{model_cls_name}.py")
+    model.generate_default_parameter_file(path=path, prompt=False)
+    params_model = import_parameters_py(path).model
+    assert params_model.params["time_stepping"] == time_stepping
+    if names is None:
+        # split: the drift pushers and the implicit parallel step
+        names = ["push_bxe", "push_bxe_e", "parallel"] if "TwoSpecies" in model_cls_name else ["push_bxe", "parallel"]
+    assert list(vars(params_model.propagators)) == names
+    ut.call_test(
+        model=model,
+        case=f"{model_cls_name}-time_stepping={time_stepping}",
+        update_baselines=update_baselines,
+        out_folder=mpi_out_folder,
+    )
+
+
+@pytest.mark.models
 @pytest.mark.hybrid
 @pytest.mark.parametrize("model_cls_name", ["LinearMHDVlasovCC", "LinearMHDVlasovPC", "LinearMHDDriftkineticCC"])
 def test_b_space_hcurl_hybrid(model_cls_name: str, tmp_path, mpi_out_folder: str, update_baselines: bool):

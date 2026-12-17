@@ -37,8 +37,11 @@ class FilterParameters:
     keep : callable or array of bool, optional
         For ``"fourier_mask"``, instead of ``k_perp_min``: ``keep(n1, n2, n3)`` returns True for the Fourier mode
         numbers that are kept (integer arrays broadcast against each other, with n in [-N/2, N/2) along each
-        direction of N coefficients); or a boolean array of shape (N1, N2, N3) in FFT order. The mask is made
+        periodic direction of N coefficients, and n = 0 along a non-periodic direction, which is not transformed);
+        or a boolean array of shape (N1, N2, N3) in FFT order (1 along a non-periodic direction). The mask is made
         symmetric under n -> -n (real fields). Not serialized (run metadata, restarts): prefer ``k_perp_min``.
+        With a non-periodic direction (e.g. Dirichlet walls in x), ``k_perp_min`` acts on the wave vector of the
+        periodic directions only; the walls add :math:`k_x \\geq \\pi / L_x`.
     """
 
     use_filter: LiteralOptions.OptsFilter | None = None
@@ -125,33 +128,44 @@ class AccumFilter:
 
         return vec
 
+    @property
+    def fourier_axes(self) -> tuple[int, ...]:
+        """The logical directions with periodic splines, along which ``"fourier_mask"`` transforms."""
+        return tuple(i for i, periodic in enumerate(self.derham.spl_kind) if periodic)
+
     def _mask(self, npts: tuple) -> np.ndarray:
-        """Boolean mask of the kept Fourier modes (FFT order) for coefficient arrays of shape ``npts``, symmetric
-        under n -> -n (cached per shape)."""
+        """Boolean mask of the kept Fourier modes (FFT order along the periodic directions) for coefficient arrays of
+        shape ``npts``, symmetric under n -> -n (cached per shape). Along a non-periodic direction the mask is
+        evaluated at the mode number 0 and constant (that direction is not transformed)."""
         if not hasattr(self, "_masks"):
             self._masks = {}
         npts = tuple(int(n) for n in npts)
         if npts not in self._masks:
+            axes = self.fourier_axes
+            shape = tuple(N if i in axes else 1 for i, N in enumerate(npts))
             keep = self.params.keep
             assert keep is not None, 'use_filter="fourier_mask" needs FilterParameters.keep.'
             if callable(keep):
-                n = [np.rint(np.fft.fftfreq(N) * N).astype(int) for N in npts]
+                n = [np.rint(np.fft.fftfreq(N) * N).astype(int) for N in shape]
                 mask = np.asarray(keep(n[0][:, None, None], n[1][None, :, None], n[2][None, None, :]), dtype=bool)
-                mask = np.broadcast_to(mask, npts).copy()
+                mask = np.broadcast_to(mask, shape).copy()
             else:
                 mask = np.asarray(keep, dtype=bool)
-                assert mask.shape == npts, f"keep has shape {mask.shape}, the coefficients {npts}."
+                assert mask.shape == shape, f"keep has shape {mask.shape}, expected {shape} (coefficients {npts})."
             # real fields: keep n only if -n is kept too
-            neg = mask[np.ix_(*[np.mod(-np.arange(N), N) for N in npts])]
+            neg = mask[np.ix_(*[np.mod(-np.arange(N), N) for N in shape])]
             self._masks[npts] = mask & neg
         return self._masks[npts]
 
     def _apply_fourier_mask(self, vec):
-        """Keep the Fourier modes of ``params.keep`` of each component (periodic splines only): the global coefficient
-        array is gathered on all ranks of the Derham communicator, transformed with a 3D FFT, masked and transformed
-        back; each rank writes its own part (collective). Meant for small grids: every call gathers the whole array
-        on every rank (an allgather and a full FFT per component)."""
-        assert all(self.derham.spl_kind), 'use_filter="fourier_mask" needs periodic splines in all directions.'
+        """Keep the Fourier modes of ``params.keep`` of each component along the periodic directions: the global
+        coefficient array is gathered on all ranks of the Derham communicator, transformed with an FFT along the
+        periodic directions, masked and transformed back; each rank writes its own part (collective). Non-periodic
+        directions (e.g. Dirichlet walls) are not transformed: the filter is then a projector on the Fourier modes
+        of the other directions, for every coefficient along the non-periodic one. Meant for small grids: every call
+        gathers the whole array on every rank (an allgather and a full FFT per component)."""
+        axes = self.fourier_axes
+        assert axes, 'use_filter="fourier_mask" needs periodic splines in at least one direction.'
         comm = self.derham.comm
         parallel = comm is not None and comm.Get_size() > 1
         for _, comp, starts, ends in self._yield_dir_components(vec):
@@ -163,9 +177,9 @@ class AccumFilter:
             full = np.zeros(npts)
             for st, en, blk in pieces:
                 full[tuple(slice(a, b + 1) for a, b in zip(st, en))] = blk
-            coeffs = fftn(full)
-            coeffs[~self._mask(npts)] = 0.0
-            full = ifftn(coeffs).real
+            coeffs = fftn(full, axes=axes)
+            coeffs *= self._mask(npts)
+            full = ifftn(coeffs, axes=axes).real
             comp._data[local] = full[tuple(slice(a, b + 1) for a, b in zip(starts, ends))]
         vec.update_ghost_regions()
 

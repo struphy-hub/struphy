@@ -1,4 +1,4 @@
-"Implicit, energy-conserving parallel coupling of two drift-kinetic species with the potentials phi and A_par."
+"Implicit, energy-conserving parallel coupling of drift-kinetic species with the potentials phi (and A_par)."
 
 import logging
 from dataclasses import dataclass
@@ -61,6 +61,14 @@ class DriftKineticParallelImplicit(Propagator):
     (|\nabla_\perp \phi|^2 + \alpha_\parallel |\nabla_\parallel \phi|^2) + \frac{1}{2\beta} \int
     |\nabla_\perp A_\parallel|^2` (and the magnetic-moment energy up to the frozen path).
 
+    *Electrostatic version* (no variable ``a_par``, models :class:`~struphy.models.DriftKineticElectrostaticTwoSpecies`
+    and :class:`~struphy.models.DriftKineticElectrostaticAdiabatic` with ``time_stepping="split"``): no
+    :math:`A_\parallel` (:math:`\partial_t A_\parallel = 0`, :math:`\delta \mathbf B = 0`), no Ampère law, and
+    :math:`W` without the magnetic term. The electrons are optional: with ``adiabatic_electrons=True`` (constructor
+    argument, fixed by the model) only the ions are kinetic and the quasi-neutrality equation has the adiabatic term
+    :math:`\frac{1}{Z \varepsilon_i^2} \frac{n_0}{T_0} \phi` (no flux-surface average) on its left-hand side, which
+    adds :math:`\frac{1}{2 Z \varepsilon_i^2} \int \frac{n_0}{T_0} \phi^2` to :math:`W`.
+
     **Semi-discrete problem.** With :math:`\boldsymbol \phi, \mathbf a \in \mathbb R^{N_0}`, the markers
     :math:`(\boldsymbol \eta_p, v_{\parallel,p}, w_p)`, :math:`\mathbb Q = P\, \mathbb G^\top
     \mathbb M^1_{\perp,\alpha} \mathbb G` (the operator of
@@ -78,6 +86,11 @@ class DriftKineticParallelImplicit(Propagator):
         \mathbb Q \boldsymbol \phi &= \sum_p q_p w_p \Lambda^0(\boldsymbol \eta_p)\,,
         \\
         \frac1\beta \mathbb S \mathbf a &= \sum_p q_p w_p v_{\parallel,p} \Lambda^0(\boldsymbol \eta_p)\,.
+
+    Electrostatic version: without the last equation and :math:`\dot A_h`; with adiabatic electrons
+    :math:`\mathbb Q = P \left( \frac{1}{Z \varepsilon_i^2} \mathbb M^0_{\textnormal{ad},T} + \mathbb G^\top
+    \mathbb M^1_{\perp,\alpha} \mathbb G \right)` (:math:`P = 1`, the operator of
+    :class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve` with ``which_geometry=None``).
 
     **Time discretization.** The quasi-neutrality equation is solved for :math:`\boldsymbol \phi^n` at the current
     positions (:class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve`, options
@@ -149,12 +162,30 @@ class DriftKineticParallelImplicit(Propagator):
 
     With the control variate, the right-hand side uses the weights :math:`\delta w_p` of :math:`f - f_0` and the
     matrix the initial full-f weights :math:`w_{p0}` (the energy is then conserved up to the noise of the background
-    current). Supported: periodic marker boundary conditions, no pole, no polar splines.
+    current). Supported: no pole, no polar splines; periodic marker boundary conditions, or non-periodic ones (e.g.
+    markers removed at walls in :math:`\eta_1`) along logical directions in which :math:`\mathbf c` has no component
+    (:math:`\mathbf b_0` and :math:`\nabla \times \mathbf b_0` orthogonal to :math:`\nabla \eta_k`): the parallel
+    motion does not reach those boundaries.
+
+    *Electrostatic version:* :math:`H_p = \frac{\Delta t}{2} \mathbf g_p^\top` and the implicit step is the single
+    system
+
+    .. math::
+
+        \Big[ \mathbb Q + \Big(\frac{\Delta t}{2}\Big)^2 \sum_p D_p \mathbf g_p \mathbf g_p^\top \Big]
+        \bar{\boldsymbol \phi} = \mathbb Q \boldsymbol \phi^n + \frac{\Delta t}{2} \sum_p
+        \frac{m_s}{\varepsilon_s} w_p v^n_{\parallel,p} \mathbf g_p\,,
+
+    solved by the same flexible cg, preconditioned (``precond="schur"`` or ``"block"``) by the
+    :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` of its FEEC analog :math:`\mathbb Q + c N
+    \mathbb G^\top \mathbb M^1_{n_0 \mathbf b_0 \mathbf b_0} \mathbb G` (one block, no Schur complement needed;
+    Dirichlet conditions allowed); then the marker and :math:`\boldsymbol \phi` updates above. The energy is
+    conserved in the same way.
 
     Parameters
     ----------
     rho : list of ParticlesToGrid
-        Charge deposits of the ions and the electrons (for the quasi-neutrality solve of ``resolve_potential``).
+        Charge deposits of the ions and the electrons (only the ions with ``adiabatic_electrons=True``).
     rho_coeffs : list of float
         Coefficients :math:`(Z_s/Z_i)/P` of the deposits (as for
         :class:`~struphy.propagators.gyrokinetic_poisson_solve.GyrokineticPoissonSolve`).
@@ -170,6 +201,9 @@ class DriftKineticParallelImplicit(Propagator):
         the electrons, for the initial solve of the parallel Ampère law (:meth:`solve_ampere`).
     j_coeffs : list of float, optional
         Coefficients :math:`Z_s/Z_i` of the current deposits.
+    adiabatic_electrons : bool
+        Electrostatic version with adiabatic electrons (ions only, adiabatic term in the quasi-neutrality operator).
+        Default ``False``: the charge of all species is in ``rho``.
     """
 
     class Variables:
@@ -239,6 +273,7 @@ class DriftKineticParallelImplicit(Propagator):
         sigma: float = 1.0,
         j_par: list = None,
         j_coeffs: list = None,
+        adiabatic_electrons: bool = False,
     ):
         self.variables = self.Variables()
         for src in (rho or []) + (j_par or []):
@@ -250,6 +285,7 @@ class DriftKineticParallelImplicit(Propagator):
         self.epsilon = epsilon
         self.Z = Z
         self.sigma = sigma
+        self.adiabatic_electrons = adiabatic_electrons
 
     @dataclass(repr=False)
     class Options(OptionsBase):
@@ -368,14 +404,19 @@ class DriftKineticParallelImplicit(Propagator):
         opts = self.options
         assert not derham.polar_splines, f"{self.__class__.__name__} does not support polar splines yet."
         assert not self.domain.pole, f"{self.__class__.__name__} does not support a domain with a pole yet."
-        for var in (self.variables.ions, self.variables.electrons):
-            # boundary conditions act on the predicted positions; only periodic ones are consistent with the mid-point
-            assert all(b == "periodic" for b in var.particles.bc), (
-                f"{self.__class__.__name__} needs periodic marker boundary conditions, got {var.particles.bc}."
-            )
-        assert self.rho_coeffs is not None and len(self.rho_coeffs) == 2, "rho_coeffs of ions and electrons needed."
+        # electromagnetic (with a_par) or electrostatic; kinetic electrons or adiabatic ones (ions only)
+        self._em = self.variables.a_par is not None
+        if self.adiabatic_electrons:
+            assert self.variables.electrons is None, "adiabatic_electrons=True: no kinetic electrons."
+            assert not self._em, "adiabatic_electrons=True needs the electrostatic version (no a_par)."
+        else:
+            assert self.variables.electrons is not None, "Kinetic electrons needed (or adiabatic_electrons=True)."
+        species = tuple(var for var in (self.variables.ions, self.variables.electrons) if var is not None)
+        self._check_marker_bcs(species)
+        assert self.rho_coeffs is not None and len(self.rho_coeffs) == len(species), (
+            f"rho_coeffs needed for each of the {len(species)} kinetic species."
+        )
 
-        species = (self.variables.ions, self.variables.electrons)
         eps_i = self.epsilon
         # P from the ion coefficient 1/P; charge ratios Z_s/Z_i from the coefficients
         pol = 1.0 / self.rho_coeffs[0]
@@ -391,7 +432,7 @@ class DriftKineticParallelImplicit(Propagator):
             rho_coeffs=self.rho_coeffs,
             epsilon=self.epsilon,
             Z=self.Z,
-            adiabatic_electrons=False,
+            adiabatic_electrons=self.adiabatic_electrons,
         )
         # optional field filter (one projector for both potentials, all deposits and the implicit step)
         fp = resolve_filter_params(opts.filter_params, self.domain, self.mass_ops.eq_mhd, derham)
@@ -412,7 +453,7 @@ class DriftKineticParallelImplicit(Propagator):
         # (enforce_compatibility), else the constant of a_par would be the net current over the 1e-14 stabilization;
         # sigma_2 = 0: the solution does not depend on the a_par before the solve
         self._ampere = None
-        if self.j_par is not None:
+        if self._em and self.j_par is not None:
             assert self.j_coeffs is not None and len(self.j_coeffs) == len(self.j_par), "j_coeffs needed for j_par."
             self._ampere = ImplicitDiffusion(rho=self.j_par, rho_coeffs=self.j_coeffs, neutralizing_background=False)
             self._ampere.options = ImplicitDiffusion.Options(
@@ -433,8 +474,11 @@ class DriftKineticParallelImplicit(Propagator):
             self._b0_grid_axis = self._grid_aligned_axis()
         # Q = P grad^T M grad: the quasi-neutrality solve is grad^T M grad phi = sigma_3 sum_s c_s rho_s (sigma_3 = 1/eps_i
         # on the right-hand side only) with c_s = (Z_s/Z_i)/P, and here Q phi = sum_s q_s rho_s, q_s = (Z_s/Z_i)/eps_i
+        # (with adiabatic electrons Q also has the adiabatic term sigma_1 stab_mat, sigma_1 = 1/(Z eps_i^2))
         self._Q = pol * self._qn._diffusion_op
-        self._S = derham.grad.T @ self.mass_ops.M1perp @ derham.grad
+        if self.adiabatic_electrons:
+            self._Q = self._Q + (pol * self._qn._sigma_1) * self._qn._stab_mat
+        self._S = derham.grad.T @ self.mass_ops.M1perp @ derham.grad if self._em else None
 
         # equilibrium analog of the marker matrices: N = sum_s m_s n_0s / (eps_s^2 n_0), n_0s/n_0 = 1/|Z_s/Z_i| (electrons)
         self._n_coef = sum(
@@ -449,7 +493,7 @@ class DriftKineticParallelImplicit(Propagator):
         self._pc_b = None
         self._pc_m0n = None
         self._pc_q = None
-        if opts.precond == "schur":
+        if self._em and opts.precond == "schur":
             # the constant mode is removed in the inner solves: it must be the kernel of Q (no Dirichlet conditions)
             assert all(bc == (False, False) for bc in derham.dirichlet_bc), (
                 f'{self.__class__.__name__}: precond="schur" needs 0-forms without Dirichlet conditions.'
@@ -478,12 +522,16 @@ class DriftKineticParallelImplicit(Propagator):
         self._m_par_t = derham.grad.T @ m01b.T
         self._par2 = derham.grad.T @ self._m1_nbb @ derham.grad
 
-        self._delta_b = MagneticPerturbationProjection(derham, self.mass_ops, opts.mass_solver_params)
+        self._delta_b = (
+            MagneticPerturbationProjection(derham, self.mass_ops, opts.mass_solver_params) if self._em else None
+        )
 
-        # total magnetic field B0 + b (2-form, tensor product) in B*
+        # total magnetic field B0 + b (2-form, tensor product) in B* (electrostatic: B0, set once)
         tp = self.projected_equil.tp
         self._b2_eq = tp.b2
         self._b2 = self._b2_eq.space.zeros()
+        self._b2_eq.copy(out=self._b2)
+        self._b2.update_ghost_regions()
         self._E2T = derham.extraction_ops["2"].transpose()
         self._E0T = derham.extraction_ops["0"].transpose()
 
@@ -540,14 +588,19 @@ class DriftKineticParallelImplicit(Propagator):
             )
         self._args_b_star = args_b_star
 
-        # FE vectors: the unknowns (phi_bar, b) and the right-hand side as block vectors of V0 x V0
+        # FE vectors: the unknowns (phi_bar, b) and the right-hand side as block vectors of V0 x V0 (electrostatic:
+        # phi_bar and the right-hand side in V0, b stays zero)
         v0 = self.variables.phi.spline.vector.space
         self._v0 = v0
         v2 = BlockVectorSpace(v0, v0)
         self._phi_bar = v0.zeros()
         self._b = v0.zeros()
-        self._x = BlockVector(v2, blocks=(self._phi_bar, self._b))
-        self._rhs = v2.zeros()
+        if self._em:
+            self._x = BlockVector(v2, blocks=(self._phi_bar, self._b))
+            self._rhs = v2.zeros()
+        else:
+            self._x = self._phi_bar
+            self._rhs = v0.zeros()
         self._z = (v0.zeros(), v0.zeros())
         # filtered copies of the arguments of the marker part (filter only)
         self._xf = (v0.zeros(), v0.zeros())
@@ -569,9 +622,13 @@ class DriftKineticParallelImplicit(Propagator):
         # the implicit step: flexible cg of feectools (restarts from the true residual) on the matrix-free block
         # operator, with the (variable, for "schur") preconditioner; tol and maxiter are set at each solve
         self._half_dt = None
-        a_op = MatrixFreeLinearOperator(v2, v2, dot=lambda x, *, out=None: self._apply_block(x, out))
-        # the preconditioner is the identity for precond=None (_apply_precond), so the option may change later
-        pc_op = MatrixFreeLinearOperator(v2, v2, dot=lambda r, *, out=None: self._apply_precond_block(r, out))
+        if self._em:
+            a_op = MatrixFreeLinearOperator(v2, v2, dot=lambda x, *, out=None: self._apply_block(x, out))
+            # the preconditioner is the identity for precond=None (_apply_precond), so the option may change later
+            pc_op = MatrixFreeLinearOperator(v2, v2, dot=lambda r, *, out=None: self._apply_precond_block(r, out))
+        else:
+            a_op = MatrixFreeLinearOperator(v0, v0, dot=lambda x, *, out=None: self._apply_es(x, out))
+            pc_op = MatrixFreeLinearOperator(v0, v0, dot=lambda r, *, out=None: self._apply_precond_es(r, out))
         self._fcg = inverse(a_op, "fcg", pc=pc_op, x0=self._x, truncation=1)
         self._tmp = v0.zeros()
         self._phi_new = v0.zeros()
@@ -579,8 +636,29 @@ class DriftKineticParallelImplicit(Propagator):
         self._info = opts.solver_params.info
         self._last_info = {}
 
+    def _check_marker_bcs(self, species):
+        """Marker boundary conditions: periodic, or any along a logical direction k in which the parallel motion has
+        no component (b0 and curl b0 orthogonal to grad eta_k on a coarse grid of logical points), since the boundary
+        conditions act on the predicted positions of the mid-point rule. Evaluates the equilibrium (no collective)."""
+        eq = self.mass_ops.eq_mhd
+        pts = xp.linspace(0.05, 0.95, 5)
+        b_vec = xp.asarray(eq.unit_bv(pts, pts, pts)).reshape(3, -1)
+        scale = float(xp.max(xp.abs(b_vec))) + 1e-300
+        curl_b = xp.asarray(eq.curl_unit_b2(pts, pts, pts)).reshape(3, -1)
+        for var in species:
+            for k, bc in enumerate(var.particles.bc):
+                if bc == "periodic":
+                    continue
+                along = max(float(xp.max(xp.abs(b_vec[k]))), float(xp.max(xp.abs(curl_b[k]))))
+                assert along <= 1e-10 * scale, (
+                    f"{self.__class__.__name__}: marker boundary condition {bc!r} in eta_{k + 1} needs the parallel "
+                    f"motion orthogonal to grad eta_{k + 1} (got a component {along:.3e}); use periodic ones."
+                )
+
     def _update_b_star(self):
-        """Total magnetic field B0 + b (2-form, tensor product) for B*."""
+        """Total magnetic field B0 + b (2-form, tensor product) for B* (electrostatic: B0, set in allocate)."""
+        if not self._em:
+            return
         b2 = self._E2T.dot(self.variables.b_field.spline.vector, out=self._b2)
         b2 += self._b2_eq
         b2.update_ghost_regions()
@@ -621,9 +699,37 @@ class DriftKineticParallelImplicit(Propagator):
         out_b += acc_b
         return out
 
+    def _apply_es(self, x, out):
+        """out = A x with the operator of the electrostatic implicit step, Q + P H^T D H P (collective)."""
+        acc_phi, _ = self._accumulate(1, self._half_dt, x, self._b)
+        self._Q.dot(x, out=out)
+        out += acc_phi
+        return out
+
+    def _apply_precond_es(self, r, out):
+        """Electrostatic preconditioner: the stiffness preconditioner of Q + c N G^T M1_n0bb G (collective)."""
+        if self.options.precond is None:
+            return r.copy(out=out)
+        self._pc_phi.solve(r, out=out)
+        return out
+
     def _build_precond(self, dt):
         """Preconditioner for the time step dt (rebuilt only if dt changes)."""
         if self.options.precond is None or dt == self._pc_dt:
+            return
+        if not self._em:
+            # the FEEC analog of the electrostatic operator, P (sigma_1 stab + G^T mid G) + c N G^T M1_n0bb G; without
+            # adiabatic term sigma only regularizes the preconditioner (constants in the kernel, or Dirichlet walls)
+            c = (0.5 * dt) ** 2 * self._n_coef
+            mid = self._pol * self._qn_mid + c * self._m1_nbb
+            if self.adiabatic_electrons:
+                sigma, stab = self._pol * self._qn._sigma_1, self._qn.options.stab_mat
+            else:
+                sigma, stab = 1e-4, None
+            self._pc_phi = preconditioner.StiffnessPreconditioner(
+                self.mass_ops, "grad", sigma=sigma, mid=mid, stab=stab
+            )
+            self._pc_dt = dt
             return
         self._pc_b = preconditioner.StiffnessPreconditioner(
             self.mass_ops, "grad", sigma=self._beta * self._n_coef, mid="M1perp", stab="M0ad"
@@ -779,7 +885,8 @@ class DriftKineticParallelImplicit(Propagator):
         sp = self.options.solver_params
         if not warm:
             self.variables.phi.spline.vector.copy(out=self._phi_bar)
-            self._b *= 0.0
+            if self._em:
+                self._b *= 0.0
         self._half_dt = half_dt
         norm_rhs = max(float(xp.sqrt(self._rhs.inner(self._rhs))), 1e-300)
         self._fcg.set_options(tol=(sp.tol if tol is None else tol) * norm_rhs, maxiter=sp.maxiter)
@@ -800,7 +907,13 @@ class DriftKineticParallelImplicit(Propagator):
 
     def perp_quadratic_form(self, a) -> float:
         r""":math:`\mathbf a^\top \mathbb S \mathbf a = \int |\nabla_\perp A_h|^2 \textrm d \mathbf x` (collective)."""
+        assert self._em, "perp_quadratic_form needs the electromagnetic version (a_par)."
         return a.inner(self._S.dot(a, out=self._tmp))
+
+    def quadratic_form(self, phi) -> float:
+        r""":math:`\boldsymbol \phi^\top \mathbb Q \boldsymbol \phi` with the operator :math:`\mathbb Q` of the
+        step (with the adiabatic term for ``adiabatic_electrons=True``; collective)."""
+        return phi.inner(self._Q.dot(phi, out=self._tmp))
 
     def _grid_aligned_axis(self):
         """The logical axis k with ``b0`` parallel to grad eta_k everywhere (on a coarse grid of logical points), if that
@@ -826,7 +939,7 @@ class DriftKineticParallelImplicit(Propagator):
         (:math:`\mathbf a^{n+1} - \mathbf a_* = -(\mathbf a^n - \mathbf a_*)`); the model calls this at the setup,
         so an initial ``a_par`` given in the parameter file is replaced by the solution (its constant part is zero:
         the net current is removed from the right-hand side). Needs ``j_par``."""
-        assert self._ampere is not None, "solve_ampere needs the current deposits j_par."
+        assert self._em and self._ampere is not None, "solve_ampere needs a_par and the current deposits j_par."
         if self._b0_grid_axis is not None:
             if self.rank == 0:
                 logger.warning(
@@ -842,7 +955,9 @@ class DriftKineticParallelImplicit(Propagator):
         self.update_b_field()
 
     def update_b_field(self):
-        """Magnetic perturbation from ``a_par`` (collective)."""
+        """Magnetic perturbation from ``a_par`` (collective; nothing in the electrostatic version)."""
+        if not self._em:
+            return
         self._delta_b.dot(self.variables.a_par.spline.vector, out=self.variables.b_field.spline.vector)
         self.variables.b_field.spline.vector.update_ghost_regions()
 
@@ -855,8 +970,10 @@ class DriftKineticParallelImplicit(Propagator):
         r""":math:`\frac12 \boldsymbol \phi^\top \mathbb Q \boldsymbol \phi` and :math:`\frac{1}{2\beta} \mathbf a^\top
         \mathbb S \mathbf a` (collective)."""
         phi = self.variables.phi.spline.vector
+        en_phi = 0.5 * self.quadratic_form(phi)
+        if not self._em:
+            return en_phi, 0.0
         a = self.variables.a_par.spline.vector
-        en_phi = 0.5 * phi.inner(self._Q.dot(phi, out=self._tmp))
         en_a = 0.5 * a.inner(self._S.dot(a, out=self._tmp)) / self._beta
         return en_phi, en_a
 
@@ -866,7 +983,7 @@ class DriftKineticParallelImplicit(Propagator):
         # quasi-neutrality at the current positions (the markers moved in the other propagators)
         self._qn(1.0)
         phi = self.variables.phi.spline.vector
-        a = self.variables.a_par.spline.vector
+        a = self.variables.a_par.spline.vector if self._em else None
         self._update_b_star()
 
         # predictor eta* = eta^n + dt v^n c(eta^n), then sort for the mid-point (alpha = 1/2)
@@ -889,12 +1006,14 @@ class DriftKineticParallelImplicit(Propagator):
 
             # right-hand side (stores c and the mid-point in the marker columns)
             acc_phi, acc_b = self._accumulate(0, half_dt)
-            rhs_phi, rhs_b = self._rhs.blocks
+            rhs_phi = self._rhs.blocks[0] if self._em else self._rhs
             self._Q.dot(phi, out=rhs_phi)
             rhs_phi += acc_phi
-            self._S.dot(a, out=rhs_b)
-            rhs_b *= -1.0 / self._beta
-            rhs_b += acc_b
+            if self._em:
+                rhs_b = self._rhs.blocks[1]
+                self._S.dot(a, out=rhs_b)
+                rhs_b *= -1.0 / self._beta
+                rhs_b += acc_b
 
             # implicit step for (phi_bar, b = a_bar - a^n)
             last = k == self.options.n_picard - 1
@@ -906,7 +1025,8 @@ class DriftKineticParallelImplicit(Propagator):
             if self._filter is not None:
                 # in the range of P up to the solver tolerance; remove the rest
                 self._filter(self._phi_bar)
-                self._filter(self._b)
+                if self._em:
+                    self._filter(self._b)
 
             # markers: v^{n+1}, eta^{n+1} (with phi_bar and b in the tensor-product buffers)
             self._E0T.dot(self._phi_bar, out=self._x_phi_tp)
@@ -931,19 +1051,20 @@ class DriftKineticParallelImplicit(Propagator):
                 pusher.particles.update_weights()
 
         # fields: phi^{n+1} = 2 phi_bar - phi^n (or quasi-neutrality at the new positions), a^{n+1} = a^n + 2 b
-        a_new = a.copy(out=self._a_new)
-        a_new.mul_iadd(2.0, self._b)
-        if self.options.resolve_potential:
-            phi_new = None
-        else:
+        new = {}
+        if self._em:
+            a_new = a.copy(out=self._a_new)
+            a_new.mul_iadd(2.0, self._b)
+            new["a_par"] = a_new
+        if not self.options.resolve_potential:
             phi_new = self._phi_bar.copy(out=self._phi_new)
             phi_new *= 2.0
             phi_new -= phi
-        if phi_new is None:
-            self.update_feec_variables(a_par=a_new)
+            new["phi"] = phi_new
+        if new:
+            self.update_feec_variables(**new)
+        if self.options.resolve_potential:
             self._qn(1.0)
-        else:
-            self.update_feec_variables(phi=phi_new, a_par=a_new)
         self.update_b_field()
 
         if self._info and self.rank == 0:
