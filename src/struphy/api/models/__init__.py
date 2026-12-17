@@ -13,6 +13,9 @@ from struphy.models.drift_kinetic_electrostatic_adiabatic import (
     DriftKineticElectrostaticAdiabatic,
 )
 from struphy.models.drift_kinetic_electrostatic_two_species import DriftKineticElectrostaticTwoSpecies
+from struphy.models.drift_kinetic_ampere import DriftKineticAmpere
+from struphy.models.drift_kinetic_ampere_adiabatic import DriftKineticAmpereAdiabatic
+from struphy.models.drift_kinetic_ampere_two_species import DriftKineticAmpereTwoSpecies
 from struphy.models.drift_kinetic_maxwell import DriftKineticMaxwell
 from struphy.models.drift_kinetic_maxwell_two_species import DriftKineticMaxwellTwoSpecies
 from struphy.models.euler_sph import EulerSPH
@@ -76,6 +79,9 @@ __all__ = [
     "DriftKineticElectromagneticTwoSpecies",
     "DriftKineticElectrostaticAdiabatic",
     "DriftKineticElectrostaticTwoSpecies",
+    "DriftKineticAmpere",
+    "DriftKineticAmpereAdiabatic",
+    "DriftKineticAmpereTwoSpecies",
     "DriftKineticMaxwell",
     "DriftKineticMaxwellTwoSpecies",
     "EulerSPH",
