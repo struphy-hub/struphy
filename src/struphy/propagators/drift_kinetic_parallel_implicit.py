@@ -30,8 +30,9 @@ logger = logging.getLogger("struphy")
 
 
 class DriftKineticParallelImplicit(Propagator):
-    r"""Parallel motion of two guiding-center species (ions and electrons) coupled implicitly to the potentials
-    :math:`\phi` (quasi-neutrality) and :math:`A_\parallel` (parallel Ampère law), energy conserving.
+    r"""Parallel motion of guiding-center species (ions and electrons, or ions with adiabatic electrons) coupled
+    implicitly to the potentials :math:`\phi` (quasi-neutrality) and, in the electromagnetic version,
+    :math:`A_\parallel` (parallel Ampère law), energy conserving.
 
     **Continuous problem.** For each species :math:`s` with :math:`q_s = m_s/\varepsilon_s` (charge in units of
     :math:`Z_i e/\varepsilon_i`; :math:`m_s` in units of :math:`m_i`), find the trajectories
@@ -162,10 +163,11 @@ class DriftKineticParallelImplicit(Propagator):
 
     With the control variate, the right-hand side uses the weights :math:`\delta w_p` of :math:`f - f_0` and the
     matrix the initial full-f weights :math:`w_{p0}` (the energy is then conserved up to the noise of the background
-    current). Supported: no pole, no polar splines; periodic marker boundary conditions, or non-periodic ones (e.g.
-    markers removed at walls in :math:`\eta_1`) along logical directions in which :math:`\mathbf c` has no component
-    (:math:`\mathbf b_0` and :math:`\nabla \times \mathbf b_0` orthogonal to :math:`\nabla \eta_k`): the parallel
-    motion does not reach those boundaries.
+    current). Supported: no pole, no polar splines; periodic marker boundary conditions, and in the electrostatic
+    version also non-periodic ones (e.g. markers removed at walls in :math:`\eta_1`) along logical directions in which
+    :math:`\mathbf c` has no component (:math:`\mathbf b_0` and :math:`\nabla \times \mathbf b_0` orthogonal to
+    :math:`\nabla \eta_k`): the parallel motion does not reach those boundaries. (In the electromagnetic version
+    :math:`\delta \mathbf B` moves the markers across any direction, so its boundary conditions must be periodic.)
 
     *Electrostatic version:* :math:`H_p = \frac{\Delta t}{2} \mathbf g_p^\top` and the implicit step is the single
     system
@@ -637,9 +639,18 @@ class DriftKineticParallelImplicit(Propagator):
         self._last_info = {}
 
     def _check_marker_bcs(self, species):
-        """Marker boundary conditions: periodic, or any along a logical direction k in which the parallel motion has
-        no component (b0 and curl b0 orthogonal to grad eta_k on a coarse grid of logical points), since the boundary
-        conditions act on the predicted positions of the mid-point rule. Evaluates the equilibrium (no collective)."""
+        """Marker boundary conditions: periodic, or (electrostatic version only) any along a logical direction k in
+        which the parallel motion has no component (b0 and curl b0 orthogonal to grad eta_k on a coarse grid of logical
+        points), since the boundary conditions act on the predicted positions of the mid-point rule. With a_par, the
+        magnetic perturbation moves the markers in every direction: periodic only. Evaluates the equilibrium (no
+        collective)."""
+        if self._em:
+            for var in species:
+                assert all(b == "periodic" for b in var.particles.bc), (
+                    f"{self.__class__.__name__} with a_par needs periodic marker boundary conditions, got "
+                    f"{var.particles.bc}."
+                )
+            return
         eq = self.mass_ops.eq_mhd
         pts = xp.linspace(0.05, 0.95, 5)
         b_vec = xp.asarray(eq.unit_bv(pts, pts, pts)).reshape(3, -1)
@@ -669,7 +680,9 @@ class DriftKineticParallelImplicit(Propagator):
         P H^T D H P x (mode 1) and P times the right-hand side (mode 0)."""
         if mode == 1 and self._filter is not None:
             x_phi = self._filter(x_phi.copy(out=self._xf[0]))
-            x_b = self._filter(x_b.copy(out=self._xf[1]))
+            if self._em:
+                # (electrostatic: x_b is zero)
+                x_b = self._filter(x_b.copy(out=self._xf[1]))
         if mode == 1:
             self._E0T.dot(x_phi, out=self._x_phi_tp)
             self._E0T.dot(x_b, out=self._x_b_tp)
@@ -685,7 +698,8 @@ class DriftKineticParallelImplicit(Propagator):
             out_b += vec_b
         if self._filter is not None:
             self._filter(out_phi)
-            self._filter(out_b)
+            if self._em:
+                self._filter(out_b)
         return out_phi, out_b
 
     def _apply(self, x, out, half_dt):

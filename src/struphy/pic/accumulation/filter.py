@@ -154,7 +154,13 @@ class AccumFilter:
                 assert mask.shape == shape, f"keep has shape {mask.shape}, expected {shape} (coefficients {npts})."
             # real fields: keep n only if -n is kept too
             neg = mask[np.ix_(*[np.mod(-np.arange(N), N) for N in shape])]
-            self._masks[npts] = mask & neg
+            mask = mask & neg
+            # e.g. k_perp_min with walls: b0 in the plane of the periodic directions, no wave vector across b0
+            assert mask.any(), (
+                f'use_filter="fourier_mask" keeps no Fourier mode of the coefficients {npts} (Fourier directions '
+                f"{self.fourier_axes}): the filter would remove the whole field."
+            )
+            self._masks[npts] = mask
         return self._masks[npts]
 
     def _apply_fourier_mask(self, vec):

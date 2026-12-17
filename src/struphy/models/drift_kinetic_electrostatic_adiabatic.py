@@ -254,7 +254,8 @@ class DriftKineticElectrostaticAdiabatic(GuidingCenter):
 
     def _compute_en_phi(self):
         # 1/2 phi^T (1/(Z eps^2) M0ad_withT (I - A) + G^T M1gyro G) phi with the operator of the quasi-neutrality
-        # solve: the electrons don't respond to the averaged potential <phi>, so it has no adiabatic energy
+        # solve: the electrons don't respond to the averaged potential <phi>, so it has no adiabatic energy (A = 0,
+        # no average, for time_stepping "split" and "rk4" and for which_geometry=None)
         return 0.5 * self.poisson.quadratic_form(self.em_fields.phi.spline.vector)
 
     def _compute_phi_integral_ITGtest(self):

@@ -1,4 +1,4 @@
-"Electromagnetic drift kinetics with the potentials phi and A_par: explicit Runge-Kutta step in mixed variables with pullback."
+"Drift kinetics with the potentials phi and A_par (or phi alone): explicit Runge-Kutta step, in mixed variables with pullback."
 
 import logging
 from dataclasses import dataclass
@@ -28,9 +28,10 @@ logger = logging.getLogger("struphy")
 
 
 class DriftKineticPullbackRK4(Propagator):
-    r"""Guiding centers of two species (ions and electrons) coupled to the potentials :math:`\phi` and
-    :math:`A_\parallel` (quasi-neutrality and parallel Ampère law), in the mixed-variable formulation with pullback
-    (:math:`A_\parallel = A^s_\parallel + A^h_\parallel`), integrated with an explicit Runge-Kutta method.
+    r"""Guiding centers (ions and electrons, or ions with adiabatic electrons) coupled to the potentials
+    :math:`\phi` and, in the electromagnetic version, :math:`A_\parallel` (quasi-neutrality and parallel Ampère law,
+    mixed-variable formulation with pullback, :math:`A_\parallel = A^s_\parallel + A^h_\parallel`), integrated with an
+    explicit Runge-Kutta method.
 
     :ref:`time_discret`: explicit Runge-Kutta (default RK4); the potentials are solved at every stage.
 
@@ -175,7 +176,7 @@ class DriftKineticPullbackRK4(Propagator):
     (ions) and :math:`Z_i n_0 / |Z_e|` (electrons), otherwise the skin term does not cancel the part
     :math:`-n_s A^h_\parallel / \varepsilon_s` of the marker current.
 
-    **Time discretization.** The ODE system for the markers of both species and :math:`\mathbf a^s` is integrated
+    **Time discretization.** The ODE system for the markers of all kinetic species and :math:`\mathbf a^s` is integrated
     with the explicit Runge-Kutta method of ``butcher`` (default RK4; only tableaux with ``a`` on the first
     sub-diagonal). Before each stage, :math:`\boldsymbol \phi` and :math:`\mathbf a^h` are solved from the markers
     and :math:`\mathbf a^s` of that stage, and :math:`\dot{\mathbf a}^s` is computed (a mass-matrix solve). After the
@@ -594,7 +595,7 @@ class DriftKineticPullbackRK4(Propagator):
             # potentials at the stage (markers sorted, a^s of the stage)
             self.solve_potentials()
 
-            # markers of both species
+            # markers of all kinetic species
             for pusher in self._pushers:
                 pusher.push_stage(dt, stage)
 
