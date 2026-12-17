@@ -159,7 +159,9 @@ class DriftKineticElectromagneticTwoSpecies(DriftKineticElectrostaticTwoSpecies)
         self._store_params(locals())
 
         # 1.-5. see DriftKineticElectrostaticTwoSpecies
-        super().__init__(base_units, charge_number, mass_number, epsilon, charge_number_e, mass_number_e, epsilon_e)
+        super().__init__(
+            base_units, charge_number, mass_number, epsilon, charge_number_e, mass_number_e, epsilon_e, time_stepping
+        )
 
     @property
     def time_stepping(self) -> str:

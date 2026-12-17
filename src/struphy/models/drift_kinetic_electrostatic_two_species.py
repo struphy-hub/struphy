@@ -5,6 +5,8 @@ from struphy.models.species import FieldSpecies
 from struphy.models.variables import FEECVariable
 from struphy.pic.accumulation.kernels.gc_density_0form import gc_density_0form
 from struphy.pic.accumulation.particles_to_grid import ParticlesToGrid
+from struphy.propagators.drift_kinetic_parallel_implicit import DriftKineticParallelImplicit
+from struphy.propagators.drift_kinetic_pullback_rk4 import DriftKineticPullbackRK4
 from struphy.propagators.gyrokinetic_poisson_solve import GyrokineticPoissonSolve
 from struphy.propagators.push_guiding_center_bx_estar import PushGuidingCenterBxEstar
 from struphy.propagators.push_guiding_center_parallel import PushGuidingCenterParallel
@@ -39,7 +41,17 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
     epsilon_e : float, optional
         Normalized cyclotron period of the second species (with the sign of its charge). If ``None``, computed from
         ``base_units`` and the charge/mass numbers.
+    time_stepping : {"frozen", "split", "rk4"}
+        Time discretization (default: ``"frozen"``). ``"frozen"``: the explicit pushers of both species with the
+        potential frozen between quasi-neutrality solves (Lie-Trotter or Strang splitting). ``"split"``:
+        energy-conserving Poisson splitting, the :math:`E \times B` and magnetic drifts with the potential and the
+        parallel motion of both species coupled implicitly to the quasi-neutrality equation (implicit mid-point rule,
+        stable for any time step, also for ``alpha_par = 0``). ``"rk4"``: one propagator, explicit Runge-Kutta for the
+        markers of both species with the quasi-neutrality equation solved at every stage. These are the electrostatic
+        versions of the schemes of :class:`~struphy.models.DriftKineticElectromagneticTwoSpecies`.
     """
+
+    OptsTimeStepping = ("frozen", "split", "rk4")
 
     ## additional species
 
@@ -71,6 +83,10 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
             Normalized cyclotron period of the ions.
         Z : int
             Charge number of the ions.
+        time_stepping : {"frozen", "split", "rk4"}
+            Time discretization, see the model. ``"split"``: ``push_bxe``, ``push_bxe_e`` and ``parallel`` (the
+            parallel motion of both species coupled implicitly to the quasi-neutrality equation); ``"rk4"``: the single
+            propagator ``rk4``.
         **kwargs
             Passed to :class:`GuidingCenter.Propagators <struphy.models.GuidingCenter.Propagators>`.
         """
@@ -86,8 +102,13 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
             rho_coeffs: list = None,
             epsilon: float = 1.0,
             Z: int = 1,
+            time_stepping: str = "frozen",
             **kwargs,
         ):
+            if time_stepping == "rk4":
+                self.rk4 = DriftKineticPullbackRK4(rho=rho, rho_coeffs=rho_coeffs, epsilon=epsilon, Z=Z)
+                self.splitting_order = ("rk4",)
+                return
             super().__init__(phi=phi, **kwargs)
             # the electrons get the same fields as the ions (b_tilde and e_field are used by child models)
             b_tilde = kwargs.get("b_tilde")
@@ -96,6 +117,11 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
             self.gc_poisson = GyrokineticPoissonSolve(
                 rho=rho, rho_coeffs=rho_coeffs, epsilon=epsilon, Z=Z, adiabatic_electrons=False
             )
+            if time_stepping == "split":
+                # the parallel motion of both species and the potential in one implicit (energy-conserving) step
+                del self.push_parallel, self.push_parallel_e, self.gc_poisson
+                self.parallel = DriftKineticParallelImplicit(rho=rho, rho_coeffs=rho_coeffs, epsilon=epsilon, Z=Z)
+                self.splitting_order = ("push_bxe", "push_bxe_e", "parallel")
 
     # attribute types for IDEs and type checkers: the classes of this model, not those of the parent
     kinetic_electrons: KineticElectrons
@@ -113,8 +139,12 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
         charge_number_e: int = -1,
         mass_number_e: float = 1.0 / 1836.15267343,
         epsilon_e: float = None,
+        time_stepping: str = "frozen",
     ):
         # 0. store input parameters
+        assert time_stepping in self.OptsTimeStepping, (
+            f"time_stepping must be one of {self.OptsTimeStepping}, got {time_stepping!r}."
+        )
         self._store_params(locals())
 
         # 1.-5. see GuidingCenter
@@ -129,6 +159,21 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
             mass_number=self.params["mass_number_e"],
             epsilon=self.params["epsilon_e"],
         )
+
+    @property
+    def time_stepping(self) -> str:
+        """Time discretization, ``"frozen"``, ``"split"`` or ``"rk4"``."""
+        return self.params["time_stepping"]
+
+    @property
+    def poisson(self) -> GyrokineticPoissonSolve:
+        """The quasi-neutrality solve of the time discretization."""
+        props = self.propagators
+        # rk4 (pullback in the electromagnetic child), split, frozen
+        for name in ("rk4", "pullback", "parallel"):
+            if hasattr(props, name):
+                return getattr(props, name).poisson
+        return props.gc_poisson
 
     @property
     def mass_ratio(self) -> float:
@@ -158,14 +203,27 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
             "rho_coeffs": [1.0 / pol, Z_e / Z_i / pol],
             "epsilon": self.kinetic_ions.equation_params.epsilon,
             "Z": Z_i,
+            "time_stepping": self.time_stepping,
         }
 
     def _link_propagator_variables(self):
         """:meta private:"""
-        super()._link_propagator_variables()
-        self.propagators.push_bxe_e.variables.ions = self.kinetic_electrons.var
-        self.propagators.push_parallel_e.variables.ions = self.kinetic_electrons.var
-        self.propagators.gc_poisson.variables.phi = self.em_fields.phi
+        props = self.propagators
+        if self.time_stepping == "rk4":
+            props.rk4.variables.ions = self.kinetic_ions.var
+            props.rk4.variables.electrons = self.kinetic_electrons.var
+            props.rk4.variables.phi = self.em_fields.phi
+            return
+        props.push_bxe.variables.ions = self.kinetic_ions.var
+        props.push_bxe_e.variables.ions = self.kinetic_electrons.var
+        if self.time_stepping == "split":
+            props.parallel.variables.ions = self.kinetic_ions.var
+            props.parallel.variables.electrons = self.kinetic_electrons.var
+            props.parallel.variables.phi = self.em_fields.phi
+            return
+        props.push_parallel.variables.ions = self.kinetic_ions.var
+        props.push_parallel_e.variables.ions = self.kinetic_electrons.var
+        props.gc_poisson.variables.phi = self.em_fields.phi
 
     def _create_scalars(self):
         """:meta private:"""
@@ -192,15 +250,11 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
 
         :meta private:
         """
-        self.propagators.gc_poisson(1.0)
+        self.poisson(1.0)
 
     def _compute_en_phi(self):
         # (pol/2) phi^T (G^T M_pol G) phi: the polarization factor is in the source coefficients of the solve
-        return (
-            0.5
-            * self.polarization_factor
-            * self.propagators.gc_poisson.quadratic_form(self.em_fields.phi.spline.vector)
-        )
+        return 0.5 * self.polarization_factor * self.poisson.quadratic_form(self.em_fields.phi.spline.vector)
 
     def _compute_en_mu_e(self):
         particles = self.kinetic_electrons.var.particles
@@ -243,6 +297,9 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
                         "model.propagators.gc_poisson.options = model.propagators.gc_poisson.Options("
                         "which_geometry=None, alpha_par=1.0)\n"
                     )
+                elif any(f"model.propagators.{name}.options = " in line for name in ("parallel", "rk4")):
+                    name = line.split("model.propagators.")[1].split(".options")[0]
+                    line = f"model.propagators.{name}.options = model.propagators.{name}.Options(alpha_par=1.0)\n"
                 f.write(line)
         return params_path
 
@@ -323,10 +380,41 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
 
     @classmethod
     def doc_discretization(cls):
-        r"""Time integration is performed by the following propagators (in sequence). As in
+        r"""Three time discretizations, selected by the model argument ``time_stepping``.
+
+        ``"frozen"`` (default): the propagators below act in sequence. As in
         :class:`~struphy.models.DriftKineticElectrostaticAdiabatic`, the quasi-neutrality solve sits between the
-        E* x b pushes and the parallel pushes (of both species)."""
-        return cls.propagators_doc()
+        E* x b pushes and the parallel pushes (of both species); each push uses the potential of the last solve. The
+        parallel pushes are explicit: with kinetic electrons the time step is limited by the :math:`\omega_H` mode
+        (unbounded for :math:`\alpha_\parallel = 0` as :math:`k_\perp \to 0`).
+
+        ``"split"``: energy-conserving Poisson splitting, the drift pushers ``push_bxe`` and ``push_bxe_e`` (with the
+        potential) and ``parallel``, the parallel motion of both species coupled implicitly to the quasi-neutrality
+        equation (implicit mid-point rule, stable for any time step, also for ``alpha_par = 0``).
+
+        ``"rk4"``: a single propagator integrates the markers of both species with an explicit Runge-Kutta method,
+        with the quasi-neutrality equation solved at every stage."""
+        doc = cls.propagators_doc()
+        for ts in ("split", "rk4"):
+            doc += f'**With** ``time_stepping="{ts}"``:\n\n'
+            split = cls.propagators_in_splitting_order(time_stepping=ts)
+            for n, (name, prop) in enumerate(split.items(), start=1):
+                prop_cls = type(prop)
+                doc += f"**{n}. {name}** (:class:`~{prop_cls.__module__}.{prop_cls.__name__}`):\n\n"
+                doc += f"{prop_cls.__doc__}\n\n"
+        return doc
+
+    @classmethod
+    def propagators_links(cls, **kwargs) -> str:
+        """Numbered reST lists of the propagators of the three time discretizations (listed by the Sphinx docs below
+        :meth:`doc_discretization`), or of the one selected by ``kwargs``."""
+        if kwargs:
+            return super().propagators_links(**kwargs)
+        return "\n\n".join(
+            f'``time_stepping="{ts}"``{" (default)" if ts == "frozen" else ""}:\n\n'
+            + super(DriftKineticElectrostaticTwoSpecies, cls).propagators_links(time_stepping=ts)
+            for ts in cls.OptsTimeStepping
+        )
 
     @classmethod
     def doc_long_description(cls):
@@ -350,6 +438,16 @@ class DriftKineticElectrostaticTwoSpecies(GuidingCenter):
             model = DriftKineticElectrostaticTwoSpecies(mass_number=2.0, mass_number_e=2.0 / 200)
             prop = model.propagators.gc_poisson
             prop.options = prop.Options(which_geometry=None, alpha_par=1.0)
+
+        The same with the implicit parallel step (large time steps, also for ``alpha_par=0``):
+
+        .. code-block:: python
+
+            model = DriftKineticElectrostaticTwoSpecies(
+                mass_number=2.0, mass_number_e=2.0 / 200, time_stepping="split"
+            )
+            prop = model.propagators.parallel
+            prop.options = prop.Options(alpha_par=0.0)
         """
 
     @classmethod

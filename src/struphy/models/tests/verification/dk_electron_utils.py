@@ -311,9 +311,11 @@ def run_uniform_mode(
     family : str
         ``"potentials"`` (DriftKineticElectromagneticTwoSpecies, ``variant`` = ``"split"`` or ``"rk4"``),
         ``"efield"`` (DriftKineticMaxwellTwoSpecies, ``variant`` = ``"implicit"`` or ``"explicit"``) or
-        ``"electrostatic"`` (DriftKineticElectrostaticTwoSpecies).
+        ``"electrostatic"`` (DriftKineticElectrostaticTwoSpecies, ``variant`` = its ``time_stepping``:
+        ``"frozen"``, ``"split"`` or ``"rk4"``).
     prop_options : dict, optional
-        Further options of the field propagator (``parallel``, ``pullback``, ``coupling`` or ``gc_poisson``).
+        Further options of the field propagator (``parallel``, ``pullback``, ``coupling``, ``rk4`` or
+        ``gc_poisson``).
     perturbed : str
         Species with the density perturbation of the mode (``"ions"`` or ``"electrons"``), for ``init="density"``.
     init : str
@@ -376,7 +378,8 @@ def run_uniform_mode(
     elif family == "efield":
         model = models.DriftKineticMaxwellTwoSpecies(**plasma.model_params_dkm)
     elif family == "electrostatic":
-        model = models.DriftKineticElectrostaticTwoSpecies(**plasma.model_params_dkes)
+        # variant: time_stepping of the model ("frozen", "split" or "rk4")
+        model = models.DriftKineticElectrostaticTwoSpecies(**plasma.model_params_dkes, time_stepping=variant)
     else:
         raise ValueError(family)
 
@@ -408,8 +411,6 @@ def run_uniform_mode(
     if filter_k_perp_min is not None:
         from struphy.pic.accumulation.filter import FilterParameters
 
-        assert family != "electrostatic", "The field filter is not implemented for the electrostatic model."
-
         extra["filter_params"] = FilterParameters(
             use_filter="fourier_mask",
             k_perp_min=filter_k_perp_min,
@@ -430,7 +431,20 @@ def run_uniform_mode(
         )
         for push in ("push_bxe", "push_bxe_e"):
             getattr(props, push).options = getattr(props, push).Options(algo="explicit")
+    elif variant == "rk4":
+        props.rk4.options = props.rk4.Options(alpha_par=a, poisson_solver_params=sp, **extra)
+    elif variant == "split":
+        props.parallel.options = props.parallel.Options(
+            alpha_par=a, solver_params=sp, poisson_solver_params=sp, **extra
+        )
+        for push in ("push_bxe", "push_bxe_e"):
+            getattr(props, push).options = getattr(props, push).Options(algo="explicit", evaluate_e_field=True)
     else:
+        # the filter of the frozen scheme acts on the charge deposits of the quasi-neutrality solve (per species)
+        if "filter_params" in extra:
+            extra["filter_params"] = {
+                sp_.var: extra["filter_params"] for sp_ in (model.kinetic_ions, model.kinetic_electrons)
+            }
         props.gc_poisson.options = props.gc_poisson.Options(which_geometry=None, alpha_par=a, solver_params=sp, **extra)
         for push in ("push_bxe", "push_bxe_e", "push_parallel", "push_parallel_e"):
             getattr(props, push).options = getattr(props, push).Options(algo="explicit", evaluate_e_field=True)
