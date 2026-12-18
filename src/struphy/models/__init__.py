@@ -17,6 +17,9 @@ _LAZY_IMPORTS = {
     "CompressibleFluid": "struphy.models.compressible_fluid",
     "CurlCurl": "struphy.models.curl_curl",
     "DeterministicParticleDiffusion": "struphy.models.deterministic_particle_diffusion",
+    "DriftKineticAmpere": "struphy.models.drift_kinetic_ampere",
+    "DriftKineticAmpereAdiabatic": "struphy.models.drift_kinetic_ampere_adiabatic",
+    "DriftKineticAmpereTwoSpecies": "struphy.models.drift_kinetic_ampere_two_species",
     "DriftKineticElectromagneticTwoSpecies": "struphy.models.drift_kinetic_electromagnetic_two_species",
     "DriftKineticElectrostaticAdiabatic": "struphy.models.drift_kinetic_electrostatic_adiabatic",
     "DriftKineticElectrostaticTwoSpecies": "struphy.models.drift_kinetic_electrostatic_two_species",
@@ -77,6 +80,9 @@ if TYPE_CHECKING:  # static analysis and IDEs see the eager imports
     from struphy.models.compressible_fluid import CompressibleFluid
     from struphy.models.curl_curl import CurlCurl
     from struphy.models.deterministic_particle_diffusion import DeterministicParticleDiffusion
+    from struphy.models.drift_kinetic_ampere import DriftKineticAmpere
+    from struphy.models.drift_kinetic_ampere_adiabatic import DriftKineticAmpereAdiabatic
+    from struphy.models.drift_kinetic_ampere_two_species import DriftKineticAmpereTwoSpecies
     from struphy.models.drift_kinetic_electromagnetic_two_species import DriftKineticElectromagneticTwoSpecies
     from struphy.models.drift_kinetic_electrostatic_adiabatic import DriftKineticElectrostaticAdiabatic
     from struphy.models.drift_kinetic_electrostatic_two_species import DriftKineticElectrostaticTwoSpecies
@@ -136,6 +142,9 @@ __all__ = [
     "CompressibleFluid",
     "CurlCurl",
     "DeterministicParticleDiffusion",
+    "DriftKineticAmpere",
+    "DriftKineticAmpereAdiabatic",
+    "DriftKineticAmpereTwoSpecies",
     "DriftKineticElectromagneticTwoSpecies",
     "DriftKineticElectrostaticAdiabatic",
     "DriftKineticElectrostaticTwoSpecies",

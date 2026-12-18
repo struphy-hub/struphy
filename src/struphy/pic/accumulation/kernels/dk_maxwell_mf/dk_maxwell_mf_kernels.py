@@ -37,6 +37,7 @@ def dk_maxwell_mf(
     B_dot_b_coeffs: "float[:,:,:]",
     curl_unit_b_dot_b0: "float[:,:,:]",
     column: "int",
+    exb_cv: "int",
 ):
     r"""Accumulation kernel for the propagator
     :class:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling` (matrix-free).
@@ -53,7 +54,9 @@ def dk_maxwell_mf(
       :func:`~struphy.pic.accumulation.kernels.marker_operator_asym_dot.marker_operator_asym_dot_kernels.marker_operator_asym_dot`.
 
     The vector uses the simulation weights (``weight_idx``: :math:`w_p`, or :math:`\delta w_p` with the control
-    variate), the matrix data the initial full-f weights :math:`w_{p0}` (``w0_idx``), see
+    variate), the matrix data the initial full-f weights :math:`w_{p0}` (``w0_idx``); with ``exb_cv = 1`` the data of
+    :math:`S_p` use the simulation weights :math:`\delta w_p` instead (control variate of the :math:`E \times B`
+    current, whose background part is then a FEEC matrix of the propagator), see
     :func:`~struphy.pic.accumulation.kernels.dk_maxwell.dk_maxwell_kernels.dk_maxwell`.
     """
 
@@ -98,7 +101,10 @@ def dk_maxwell_mf(
         # unit vector b0 (1-form)
         eval_1form_spline_mpi(span1, span2, span3, args_derham, unit_b1_1, unit_b1_2, unit_b1_3, unit_b1)
 
-        s = weight0 / b_star_parallel
+        if exb_cv == 1:
+            s = weight / b_star_parallel
+        else:
+            s = weight0 / b_star_parallel
 
         markers[column, ip] = a[0]
         markers[column + 1, ip] = a[1]
