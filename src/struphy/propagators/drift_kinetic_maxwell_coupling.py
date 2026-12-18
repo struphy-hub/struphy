@@ -73,6 +73,35 @@ class DriftKineticMaxwellCoupling(Propagator):
     with the total magnetic field in the first term (parallel streaming along the perturbed field lines) and the
     curvature term of the equilibrium.
 
+    **Electrostatic version** (no variable ``b``; models :class:`~struphy.models.DriftKineticAmpere`,
+    :class:`~struphy.models.DriftKineticAmpereTwoSpecies`, :class:`~struphy.models.DriftKineticAmpereAdiabatic`).
+    *Continuous problem:* :math:`\mathbf E = -\nabla \phi` with :math:`\phi \in H^1`, no :math:`\tilde{\mathbf B}`,
+    and Ampère's law in weak gradient form, i.e. tested with :math:`\mathbf F = \nabla \psi`, :math:`\psi \in H^1`
+    (with :math:`c_1 = 0`), plus with ``adiabatic_electrons=True`` (constructor argument, fixed by the model) the
+    adiabatic term :math:`\frac{c_{2} c_{3}}{Z} \int \frac{n_0}{T_0} \psi\, \partial_t \phi` on the left-hand side
+    (the time derivative of the adiabatic response :math:`\frac{1}{Z \varepsilon^2} \frac{n_0}{T_0} \phi` of
+    quasi-neutrality, times :math:`\chi = \varepsilon^2 \kappa^2`). *Semi-discrete problem:* with
+    :math:`\mathbf e = -\mathbb G \boldsymbol \phi`, :math:`\boldsymbol \phi \in \mathbb R^{N_0}`, the system below
+    multiplied by :math:`\mathbb G^\top`, :math:`(\mathbb G^\top \mathbb M_E \mathbb G + \mathbb K)
+    \dot{\boldsymbol \phi} = \sum_s c_{2,s} \mathbb G^\top (\mathbf j_s + \mathbb S_s \mathbf e)`, :math:`\mathbb K =
+    \frac{c_2 c_3}{Z} \mathbb M^0_{\textnormal{ad},T}` (:attr:`~struphy.feec.mass.WeightedMassOperators.M0ad_withT`,
+    zero without adiabatic electrons); the energy :math:`H` has the additional term :math:`\frac12
+    \boldsymbol \phi^\top \mathbb K \boldsymbol \phi` and no magnetic part. *Time discretization:* the same
+    Crank-Nicolson and Störmer-Verlet steps in weak gradient form, i.e. the Schur system
+    :math:`\big[\mathbb G^\top (\mathbb M_E + \frac{\Delta t^2}{4} \sum_s c_{2,s} c_{3,s} \mathbb A_{\parallel,s} +
+    \frac{\Delta t}{2} \sum_s c_{2,s} \mathbb S_s) \mathbb G + \mathbb K\big] \boldsymbol \phi^\textnormal{mid} =
+    (\mathbb G^\top \mathbb M_E \mathbb G + \mathbb K) \boldsymbol \phi^n + \frac{\Delta t}{2} \sum_s c_{2,s}
+    \mathbb G^\top \mathbf j_s(\mathbf V^n_s)` in :math:`V^0_h`, :math:`\boldsymbol \phi^{n+1} = 2 \boldsymbol
+    \phi^\textnormal{mid} - \boldsymbol \phi^n`, :math:`\mathbf e^{n+1} = -\mathbb G \boldsymbol \phi^{n+1}` (and
+    the kicks of ``algo="explicit"`` with :math:`\mathbb G^\top (\mathbb M_E \pm \frac{\Delta t}{4} \mathbb S)
+    \mathbb G + \mathbb K`). The preconditioner (``precond="StiffnessPreconditioner"``) is the
+    :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` of :math:`\mathbb G^\top (\mathbb M_E + \frac{\Delta
+    t^2}{4} \sum_s c_{2,s} c_{3,s} \bar n_s \mathbb M^1_\parallel) \mathbb G + \mathbb K` (Dirichlet conditions
+    allowed); the filter acts on :math:`V^1_h` (particle matrices, currents) and on :math:`V^0_h`. Without
+    adiabatic electrons and for :math:`\lambda = \alpha_\parallel = 0` the potentials that vary only along
+    :math:`\mathbf b_0` are fixed by the particle matrices alone (the constraint of the quasi-neutral limit), as in the
+    electromagnetic version.
+
     **Species.** The first species (variable ``ions``) is always present; the second one (variable ``electrons``,
     e.g. kinetic electrons) is optional. With one species all sums over :math:`s` have one term. Each species has its
     own markers, accumulation, pusher and coefficients :math:`c_{2,s}`, :math:`c_{3,s}`.
@@ -316,8 +345,8 @@ class DriftKineticMaxwellCoupling(Propagator):
             Magnetic-field perturbation in ``"Hdiv"`` space (electromagnetic version). Without it the propagator is
             electrostatic (see the class docstring) and needs ``phi``.
         phi : FEECVariable
-            Electrostatic potential in ``"H1"`` space (electrostatic version: :math:`\mathbf e = -\mathbb G
-            \boldsymbol \phi`).
+            Electrostatic potential in ``"H1"`` space (electrostatic version: :math:`\\mathbf e = -\\mathbb G
+            \boldsymbol \\phi`).
         ions : PICVariable
             Guiding-center particle variable in ``"Particles5D"`` space.
         electrons : PICVariable
