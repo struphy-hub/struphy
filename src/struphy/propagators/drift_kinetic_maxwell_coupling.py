@@ -358,7 +358,7 @@ class DriftKineticMaxwellCoupling(Propagator):
             electrostatic (see the class docstring) and needs ``phi``.
         phi : FEECVariable
             Electrostatic potential in ``"H1"`` space (electrostatic version: :math:`\\mathbf e = -\\mathbb G
-            \boldsymbol \\phi`).
+            \\boldsymbol \\phi`).
         ions : PICVariable
             Guiding-center particle variable in ``"Particles5D"`` space.
         electrons : PICVariable
@@ -782,6 +782,10 @@ class DriftKineticMaxwellCoupling(Propagator):
         # control variate of the E x B current: the S fillings with delta w (kernel flag), the background as FEEC matrix
         self._exb_cv = self.options.exb_weights == "control_variate"
         if self._exb_cv:
+            # (also for options restored from metadata, set field by field without __post_init__)
+            assert self.options.exb_current and self.options.matrix_free, (
+                'exb_weights="control_variate" needs exb_current=True and matrix_free=True.'
+            )
             for var in species_vars:
                 assert var.species.weights_params.control_variate, (
                     'exb_weights="control_variate" needs the control variate (WeightsParameters) for all species.'
@@ -1423,8 +1427,8 @@ class DriftKineticMaxwellCoupling(Propagator):
         return e_mid, self._solver._info
 
     def _project_onto_constraint(self, dt: float):
-        """For lam = 0: replace (b, V) by the mid-point state of one step, which satisfies the constraint of the
-        quasi-neutral limit exactly. The electric field is kept."""
+        """For lam = 0: replace (b, V) (electrostatic version: V) by the mid-point state of one step, which satisfies
+        the constraint of the quasi-neutral limit exactly. The electric field (and the potential) is kept."""
         e_mid, _ = self._mid_point_field(dt)
 
         # b_mid = b^n - dt/2 C e_mid, v_mid = v^n + dt/2 c3_s a_p . Lambda^1 e_mid

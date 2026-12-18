@@ -44,7 +44,9 @@ and **ask whether to add it to that family** as a child, before writing code. Th
   `DriftKineticAmpereTwoSpecies` (kinetic electrons), → `DriftKineticAmpereAdiabatic` (adiabatic electrons), →
   `DriftKineticMaxwell` (magnetic perturbation: curl B in Ampère's law, Faraday) → `DriftKineticMaxwellTwoSpecies`
   (kinetic electrons). All share the coupling propagator `DriftKineticMaxwellCoupling` (electrostatic version when
-  no `b` is linked).
+  no `b` is linked). Exception to the inheritance rules: `DriftKineticMaxwell` does not extend the species and hooks
+  of `DriftKineticAmpere` (own `EMFields` without `phi`, own links, `post_allocate` and parameter file), since its
+  electric field is no longer a gradient; it inherits the propagators, normalization and coupling scalars.
 - **LinearEuler family** (zero-flow equilibrium): `LinearEuler` → `LinearMHD` → `LinearMHDVlasovCC`,
   `LinearMHDVlasovPC`, `LinearMHDDriftkineticCC` (hybrid models with energetic ions).
 - **LinearEulerWithQ family** (zero-flow equilibrium, variable q = sqrt(p)): `LinearEulerWithQ` →

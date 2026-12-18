@@ -82,7 +82,7 @@ class DriftKineticAmpereAdiabatic(DriftKineticAmpere):
         .. math::
 
             \frac{\kappa^2}{Z} \frac{n_0}{T_0} \frac{\partial \phi}{\partial t}
-            - \nabla \cdot \left[ \varepsilon^2 \lambda^2 \frac{\partial \mathbf E}{\partial t}
+            + \nabla \cdot \left[ \varepsilon^2 \lambda^2 \frac{\partial \mathbf E}{\partial t}
             + \varepsilon^2 \kappa^2 \frac{n_0}{|\mathbf B_0|^2} \left( \frac{\partial \mathbf E_\perp}{\partial t}
             + \alpha_\parallel \frac{\partial E_\parallel}{\partial t} \mathbf b_0 \right)
             + \varepsilon \kappa^2 \iint f B^*_\parallel \left( v_\parallel \frac{\mathbf B^*}{B^*_\parallel}

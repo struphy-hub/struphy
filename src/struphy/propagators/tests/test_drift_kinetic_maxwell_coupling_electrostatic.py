@@ -4,7 +4,7 @@
 
 Run on several processes with::
 
-    mpirun -n 4 python -m pytest -p no:xdist --with-mpi src/struphy/propagators/tests/test_drift_kinetic_ampere_coupling.py
+    mpirun -n 4 python -m pytest -p no:xdist --with-mpi src/struphy/propagators/tests/test_drift_kinetic_maxwell_coupling_electrostatic.py
 """
 
 import logging
