@@ -227,6 +227,18 @@ class DriftKineticMaxwellCoupling(Propagator):
     full-f weights in the kinetic part) is conserved up to this noise. This also holds in the quasi-neutral limit
     :math:`\lambda = \alpha_\parallel = 0`, since the matrices stay positive (semi-)definite.
 
+    With ``exb_weights="control_variate"`` (option, needs ``matrix_free=True``) the :math:`E \times B` current
+    matrix is split as :math:`\mathbb S_s = \mathbb S^{(0)}_s + \sum_{p \in s} \delta w_p S_p`: the background part
+    is the expectation of the marker sum over the analytical background :math:`f_{0,s}`, the antisymmetric mass matrix
+    :math:`\mathbf f^\top \mathbb S^{(0)}_s \mathbf e = \int m_s\, \epsilon_{ijk} F_i E_j \hat b^1_{0,k}
+    \,\textrm d \boldsymbol \eta` (covariant components, no metric factor) with the moment :math:`m_s = \iint f_{0,s}
+    \frac{B_0}{B^*_\parallel} \,\textrm d v_\parallel \textrm d \mu` (equilibrium :math:`B^*_\parallel`;
+    :math:`n_s/|\mathbf B_0|` without curvature, else a Gauss-Hermite average over :math:`v_\parallel`), assembled
+    once; the markers carry only :math:`\delta f`. This removes the Monte-Carlo noise of the background from the
+    :math:`E \times B` current, e.g. from the drift-wave and ITG drive :math:`\mathbf v_E \cdot \nabla n_0` (with
+    full-f weights its gradient is that of a noisy density). :math:`\mathbb S_s` stays antisymmetric, so the energy
+    is conserved as before; :math:`\mathbb A_{\parallel,s}` keeps the full-f weights (positive semi-definite).
+
     ``algo="explicit"``: Störmer-Verlet (kick-drift-kick), with :math:`\mathbf a_p` and :math:`\mathbb S_s` evaluated
     at the beginning of the step; it needs a regular :math:`\mathbb M_E` (:math:`\lambda > 0` or
     :math:`\alpha_\parallel > 0`). With :math:`\mathbf r(\mathbf b, \mathbf V) = c_1\, \mathbb C^\top \mathbb M_2
@@ -461,6 +473,15 @@ class DriftKineticMaxwellCoupling(Propagator):
             non-symmetric and needs a general solver. Switch it off if the :math:`E \times B` current is compensated
             (e.g. by other species).
 
+        exb_weights : {"full_f", "control_variate"}, default="full_f"
+            Weights of the :math:`E \times B` current matrix :math:`\mathbb S_s`. ``"full_f"``: the initial full-f
+            weights :math:`w_{p0}` (the background density enters through the markers, with its Monte-Carlo noise).
+            ``"control_variate"``: :math:`\mathbb S_s = \mathbb S^{(0)}_s + \sum_p \delta w_p S_p`, the background part
+            from the analytical :math:`f_{0,s}` (see the class docstring) plus the markers with the control-variate
+            weights; removes the background noise of the :math:`E \times B` current, e.g. of the drift-wave and ITG drive
+            :math:`\mathbf v_E \cdot \nabla n_0`. Needs ``exb_current=True``, ``matrix_free=True`` and the control
+            variate for all species. The energy is conserved as before (:math:`\mathbb S` stays antisymmetric).
+
         solver : OptsSolver, default="pbicgstab"
             Iterative solver of the Schur system, passed to ``feectools.linalg.solvers.inverse``. The symmetric
             solvers ``"pcg"``, ``"cg"`` and ``"fcg"`` need ``exb_current=False``. The flexible solvers ``"fcg"``
@@ -538,6 +559,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         # specific literals
         OptsSolver = Literal["pbicgstab", "bicgstab", "gmres", "pcg", "cg", "fcg", "fgmres"]
         OptsAlgo = Literal["implicit", "explicit"]
+        OptsExbWeights = Literal["full_f", "control_variate"]
         OptsPrecond = Literal[
             "StiffnessPreconditioner",
             "ParallelCorrection",
@@ -553,6 +575,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         c2: float = None
         c3: float = None
         exb_current: bool = True
+        exb_weights: OptsExbWeights = "full_f"
         solver: OptsSolver = "pbicgstab"
         precond: OptsPrecond = "StiffnessPreconditioner"
         solver_params: SolverParameters = None
@@ -569,6 +592,11 @@ class DriftKineticMaxwellCoupling(Propagator):
             self.filter_params = as_filter_params(self.filter_params)
             check_option(self.solver, self.OptsSolver)
             check_option(self.algo, self.OptsAlgo)
+            check_option(self.exb_weights, self.OptsExbWeights)
+            if self.exb_weights == "control_variate":
+                assert self.exb_current and self.matrix_free, (
+                    'exb_weights="control_variate" needs exb_current=True and matrix_free=True.'
+                )
             if self.algo == "explicit":
                 if self.filter_params is not None and self.filter_params.use_filter is not None:
                     raise NotImplementedError(
@@ -751,6 +779,14 @@ class DriftKineticMaxwellCoupling(Propagator):
             self._curl_unit_b_dot_b0._data,
         )
 
+        # control variate of the E x B current: the S fillings with delta w (kernel flag), the background as FEEC matrix
+        self._exb_cv = self.options.exb_weights == "control_variate"
+        if self._exb_cv:
+            for var in species_vars:
+                assert var.species.weights_params.control_variate, (
+                    'exb_weights="control_variate" needs the control variate (WeightsParameters) for all species.'
+                )
+
         # accumulation of A_par and S (assembled, or matrix-free) and the vector j, per species
         assert xp.get_backend() != "cupy", "DriftKineticMaxwellCoupling has no CUDA kernels yet."
         self._matrix_free = self.options.matrix_free
@@ -768,7 +804,7 @@ class DriftKineticMaxwellCoupling(Propagator):
                 column = particles.args_markers.first_free_idx
                 assert particles.n_cols_aux >= 7, "matrix_free needs 7 free (auxiliary) marker columns."
                 self._args_accum_pres.append((eps_s,))
-                self._args_accum_posts.append(args_fields + args_unit_b + args_b_par + (column,))
+                self._args_accum_posts.append(args_fields + args_unit_b + args_b_par + (column, int(self._exb_cv)))
                 self._accums.append(
                     AccumulatorVector(
                         particles,
@@ -892,6 +928,14 @@ class DriftKineticMaxwellCoupling(Propagator):
                 self._A_pars = self._A_lams
                 self._A_lam = self._A_lams[0]
 
+        # E x B current with control variate: S_s = S0_s + sum_p delta w_p S_p (background from the analytical f0)
+        self._S0s = None
+        if self._exb_cv:
+            self._S0s = [self._background_exb_matrix(var) for var in species_vars]
+            S0s = self._S0s if self._filter is None else [FilteredOperator(S0, self._filter) for S0 in self._S0s]
+            self._Ss = [S0 + S for S0, S in zip(S0s, self._Ss)]
+            self._S = self._Ss[0]
+
         # preconditioner (the stiffness preconditioner depends on dt and is built in prepare_time_step)
         self._precond = self.options.precond
         if self._precond == "MassMatrixPreconditioner" and self.derham.polar_splines:
@@ -972,6 +1016,64 @@ class DriftKineticMaxwellCoupling(Propagator):
                 )
             )
         self._pusher = self._pushers[0]
+
+    def _background_exb_moment(self, var):
+        r"""The moment :math:`m_s(\boldsymbol \eta) = \iint f_{0,s} \frac{B_0}{B^*_{\parallel,s}} \,\textrm d
+        v_\parallel \textrm d \mu` of the analytical background of species ``var`` (a
+        :class:`~struphy.kinetic_background.maxwellians.GyroMaxwellian2D`), with the equilibrium
+        :math:`B^*_{\parallel,s} = |\mathbf B_0| + \varepsilon_s v_\parallel (\nabla \times \mathbf b_0) \cdot
+        \mathbf b_0`: the :math:`\mu` integral is exact, :math:`m_s = n \langle 1/B^*_{\parallel,s} \rangle` with the
+        Maxwellian average over :math:`v_\parallel` (Gauss-Hermite, 16 points); without curvature
+        (:math:`(\nabla \times \mathbf b_0) \cdot \mathbf b_0 = 0` at the evaluation points) directly
+        :math:`n/|\mathbf B_0|`, without quadrature. Returns a callable of the logical coordinates (any array
+        shape)."""
+        from struphy.kinetic_background.maxwellians import GyroMaxwellian2D
+
+        f0 = var.particles.f0
+        assert isinstance(f0, GyroMaxwellian2D), (
+            f'exb_weights="control_variate" needs a GyroMaxwellian2D background, got {type(f0).__name__}.'
+        )
+        eq = self.mass_ops.eq_mhd
+        eps_s = var.species.equation_params.epsilon
+        nodes, gh_weights = xp.polynomial.hermite.hermgauss(16)
+
+        def moment(*etas):
+            shape = xp.shape(etas[0])
+            flat = [xp.ravel(xp.asarray(e) * xp.ones(shape)) for e in etas]
+            n = xp.asarray(f0.n(*flat))
+            u_par = xp.asarray(f0.u(*flat)[0])
+            vth_par = xp.asarray(f0.vth(*flat)[0])
+            abs_b = xp.ravel(xp.asarray(eq.absB0(*etas)) * xp.ones(shape))
+            curv = xp.ravel(xp.asarray(eq.curl_unit_b_dot_b0(*etas)) * xp.ones(shape))
+            if xp.all(xp.abs(eps_s * curv) <= 1e-14 * abs_b):
+                # no curvature (e.g. a slab): B*_par = |B0|, the moment is n / |B0| (no quadrature)
+                return xp.reshape(n / abs_b, shape)
+            avg = xp.zeros_like(abs_b)
+            for x, w in zip(nodes, gh_weights):
+                avg += w / (abs_b + eps_s * curv * (u_par + xp.sqrt(2.0) * vth_par * x))
+            return xp.reshape(n * avg / xp.sqrt(xp.pi), shape)
+
+        return moment
+
+    def _background_exb_matrix(self, var):
+        r"""Background part :math:`\mathbb S^{(0)}_s` of the :math:`E \times B` current matrix: the antisymmetric mass
+        matrix on :math:`V^1_h` with the weight :math:`m_s \epsilon_{ijk} \hat b^1_{0,k}` (covariant components of
+        :math:`\mathbf b_0`, no metric factor), :math:`\mathbf f^\top \mathbb S^{(0)}_s \mathbf e = \int m_s\,
+        \mathbf F \cdot (\mathbf E \times \mathbf b_0) \,\textrm d \mathbf x`, the expectation of the marker sum
+        :math:`\sum_p w_{p0} S_p` over the background :math:`f_{0,s}` (assembled once)."""
+        m = self._background_exb_moment(var)
+        eq = self.mass_ops.eq_mhd
+
+        def entry(sign, k):
+            return lambda *e: sign * m(*e) * eq.unit_b1(*e)[k]
+
+        weights = [
+            [None, entry(1.0, 2), entry(-1.0, 1)],
+            [entry(-1.0, 2), None, entry(1.0, 0)],
+            [entry(1.0, 1), entry(-1.0, 0), None],
+        ]
+        name = f"S0_exb_{var.species.__class__.__name__}"
+        return self.mass_ops.create_weighted_mass("Hcurl", "Hcurl", weights=weights, name=name, assemble=True)
 
     def _update_b_star(self):
         """Total magnetic field B0 + b (2-form, in B*) and parallel field b0 . (B0 + b) (0-form, in B*_parallel) in the

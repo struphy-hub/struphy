@@ -37,11 +37,13 @@ adiabatic term, n0 / |B0|^2 of the polarization) is overwritten accordingly. The
 1e-2 n0 sin(pi x/Lx) cos(k_y y + k_z z) has k_x = pi/Lx, k_y = 3, k_z = 0.05, i.e. b = 0.115. Markers leaving at x = 0 or
 x = Lx are removed and phi vanishes there; y and z are periodic. Delta-f with the control variate, explicit
 guiding-center pushers for the drifts and the mirror force, the coupling step (Crank-Nicolson, quasi-neutral limit
-lam = 0, alpha_par = 0) for the parallel electric force and the potential, Strang splitting with dt = 0.25, grid of
+lam = 0, alpha_par = 0, control-variate E x B current) for the parallel electric force and the potential, Strang
+splitting with dt = 0.25, grid of
 8 x 8 x 4 cubic elements, end time Tend = 25.
 
 Expected result. The initial (k_y, k_z) mode on the plane x = Lx/2 oscillates with omega close to the root of the
-drift-kinetic dispersion relation, omega = 0.287 (full-orbit model: 0.262). The pproc measures the frequency from the
+drift-kinetic dispersion relation, omega = 0.287 (full-orbit model: 0.262); measured 0.291, as with the
+quasi-neutrality formulation (DriftKineticElectrostaticAdiabatic). The pproc measures the frequency from the
 phase of the Fourier coefficient of phi, plots phi in the (x, y) plane at the first, middle and last saved time and,
 with --compare <folder of a full-orbit run>, overlays the mode phase of the full-orbit example.
 
@@ -190,7 +192,11 @@ model.kinetic_ions.set_markers(
 model.propagators.push_bxe.options = model.propagators.push_bxe.Options(algo="explicit")
 # the parallel electric force and the potential in the coupling step (no field in push_parallel); the adiabatic
 # electrons respond to all modes, as with which_geometry=None in the quasi-neutrality formulation
-model.propagators.coupling.options = model.propagators.coupling.Options(lam=0.0, alpha_par=0.0, matrix_free=True)
+# control-variate E x B current: the background part (the drift-wave drive v_E . grad n0) from the analytical f0, not
+# from the markers (with full-f weights its Monte-Carlo noise raises omega to 0.339)
+model.propagators.coupling.options = model.propagators.coupling.Options(
+    lam=0.0, alpha_par=0.0, matrix_free=True, exb_weights="control_variate"
+)
 model.propagators.push_parallel.options = model.propagators.push_parallel.Options(algo="explicit")
 
 # ------------------
