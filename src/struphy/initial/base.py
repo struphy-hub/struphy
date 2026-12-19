@@ -202,7 +202,10 @@ class GenericPerturbation(Perturbation):
     Parameters
     ----------
     fun: callable
-        A function of three variables (x, y, z) defining the perturbation in physical space.
+        A function of three variables defining the perturbation: of the physical coordinates (x, y, z) for
+        ``given_in_basis="physical"`` (FEEC initial conditions), otherwise of the logical coordinates
+        (eta1, eta2, eta3). In the moments of a kinetic background (e.g. the density of a Maxwellian) the
+        perturbation is always evaluated at the logical coordinates of the markers or grid points.
 
     given_in_basis: str
         In which basis the perturbation is represented (see base class).
