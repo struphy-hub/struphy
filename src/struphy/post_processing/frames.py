@@ -131,30 +131,38 @@ def _steps_and_times(out: Output, steps, max_frames):
     return steps, saved_times(out)[steps]
 
 
-def _time_decimals(times) -> int:
-    """Number of decimals (at most 6) that represent the smallest positive spacing of the saved ``times``."""
-    steps = np.diff(np.asarray(times, dtype=float))
+def _time_format(times) -> tuple[int, int]:
+    """Exponent and number of decimals of the times in the titles of a video: a power of ten shared by all times if
+    the end time is not between 1e-2 and 1e6 (e.g. physical times in seconds), and the fewest decimals (at most 6) that
+    represent all ``times`` exactly, else one decimal more than their smallest positive spacing needs."""
+    times = np.asarray(times, dtype=float)
+    end = float(np.max(np.abs(times))) if times.size else 0.0
+    exponent = 0 if end == 0.0 or 1e-2 <= end < 1e6 else int(np.floor(np.log10(end)))
+    scaled = times / 10.0**exponent
+    steps = np.diff(scaled)
     steps = steps[steps > 0]
-    if steps.size == 0:
-        return 0
-    step = float(steps.min())
+    tol = 1e-6 * (float(steps.min()) if steps.size else max(end / 10.0**exponent, 1.0))
     for decimals in range(7):
-        if abs(round(step, decimals) - step) <= 1e-6 * step:
-            return decimals
-    return 6
+        if np.all(np.abs(np.round(scaled, decimals) - scaled) <= tol):
+            return exponent, decimals
+    return exponent, int(np.clip(np.ceil(-np.log10(steps.min())) + 1, 0, 6))
 
 
 def _time_titles(out: Output, times) -> list[str]:
     """``t = <t>/<end time of the run> [unit]`` for each of ``times``, for the orientation in a video, all of the same
-    width: the same number of decimals (those of the spacing of the saved times) and the time right-aligned with
-    figure spaces (as wide as a digit), so that the title does not move from one frame to the next."""
+    width: the same exponent and number of decimals (see :func:`_time_format`) and the time right-aligned with figure
+    spaces (as wide as a digit), so that the title does not move from one frame to the next."""
     all_times = saved_times(out)
-    decimals = _time_decimals(all_times)
-    end = f"{all_times[-1]:.{decimals}f}"
+    exponent, decimals = _time_format(all_times)
+
+    def fmt(t):
+        return f"{t / 10.0**exponent:.{decimals}f}" + (f"e{exponent}" if exponent else "")
+
+    end = fmt(all_times[-1])
     unit = f" {out.time_unit}" if out.time_unit else ""
     titles = []
     for t in times:
-        text = f"{t:.{decimals}f}"
+        text = fmt(t)
         titles.append(f"t = {FIGURE_SPACE * max(len(end) - len(text), 0)}{text}/{end}{unit}")
     return titles
 
@@ -393,7 +401,8 @@ def _slice_job(ctx, k, data, title):
     ax.set_aspect("equal", adjustable="box", anchor="W")
     ax.set_xlabel(ctx["hlabel"])
     ax.set_ylabel(ctx["vlabel"])
-    ax.set_title(title)
+    # room between the plane and the title for the offset text (power of ten) of the color bar
+    ax.set_title(title, pad=16)
     path = ctx["folder"] / _frame_name(k, ctx["count"])
     _save_figure(fig, path, ctx["width_px"], ctx["height_px"])
     return path
@@ -494,6 +503,8 @@ def write_slice_frames(
     # when the title or the tick labels of the color bar change their width.
     plane_h = max(height - _SLICE_BOTTOM - _SLICE_TOP, 1.0)
     plane_w = plane_h / max(aspect, 0.2)
+    # planes flatter than 1:5 are as wide as five times the height: lower frames instead of white bands
+    plane_h = min(plane_h, plane_w * aspect)
     right = _SLICE_BAR_GAP + _SLICE_BAR_WIDTH + _SLICE_BAR_LABELS
     width_px = _even(int(dpi * (_SLICE_LEFT + plane_w + right)))
     height_px = _even(int(dpi * (plane_h + _SLICE_BOTTOM + _SLICE_TOP)))

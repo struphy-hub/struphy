@@ -14,7 +14,7 @@ from struphy.post_processing.frames import (
     _finite,
     _grid_values,
     _limits,
-    _time_decimals,
+    _time_format,
     _time_titles,
     frame_steps,
     frames_to_video,
@@ -233,10 +233,12 @@ def test_time_titles(monkeypatch):
     spaces), so that the titles of the frames of a video do not change their width."""
     from struphy.post_processing import frames
 
-    assert _time_decimals([0.0, 10.0, 20.0]) == 0
-    assert _time_decimals([0.0, 0.05, 0.1]) == 2
-    assert _time_decimals([0.0, 2.5]) == 1
-    assert _time_decimals([1.0]) == 0
+    assert _time_format([0.0, 10.0, 20.0]) == (0, 0)
+    assert _time_format([0.0, 0.05, 0.1]) == (0, 2)
+    assert _time_format([0.0, 0.1, 0.25]) == (0, 2)  # all times, not only the smallest spacing
+    assert _time_format([1.0]) == (0, 0)
+    assert _time_format(np.arange(4) / 3.0) == (0, 2)  # not exact: one decimal more than the spacing needs
+    assert _time_format(np.arange(50) * 2.3e-7) == (-5, 3)  # physical times in seconds: shared power of ten
     times = np.arange(0.0, 12001.0, 10.0)
     monkeypatch.setattr(frames, "saved_times", lambda out: times)
 
@@ -247,6 +249,9 @@ def test_time_titles(monkeypatch):
     assert titles[1] == f"t = {frames.FIGURE_SPACE * 3}20/12000"
     assert titles[3] == "t = 12000/12000"
     assert len({len(title) for title in titles}) == 1
+    times = np.arange(50) * 2.3e-7
+    FakeOutput.time_unit = "s"
+    assert _time_titles(FakeOutput(), times[[1, -1]]) == ["t = 0.023e-5/1.127e-5 s", "t = 1.127e-5/1.127e-5 s"]
 
 
 @pytest.mark.parametrize(
