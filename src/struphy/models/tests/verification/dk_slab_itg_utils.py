@@ -216,13 +216,14 @@ def set_up_slab_itg(
     ppc: int,
     loading: str = "sobol_standard",
     seed: int = 1234,
+    vth_factor: float = 1.1,
 ):
     """Markers, background and initial condition of the ion species of a slab-ITG run (epsilon = 1, |B0| = 1).
 
     The background is the guiding-center Maxwellian n(x) M_T(x); the initial condition adds the eigenmode seed
     ``amp (n/T)(x) Re[phi_eig(x) exp(i (ky y + kz z))]`` to the density. ``amp`` must be small (about 1e-5): the
     weak-gradient ITG saturates at e phi/T of order gamma/(k_x k_y), so a large seed hides the linear phase. The
-    markers are sampled at 1.1 x the maximum thermal speed (finite weight variance) with the control variate. The
+    markers are sampled at ``vth_factor`` x the maximum thermal speed (finite weight variance) with the control variate. The
     callables of the Maxwellian receive the logical coordinates (x = Lx eta1 in the Cuboid).
 
     Parameters
@@ -241,12 +242,15 @@ def set_up_slab_itg(
         Marker loading (quasi-random "sobol_standard": noise below the low seed).
     seed : int
         Seed of pseudo-random loading.
+    vth_factor : float
+        Thermal speed of the sampling distribution in units of the maximum thermal speed (at least 1/sqrt(2) for a
+        finite weight variance; larger values sample the tail better).
     """
     from struphy import BoundaryParameters, LoadingParameters, WeightsParameters, maxwellians
     from struphy.initial.base import GenericPerturbation
 
     Lx = prof.Lx
-    vs = 1.1 * float(np.sqrt(np.max(prof.T(np.linspace(0.0, Lx, 401)))))
+    vs = vth_factor * float(np.sqrt(np.max(prof.T(np.linspace(0.0, Lx, 401)))))
     species.set_markers(
         loading_params=LoadingParameters(ppc=ppc, loading=loading, seed=seed, moments=(0.0, 0.0, vs, vs), B0=1.0),
         weights_params=WeightsParameters(control_variate=True),
@@ -302,6 +306,7 @@ def run_slab_itg(
     num_elements=(16, 4, 4),
     ppc: int = 100,
     amp: float = 1e-5,
+    vth_factor: float = 1.1,
 ):
     """Slab-ITG run of a drift-kinetic model with adiabatic electrons (propagator options set by the caller):
     eigenmode seed, all propagators in the splitting order of the model at every step, and the amplitude of the
@@ -324,7 +329,7 @@ def run_slab_itg(
     eig = SlabITGEigen(prof, ky, kz)
     omega_ref = eig.root(guess)
     Ly, Lz = 2 * np.pi / ky, 2 * np.pi / kz
-    set_up_slab_itg(model.kinetic_ions, prof, eig, amp, ppc)
+    set_up_slab_itg(model.kinetic_ions, prof, eig, amp, ppc, vth_factor=vth_factor)
     sim = Simulation(
         model=model,
         domain=domains.Cuboid(r1=prof.Lx, r2=Ly, r3=Lz),

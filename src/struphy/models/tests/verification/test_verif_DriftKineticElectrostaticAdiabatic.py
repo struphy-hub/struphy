@@ -24,12 +24,13 @@ set_logging_level(logging.WARNING)
 
 @pytest.mark.parametrize("time_stepping", ["frozen", "split"])
 def test_slab_itg(time_stepping):
-    """Growth rate of the slab ITG within 20 % of the eigenvalue problem, frequency within 30 % (2 ranks, measured:
-    frozen gamma +7 %, omega -22 %; split gamma +9 %, omega -21 %).
+    """Growth rate and frequency of the slab ITG within 10 % and 15 % of the eigenvalue problem (2 ranks, 400
+    markers per cell, measured: frozen gamma +2.0 %, omega -7.5 %; split gamma +4.5 %, omega -1.1 %).
 
-    The frequency is about 20 % below the reference independently of the resolution in x (32 elements: gamma
-    -1.5 %, omega -19 %) and y (spline error of k_y^2 0.6 %), of the time step (dt 2.5: unchanged) and of the scheme;
-    the cause is open (the reference is exact for the linearized model)."""
+    400 markers per cell: with 100, a nearly undamped drift wave of the electron direction (reference
+    +2.21e-2 - 2.2e-5 i) grows from the marker noise at about 3-6e-3 in both schemes (not with
+    DriftKineticAmpereAdiabatic) and spoils the fit (frozen omega -45 %); its growth decreases with the number of
+    markers."""
     from maybempi import MPI
 
     from struphy import models
@@ -47,7 +48,7 @@ def test_slab_itg(time_stepping):
     else:
         props.parallel.options = props.parallel.Options(solver_params=sp, poisson_solver_params=sp)
 
-    t, amp, omega_ref = run_slab_itg(model, dt=5.0, n_steps=240)
+    t, amp, omega_ref = run_slab_itg(model, dt=5.0, n_steps=240, ppc=400)
     omega = fit_growth(t, amp, (400.0, 1200.0))
     if MPI.COMM_WORLD.Get_rank() == 0:
         print(
@@ -55,5 +56,5 @@ def test_slab_itg(time_stepping):
             f"{omega_ref.imag:.4e} i (omega_r {omega.real / omega_ref.real - 1:+.1%}, gamma "
             f"{omega.imag / omega_ref.imag - 1:+.1%})"
         )
-    assert abs(omega.imag / omega_ref.imag - 1.0) < 0.20, (omega, omega_ref)
-    assert abs(omega.real / omega_ref.real - 1.0) < 0.30, (omega, omega_ref)
+    assert abs(omega.imag / omega_ref.imag - 1.0) < 0.10, (omega, omega_ref)
+    assert abs(omega.real / omega_ref.real - 1.0) < 0.15, (omega, omega_ref)
