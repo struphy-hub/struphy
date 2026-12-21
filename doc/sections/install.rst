@@ -261,6 +261,17 @@ Compilation problems
 
 * If compilation fails, ``struphy compile --delete`` can help to clean up the environment.
 * If a parallel compilation (``struphy compile -j N``) fails or runs out of memory, retry with fewer jobs or with the default ``-j 1``.
+* If pyccel fails with ``Import target ... could not be found`` or ``Undefined function`` in a kernel file that
+  no longer exists in the source, the installed package contains files of an older version. This can happen
+  after a non-editable ``pip install .`` from a source checkout with an old ``build/`` folder, which older
+  Struphy versions did not clean. Check with ``pip show -f struphy``, then reinstall from a clean source::
+
+    rm -rf build src/*.egg-info
+    pip uninstall -y struphy
+    pip install .
+    struphy compile -y
+
+  Installs from PyPI, editable installs (``pip install -e .``) and ``pip install git+https://...`` are not affected.
 * 
   It can happen that during ``struphy compile`` you encounter::
 
