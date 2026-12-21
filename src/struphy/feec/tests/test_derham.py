@@ -191,3 +191,24 @@ def test_prepare_eval_tp_fixed_derivatives(p):
 
 if __name__ == "__main__":
     pytest.main([__file__])
+
+
+@pytest.mark.parametrize("p", [2, 3, 4])
+def test_periodic_num_elements_guard(p):
+    """A periodic direction with num_elements == degree >= 2 is rejected (its basis functions overlap themselves and
+    the projections are wrong, e.g. the interpolant of 1 was 1.2 for 3 cubic elements); with num_elements == degree + 1
+    the interpolant of a constant is exact."""
+    import numpy as np
+    from maybempi import MPI
+
+    from struphy.feec.psydac_derham import Derham
+    from struphy.io.options import DerhamOptions
+    from struphy.topology.grids import TensorProductGrid
+
+    with pytest.raises(ValueError, match="periodic splines need num_elements >= degree"):
+        Derham(TensorProductGrid(num_elements=(8, p, 1)), DerhamOptions(degree=(3, p, 1)), comm=MPI.COMM_WORLD)
+
+    derham = Derham(TensorProductGrid(num_elements=(8, p + 1, 1)), DerhamOptions(degree=(3, p, 1)), comm=MPI.COMM_WORLD)
+    # the entries owned by this process (toarray fills those of the other processes with zeros)
+    coeffs = derham.projectors["0"](lambda e1, e2, e3: 1.0 + 0.0 * e1).toarray_local()
+    assert np.allclose(coeffs, 1.0)

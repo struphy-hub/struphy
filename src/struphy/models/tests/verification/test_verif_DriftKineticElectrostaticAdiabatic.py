@@ -47,5 +47,13 @@ def test_slab_itg(time_stepping):
 
     t, amp, omega_ref = run_slab_itg(model, dt=5.0, n_steps=240)
     omega = fit_growth(t, amp, (400.0, 1200.0))
+    from maybempi import MPI
+
+    if MPI.COMM_WORLD.Get_rank() == 0:
+        print(
+            f"\nslab ITG: omega = {omega.real:.4e} + {omega.imag:.4e} i, reference {omega_ref.real:.4e} + "
+            f"{omega_ref.imag:.4e} i (omega_r {omega.real / omega_ref.real - 1:+.1%}, gamma "
+            f"{omega.imag / omega_ref.imag - 1:+.1%})"
+        )
     assert abs(omega.imag / omega_ref.imag - 1.0) < 0.20, (omega, omega_ref)
     assert abs(omega.real / omega_ref.real - 1.0) < 0.30, (omega, omega_ref)

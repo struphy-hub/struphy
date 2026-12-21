@@ -654,6 +654,18 @@ class Derham:
         self._spl_kind = tuple(self._spl_kind)
         self._dirichlet_bc = tuple(tuple(b) for b in self._dirichlet_bc)
 
+        # periodic splines need more elements than the degree: with num_elements == degree >= 2 each basis function
+        # (support degree + 1 elements) overlaps itself and the projections are wrong (e.g. the interpolant of 1 is 1.2
+        # for 3 cubic elements); num_elements < degree is rejected by the domain decomposition, 1 element of degree 1
+        # (an ignorable direction) is fine
+        for d, (periodic, n_el, p) in enumerate(zip(self._spl_kind, num_elements, degree)):
+            if periodic and p >= 2 and n_el <= p:
+                raise ValueError(
+                    f"Direction {d + 1} is periodic with {n_el} element(s) of degree {p}: periodic splines need "
+                    f"num_elements >= degree + 1 = {p + 1} (or degree 1 with any number of elements). Increase "
+                    "num_elements or lower the degree in this direction."
+                )
+
         # quadrature points: default degree + 1 for exact integration of degree 2p+1 polynomials
         if nquads is None:
             self._nquads = tuple([pi + 1 for pi in degree])

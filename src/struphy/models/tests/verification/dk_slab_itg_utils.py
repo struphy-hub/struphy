@@ -34,8 +34,8 @@ electrons, quasi-neutrality is the ODE
 
 :class:`SlabITGEigen` discretizes it with second-order finite differences and finds :math:`\omega` from
 :math:`\det A(\omega) = 0` (Muller's method on :math:`1/(s^\top A(\omega)^{-1} s)`). This is exact for the
-linearized models: no FLR, no magnetic drifts. (The simulations reproduce the growth rate to a few percent but
-give a frequency about 20 % lower, independently of resolution, time step and scheme: open, 2026-12.)
+linearized models: no FLR, no magnetic drifts. (The frequency of earlier runs was about 20 % too low because of
+grids with 3 cubic elements in the periodic y direction, whose projections are wrong; such grids are now rejected.)
 """
 
 from dataclasses import dataclass
@@ -299,7 +299,7 @@ def run_slab_itg(
     ky: float = TEST_KY,
     kz: float = TEST_KZ,
     guess: complex = TEST_GUESS,
-    num_elements=(16, 3, 4),
+    num_elements=(16, 4, 4),
     ppc: int = 100,
     amp: float = 1e-5,
 ):

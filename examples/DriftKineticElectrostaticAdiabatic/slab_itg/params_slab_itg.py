@@ -23,8 +23,9 @@ exact for the linearized model).
 Setup. Walls at x = 0 and Lx = 20 rho_i (phi = 0, markers removed), periodic in y and z with one wavelength of the
 mode each, k_y rho_i = 0.3, k_par rho_i = 3.5e-3 (near the maximum growth), epsilon = 1 (lengths in rho_i, times
 in 1/Omega_ci). Profiles ln n = g(x), ln T = eta g(x) with g = -(w/L_n) tanh((x - Lx/2)/w), rho_i/L_n = 0.05,
-eta = 3.14, w = Lx/4. Grid 16 x 3 x 8 cubic elements (3 elements per wavelength in y, enough for B0 = e_z; a B0
-tilted against the grid needs more, since k_par = k_y sin(th) + k_z cos(th) is then a near cancellation), 100
+eta = 3.14, w = Lx/4. Grid 16 x 4 x 8 cubic elements (4 elements per wavelength in y, enough for B0 = e_z; periodic
+directions need at least degree + 1 elements; a B0 tilted against the grid needs more, since
+k_par = k_y sin(th) + k_z cos(th) is then a near cancellation), 100
 markers per cell (Sobol), control variate, time step dt = 2, time stepping "frozen" (explicit pushers; --time-stepping
 split or rk4 for the energy-conserving schemes).
 
@@ -35,8 +36,9 @@ the mode at saturation and no linear growth is seen. Growth-rate runs must start
 Expected result. Reference omega = -2.00e-3 + 1.21e-3 i Omega_ci (ion diamagnetic direction). After a transient
 (t < 1000; it beats with a weakly damped drift wave of the electron direction) the projection of phi on the
 eigenfunction grows over about e^5 at the reference rate (measured: -2 %), saturates near t = 7500 and stays
-saturated until Tend = 12000. The measured frequency is about 24 % below the reference on this grid (open point).
-Runtime about 35 min on 4 cores.
+saturated until Tend = 12000. (With 3 elements in y, i.e. as many as the spline degree, the projections in the
+periodic y direction were wrong: |B0| was projected as 1.2, the parallel motion of the guiding centers was 5/6 too
+slow and the frequency about 30 % too low; such grids are now rejected.)
 
 References:
 - B. Coppi, M. N. Rosenbluth and R. Z. Sagdeev, "Instabilities due to temperature gradients in complex magnetic
@@ -59,7 +61,7 @@ parser.add_argument(
     help="Folder in which the output folder is created (default: beside this file).",
 )
 parser.add_argument("--sim-folder", default="sim_1", help="Name of the output folder.")
-parser.add_argument("--num-elements", type=int, nargs=3, default=[16, 3, 8], help="Number of elements per direction.")
+parser.add_argument("--num-elements", type=int, nargs=3, default=[16, 4, 8], help="Number of elements per direction.")
 parser.add_argument("--ppc", type=int, default=100, help="Markers per cell.")
 parser.add_argument(
     "--time-stepping", default="frozen", choices=("frozen", "split", "rk4"), help="Time stepping of the model."
@@ -68,12 +70,12 @@ parser.add_argument("--tend", type=float, default=12000.0, help="End time (1/Ome
 parser.add_argument(
     "--test-run",
     action="store_true",
-    help="Small resolution (num_elements = [8, 3, 4]), few markers and three saved time steps, for the tests "
+    help="Small resolution (num_elements = [8, 4, 4]), few markers and three saved time steps, for the tests "
     "(test_examples.py).",
 )
 args, _ = parser.parse_known_args()
 if args.test_run:
-    args.num_elements = [8, 3, 4]
+    args.num_elements = [8, 4, 4]
     args.ppc = 5
 
 import logging
