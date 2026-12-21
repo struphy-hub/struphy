@@ -8,14 +8,14 @@ from struphy.models.curl_curl import CurlCurl
 from struphy.models.deterministic_particle_diffusion import (
     DeterministicParticleDiffusion,
 )
+from struphy.models.drift_kinetic_ampere import DriftKineticAmpere
+from struphy.models.drift_kinetic_ampere_adiabatic import DriftKineticAmpereAdiabatic
+from struphy.models.drift_kinetic_ampere_two_species import DriftKineticAmpereTwoSpecies
 from struphy.models.drift_kinetic_electromagnetic_two_species import DriftKineticElectromagneticTwoSpecies
 from struphy.models.drift_kinetic_electrostatic_adiabatic import (
     DriftKineticElectrostaticAdiabatic,
 )
 from struphy.models.drift_kinetic_electrostatic_two_species import DriftKineticElectrostaticTwoSpecies
-from struphy.models.drift_kinetic_ampere import DriftKineticAmpere
-from struphy.models.drift_kinetic_ampere_adiabatic import DriftKineticAmpereAdiabatic
-from struphy.models.drift_kinetic_ampere_two_species import DriftKineticAmpereTwoSpecies
 from struphy.models.drift_kinetic_maxwell import DriftKineticMaxwell
 from struphy.models.drift_kinetic_maxwell_two_species import DriftKineticMaxwellTwoSpecies
 from struphy.models.euler_sph import EulerSPH

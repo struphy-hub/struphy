@@ -147,7 +147,14 @@ class DriftKineticAmpere(GuidingCenter):
         potential from the quasi-neutrality equation with the polarization of the coupling step (``alpha_par``),
         and :math:`\\mathbf E = -\\nabla \\phi`: Ampère's law in weak gradient form conserves the quasi-neutrality
         residual (charge continuity), so the initial state must satisfy it. An initial ``e_field`` or ``phi`` of the
-        parameter file is replaced.
+        parameter file is replaced. The field filter of the coupling step (``filter_params``) is applied to the
+        charge deposits (not to the neutralizing background of full-f deposits), which removes their noise in the
+        filtered modes; the coupling step projects the initial potential and field onto the range of the filter in
+        its first ``prepare_time_step``. With kinetic electrons and ``alpha_par=0`` the quasi-neutrality operator is
+        singular for the potentials that vary only along :math:`\\mathbf b_0` (:math:`k_\\perp = 0`): there the
+        marker noise of the deposits has no solution and the solver stalls, unless a filter
+        (``use_filter="fourier_mask"`` with ``k_perp_min``, slab with uniform :math:`\\mathbf B_0`) removes these
+        modes (with backgrounds that are quasi-neutral or constant along :math:`\\mathbf b_0`).
 
         :meta private:
         """
@@ -167,10 +174,14 @@ class DriftKineticAmpere(GuidingCenter):
         )
         from struphy.linear_algebra.solver import SolverParameters
 
+        coupling_opts = self.propagators.coupling.options
+        fp = coupling_opts.filter_params
+        filter_params = None if fp is None or fp.use_filter is None else {r.pic_variable: fp for r in rho}
         self.initial_qn.options = GyrokineticPoissonSolve.Options(
             which_geometry=None,
-            alpha_par=self.propagators.coupling.options.alpha_par,
+            alpha_par=coupling_opts.alpha_par,
             solver_params=SolverParameters(tol=1e-12, maxiter=3000),
+            filter_params=filter_params,
         )
         self.initial_qn.variables.phi = self.em_fields.phi
         self.initial_qn.allocate()

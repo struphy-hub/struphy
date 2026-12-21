@@ -12,6 +12,9 @@ For k = (kx, 0, kz) and cold species the frequency is
 
 for alpha_par = 0 the omega_H mode omega_LH kz / kx, which the quasi-neutrality formulation with explicit pushers
 cannot step at dt = 0.02 (the k_perp = 0 modes are unbounded); the implicit coupling step is stable for any dt.
+For alpha_par = 0 the quasi-neutrality operator is singular for the k_perp = 0 modes, so the marker noise in these
+modes is removed with the field filter (fourier_mask, k_perp_min = 1 < kx = 2 pi), also in the initial
+quasi-neutrality solve (without it, the initial solve stalls, and on several processes breaks down with NaN).
 
 Run it on several processes with::
 
@@ -55,6 +58,7 @@ def _field_energy_signal(alpha_par, algo, dt, n_steps):
         perturbations,
     )
     from struphy.linear_algebra.solver import SolverParameters
+    from struphy.pic.accumulation.filter import FilterParameters
 
     model = models.DriftKineticAmpereTwoSpecies(
         epsilon=EPSILON,
@@ -74,12 +78,15 @@ def _field_energy_signal(alpha_par, algo, dt, n_steps):
     )
     model.kinetic_electrons.var.add_initial_condition(maxwellians.GyroMaxwellian2D(n=(1.0, None), **cold))
     props = model.propagators
+    # alpha_par = 0: remove the k_perp = 0 modes (singular quasi-neutrality operator, see the module docstring)
+    filter_params = FilterParameters(use_filter="fourier_mask", k_perp_min=1.0) if alpha_par == 0.0 else None
     props.coupling.options = props.coupling.Options(
         lam=0.0,
         alpha_par=alpha_par,
         algo=algo,
         matrix_free=True,
         solver_params=SolverParameters(tol=1e-12, maxiter=3000),
+        filter_params=filter_params,
     )
     for push in ("push_bxe", "push_bxe_e", "push_parallel", "push_parallel_e"):
         getattr(props, push).options = getattr(props, push).Options(algo="explicit")
@@ -106,7 +113,7 @@ def _field_energy_signal(alpha_par, algo, dt, n_steps):
 def test_omega_h_mode(alpha_par, algo):
     """The frequency of the field energy (en_E ~ cos^2(omega t)) matches the omega_H mode to 2 %, with the
     Crank-Nicolson coupling (also for alpha_par = 0, the standard model) and the explicit Stoermer-Verlet coupling
-    (alpha_par = 4, omega_max = 2.4: stable at dt = 0.02); measured -0.7 %, -0.6 %, -0.7 %."""
+    (alpha_par = 4, omega_max = 2.4: stable at dt = 0.02); measured -0.7 %, +0.6 %, -0.7 %."""
     omega = _omega(alpha_par)
     t, s = _field_energy_signal(alpha_par, algo, dt=0.02, n_steps=300)
     omegas = _fit(t, s, (2 * omega,)) / 2
