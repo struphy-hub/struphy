@@ -36,9 +36,10 @@ the mode at saturation and no linear growth is seen. Growth-rate runs must start
 Expected result. Reference omega = -2.00e-3 + 1.21e-3 i Omega_ci (ion diamagnetic direction). After a transient
 (t < 1000; it beats with a weakly damped drift wave of the electron direction) the projection of phi on the
 eigenfunction grows over about e^5 near the reference (measured on 4 ranks, fit 2000-5000: omega_r -2 %,
-gamma +12 %), saturates near t = 7500 and stays saturated until Tend = 12000. Runtime about 50 min on 4 cores. (With 3 elements in y, i.e. as many as the spline degree, the projections in the
-periodic y direction were wrong: |B0| was projected as 1.2, the parallel motion of the guiding centers was 5/6 too
-slow and the frequency about 30 % too low; such grids are now rejected.)
+gamma +12 %), saturates near t = 7500 and stays saturated until Tend = 12000. Runtime about 50 min on 4 cores.
+(With 3 elements in y, i.e. as many as the spline degree, the projections in the periodic y direction were wrong:
+|B0| was projected as 1.2, the parallel motion of the guiding centers was 5/6 too slow and the frequency about 30 %
+too low; such grids are now rejected.)
 
 References:
 - B. Coppi, M. N. Rosenbluth and R. Z. Sagdeev, "Instabilities due to temperature gradients in complex magnetic

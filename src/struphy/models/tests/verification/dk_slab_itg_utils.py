@@ -223,8 +223,8 @@ def set_up_slab_itg(
     The background is the guiding-center Maxwellian n(x) M_T(x); the initial condition adds the eigenmode seed
     ``amp (n/T)(x) Re[phi_eig(x) exp(i (ky y + kz z))]`` to the density. ``amp`` must be small (about 1e-5): the
     weak-gradient ITG saturates at e phi/T of order gamma/(k_x k_y), so a large seed hides the linear phase. The
-    markers are sampled at ``vth_factor`` x the maximum thermal speed (finite weight variance) with the control variate. The
-    callables of the Maxwellian receive the logical coordinates (x = Lx eta1 in the Cuboid).
+    markers are sampled at ``vth_factor`` x the maximum thermal speed (finite weight variance) with the control
+    variate. The callables of the Maxwellian receive the logical coordinates (x = Lx eta1 in the Cuboid).
 
     Parameters
     ----------
