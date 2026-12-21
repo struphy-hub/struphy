@@ -27,6 +27,8 @@ def test_slab_itg(alpha_par):
     (alpha_par = 0, S-dae) and the regularized one (alpha_par = 1, R-cn). Measured on 2 ranks (alpha_par = 0):
     gamma -12 %, omega -19 %; the frequency offset of about -20 % is the same as in
     test_verif_DriftKineticElectrostaticAdiabatic.py (open)."""
+    from maybempi import MPI
+
     from struphy import models
     from struphy.linear_algebra.solver import SolverParameters
     from struphy.models.tests.verification.dk_slab_itg_utils import fit_growth, run_slab_itg
@@ -48,8 +50,6 @@ def test_slab_itg(alpha_par):
 
     t, amp, omega_ref = run_slab_itg(model, dt=5.0, n_steps=240)
     omega = fit_growth(t, amp, (400.0, 1200.0))
-    from maybempi import MPI
-
     if MPI.COMM_WORLD.Get_rank() == 0:
         print(
             f"\nslab ITG: omega = {omega.real:.4e} + {omega.imag:.4e} i, reference {omega_ref.real:.4e} + "

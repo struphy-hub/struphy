@@ -30,6 +30,8 @@ def test_slab_itg(time_stepping):
     The frequency is about 20 % below the reference independently of the resolution in x (32 elements: gamma
     -1.5 %, omega -19 %) and y (spline error of k_y^2 0.6 %), of the time step (dt 2.5: unchanged) and of the scheme;
     the cause is open (the reference is exact for the linearized model)."""
+    from maybempi import MPI
+
     from struphy import models
     from struphy.linear_algebra.solver import SolverParameters
     from struphy.models.tests.verification.dk_slab_itg_utils import fit_growth, run_slab_itg
@@ -47,8 +49,6 @@ def test_slab_itg(time_stepping):
 
     t, amp, omega_ref = run_slab_itg(model, dt=5.0, n_steps=240)
     omega = fit_growth(t, amp, (400.0, 1200.0))
-    from maybempi import MPI
-
     if MPI.COMM_WORLD.Get_rank() == 0:
         print(
             f"\nslab ITG: omega = {omega.real:.4e} + {omega.imag:.4e} i, reference {omega_ref.real:.4e} + "

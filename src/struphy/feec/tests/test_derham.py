@@ -189,10 +189,6 @@ def test_prepare_eval_tp_fixed_derivatives(p):
             assert xp.allclose(der, fd, rtol=0.0, atol=1e-5 * max(float(xp.max(xp.abs(fd))), 1.0))
 
 
-if __name__ == "__main__":
-    pytest.main([__file__])
-
-
 @pytest.mark.parametrize("p", [2, 3, 4])
 def test_periodic_num_elements_guard(p):
     """A periodic direction with num_elements == degree >= 2 is rejected (its basis functions overlap themselves and
@@ -212,3 +208,7 @@ def test_periodic_num_elements_guard(p):
     # the entries owned by this process (toarray fills those of the other processes with zeros)
     coeffs = derham.projectors["0"](lambda e1, e2, e3: 1.0 + 0.0 * e1).toarray_local()
     assert np.allclose(coeffs, 1.0)
+
+
+if __name__ == "__main__":
+    pytest.main([__file__])
