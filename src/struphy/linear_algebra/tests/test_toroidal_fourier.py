@@ -24,7 +24,7 @@ def _setup(polar: bool, num_elements: tuple[int, int, int]):
 
 
 @pytest.mark.parametrize("polar", [False, True])
-@pytest.mark.parametrize("num_elements", [(4, 6, 6), (8, 6, 2)])
+@pytest.mark.parametrize("num_elements", [(4, 6, 6), (8, 6, 3)])
 def test_toroidal_fourier_solver(polar, num_elements):
     """For the axisymmetric screw pinch, the solver is the exact inverse (residual on a random vector) of symmetric
     (M2, M1 + G M0 G^T, Cholesky) and of non-symmetric operators (M2 + 0.3 M2B, LU), also when the grid is decomposed
