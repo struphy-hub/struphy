@@ -14,6 +14,8 @@ from struphy.post_processing.frames import (
     _finite,
     _grid_values,
     _limits,
+    _time_decimals,
+    _time_titles,
     frame_steps,
     frames_to_video,
     saved_times,
@@ -223,6 +225,28 @@ def test_frame_helpers():
     for clim in ("global", (1.0, 0.0), np.array([1.0, 0.0]), (0.0, 1.0, 2.0)):
         with pytest.raises(ValueError):
             _check_clim(clim)
+
+
+@pytest.mark.mpi_skip
+def test_time_titles(monkeypatch):
+    """The time in the titles has a fixed width (decimals of the spacing of the saved times, padded with figure
+    spaces), so that the titles of the frames of a video do not change their width."""
+    from struphy.post_processing import frames
+
+    assert _time_decimals([0.0, 10.0, 20.0]) == 0
+    assert _time_decimals([0.0, 0.05, 0.1]) == 2
+    assert _time_decimals([0.0, 2.5]) == 1
+    assert _time_decimals([1.0]) == 0
+    times = np.arange(0.0, 12001.0, 10.0)
+    monkeypatch.setattr(frames, "saved_times", lambda out: times)
+
+    class FakeOutput:
+        time_unit = ""
+
+    titles = _time_titles(FakeOutput(), [0.0, 20.0, 6490.0, 12000.0])
+    assert titles[1] == f"t = {frames.FIGURE_SPACE * 3}20/12000"
+    assert titles[3] == "t = 12000/12000"
+    assert len({len(title) for title in titles}) == 1
 
 
 @pytest.mark.parametrize(
