@@ -67,6 +67,7 @@ parser.add_argument(
     "--time-stepping", default="frozen", choices=("frozen", "split", "rk4"), help="Time stepping of the model."
 )
 parser.add_argument("--tend", type=float, default=12000.0, help="End time (1/Omega_ci).")
+parser.add_argument("--save-step", type=int, default=5, help="Save phi every save_step time steps (videos: 1 or 2).")
 parser.add_argument(
     "--test-run",
     action="store_true",
@@ -135,8 +136,10 @@ model.kinetic_ions.var.save_data = False
 # Instance of the simulation
 # --------------------------
 
-# phi saved every 5th step, i.e. every 10 / Omega_ci (the growth time is 800 / Omega_ci)
-env = EnvironmentOptions(out_folders=args.out_folder, sim_folder=args.sim_folder, restart=False, save_step=5)
+# phi saved every 5th step by default, i.e. every 10 / Omega_ci (the growth time is 800 / Omega_ci)
+env = EnvironmentOptions(
+    out_folders=args.out_folder, sim_folder=args.sim_folder, restart=False, save_step=args.save_step
+)
 
 dt = 2.0
 # --test-run: the initial, a middle and a final saved time step
