@@ -73,6 +73,35 @@ class DriftKineticMaxwellCoupling(Propagator):
     with the total magnetic field in the first term (parallel streaming along the perturbed field lines) and the
     curvature term of the equilibrium.
 
+    **Electrostatic version** (no variable ``b``; models :class:`~struphy.models.DriftKineticAmpere`,
+    :class:`~struphy.models.DriftKineticAmpereTwoSpecies`, :class:`~struphy.models.DriftKineticAmpereAdiabatic`).
+    *Continuous problem:* :math:`\mathbf E = -\nabla \phi` with :math:`\phi \in H^1`, no :math:`\tilde{\mathbf B}`,
+    and Ampère's law in weak gradient form, i.e. tested with :math:`\mathbf F = \nabla \psi`, :math:`\psi \in H^1`
+    (with :math:`c_1 = 0`), plus with ``adiabatic_electrons=True`` (constructor argument, fixed by the model) the
+    adiabatic term :math:`\frac{c_{2} c_{3}}{Z} \int \frac{n_0}{T_0} \psi\, \partial_t \phi` on the left-hand side
+    (the time derivative of the adiabatic response :math:`\frac{1}{Z \varepsilon^2} \frac{n_0}{T_0} \phi` of
+    quasi-neutrality, times :math:`\chi = \varepsilon^2 \kappa^2`). *Semi-discrete problem:* with
+    :math:`\mathbf e = -\mathbb G \boldsymbol \phi`, :math:`\boldsymbol \phi \in \mathbb R^{N_0}`, the system below
+    multiplied by :math:`\mathbb G^\top`, :math:`(\mathbb G^\top \mathbb M_E \mathbb G + \mathbb K)
+    \dot{\boldsymbol \phi} = \sum_s c_{2,s} \mathbb G^\top (\mathbf j_s + \mathbb S_s \mathbf e)`, :math:`\mathbb K =
+    \frac{c_2 c_3}{Z} \mathbb M^0_{\textnormal{ad},T}` (:attr:`~struphy.feec.mass.WeightedMassOperators.M0ad_withT`,
+    zero without adiabatic electrons); the energy :math:`H` has the additional term :math:`\frac12
+    \boldsymbol \phi^\top \mathbb K \boldsymbol \phi` and no magnetic part. *Time discretization:* the same
+    Crank-Nicolson and Störmer-Verlet steps in weak gradient form, i.e. the Schur system
+    :math:`\big[\mathbb G^\top (\mathbb M_E + \frac{\Delta t^2}{4} \sum_s c_{2,s} c_{3,s} \mathbb A_{\parallel,s} +
+    \frac{\Delta t}{2} \sum_s c_{2,s} \mathbb S_s) \mathbb G + \mathbb K\big] \boldsymbol \phi^\textnormal{mid} =
+    (\mathbb G^\top \mathbb M_E \mathbb G + \mathbb K) \boldsymbol \phi^n + \frac{\Delta t}{2} \sum_s c_{2,s}
+    \mathbb G^\top \mathbf j_s(\mathbf V^n_s)` in :math:`V^0_h`, :math:`\boldsymbol \phi^{n+1} = 2 \boldsymbol
+    \phi^\textnormal{mid} - \boldsymbol \phi^n`, :math:`\mathbf e^{n+1} = -\mathbb G \boldsymbol \phi^{n+1}` (and
+    the kicks of ``algo="explicit"`` with :math:`\mathbb G^\top (\mathbb M_E \pm \frac{\Delta t}{4} \mathbb S)
+    \mathbb G + \mathbb K`). The preconditioner (``precond="StiffnessPreconditioner"``) is the
+    :class:`~struphy.feec.preconditioner.StiffnessPreconditioner` of :math:`\mathbb G^\top (\mathbb M_E + \frac{\Delta
+    t^2}{4} \sum_s c_{2,s} c_{3,s} \bar n_s \mathbb M^1_\parallel) \mathbb G + \mathbb K` (Dirichlet conditions
+    allowed); the filter acts on :math:`V^1_h` (particle matrices, currents) and on :math:`V^0_h`. Without
+    adiabatic electrons and for :math:`\lambda = \alpha_\parallel = 0` the potentials that vary only along
+    :math:`\mathbf b_0` are fixed by the particle matrices alone (the constraint of the quasi-neutral limit), as in the
+    electromagnetic version.
+
     **Species.** The first species (variable ``ions``) is always present; the second one (variable ``electrons``,
     e.g. kinetic electrons) is optional. With one species all sums over :math:`s` have one term. Each species has its
     own markers, accumulation, pusher and coefficients :math:`c_{2,s}`, :math:`c_{3,s}`.
@@ -198,6 +227,18 @@ class DriftKineticMaxwellCoupling(Propagator):
     full-f weights in the kinetic part) is conserved up to this noise. This also holds in the quasi-neutral limit
     :math:`\lambda = \alpha_\parallel = 0`, since the matrices stay positive (semi-)definite.
 
+    With ``exb_weights="control_variate"`` (option, needs ``matrix_free=True``) the :math:`E \times B` current
+    matrix is split as :math:`\mathbb S_s = \mathbb S^{(0)}_s + \sum_{p \in s} \delta w_p S_p`: the background part
+    is the expectation of the marker sum over the analytical background :math:`f_{0,s}`, the antisymmetric mass matrix
+    :math:`\mathbf f^\top \mathbb S^{(0)}_s \mathbf e = \int m_s\, \epsilon_{ijk} F_i E_j \hat b^1_{0,k}
+    \,\textrm d \boldsymbol \eta` (covariant components, no metric factor) with the moment :math:`m_s = \iint f_{0,s}
+    \frac{B_0}{B^*_\parallel} \,\textrm d v_\parallel \textrm d \mu` (equilibrium :math:`B^*_\parallel`;
+    :math:`n_s/|\mathbf B_0|` without curvature, else a Gauss-Hermite average over :math:`v_\parallel`), assembled
+    once; the markers carry only :math:`\delta f`. This removes the Monte-Carlo noise of the background from the
+    :math:`E \times B` current, e.g. from the drift-wave and ITG drive :math:`\mathbf v_E \cdot \nabla n_0` (with
+    full-f weights its gradient is that of a noisy density). :math:`\mathbb S_s` stays antisymmetric, so the energy
+    is conserved as before; :math:`\mathbb A_{\parallel,s}` keeps the full-f weights (positive semi-definite).
+
     ``algo="explicit"``: Störmer-Verlet (kick-drift-kick), with :math:`\mathbf a_p` and :math:`\mathbb S_s` evaluated
     at the beginning of the step; it needs a regular :math:`\mathbb M_E` (:math:`\lambda > 0` or
     :math:`\alpha_\parallel > 0`). With :math:`\mathbf r(\mathbf b, \mathbf V) = c_1\, \mathbb C^\top \mathbb M_2
@@ -313,7 +354,11 @@ class DriftKineticMaxwellCoupling(Propagator):
         e : FEECVariable
             Electric-field variable in ``"Hcurl"`` space.
         b : FEECVariable
-            Magnetic-field perturbation in ``"Hdiv"`` space.
+            Magnetic-field perturbation in ``"Hdiv"`` space (electromagnetic version). Without it the propagator is
+            electrostatic (see the class docstring) and needs ``phi``.
+        phi : FEECVariable
+            Electrostatic potential in ``"H1"`` space (electrostatic version: :math:`\\mathbf e = -\\mathbb G
+            \\boldsymbol \\phi`).
         ions : PICVariable
             Guiding-center particle variable in ``"Particles5D"`` space.
         electrons : PICVariable
@@ -325,6 +370,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         def __init__(self):
             self._e: FEECVariable = None
             self._b: FEECVariable = None
+            self._phi: FEECVariable = None
             self._ions: PICVariable = None
             self._electrons: PICVariable = None
 
@@ -349,6 +395,16 @@ class DriftKineticMaxwellCoupling(Propagator):
             self._b = new
 
         @property
+        def phi(self) -> FEECVariable:
+            return self._phi
+
+        @phi.setter
+        def phi(self, new):
+            assert isinstance(new, FEECVariable)
+            assert new.space == "H1"
+            self._phi = new
+
+        @property
         def ions(self) -> PICVariable:
             return self._ions
 
@@ -368,8 +424,9 @@ class DriftKineticMaxwellCoupling(Propagator):
             assert new.space == "Particles5D"
             self._electrons = new
 
-    def __init__(self):
+    def __init__(self, adiabatic_electrons: bool = False):
         self.variables = self.Variables()
+        self.adiabatic_electrons = adiabatic_electrons
 
     @dataclass(repr=False)
     class Options(OptionsBase):
@@ -415,6 +472,15 @@ class DriftKineticMaxwellCoupling(Propagator):
             Include the :math:`E \times B` current (antisymmetric operator :math:`\mathbb S`). The Schur system is then
             non-symmetric and needs a general solver. Switch it off if the :math:`E \times B` current is compensated
             (e.g. by other species).
+
+        exb_weights : {"full_f", "control_variate"}, default="full_f"
+            Weights of the :math:`E \times B` current matrix :math:`\mathbb S_s`. ``"full_f"``: the initial full-f
+            weights :math:`w_{p0}` (the background density enters through the markers, with its Monte-Carlo noise).
+            ``"control_variate"``: :math:`\mathbb S_s = \mathbb S^{(0)}_s + \sum_p \delta w_p S_p`, the background part
+            from the analytical :math:`f_{0,s}` (see the class docstring) plus the markers with the control-variate
+            weights; removes the background noise of the :math:`E \times B` current, e.g. of the drift-wave and ITG drive
+            :math:`\mathbf v_E \cdot \nabla n_0`. Needs ``exb_current=True``, ``matrix_free=True`` and the control
+            variate for all species. The energy is conserved as before (:math:`\mathbb S` stays antisymmetric).
 
         solver : OptsSolver, default="pbicgstab"
             Iterative solver of the Schur system, passed to ``feectools.linalg.solvers.inverse``. The symmetric
@@ -493,6 +559,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         # specific literals
         OptsSolver = Literal["pbicgstab", "bicgstab", "gmres", "pcg", "cg", "fcg", "fgmres"]
         OptsAlgo = Literal["implicit", "explicit"]
+        OptsExbWeights = Literal["full_f", "control_variate"]
         OptsPrecond = Literal[
             "StiffnessPreconditioner",
             "ParallelCorrection",
@@ -508,6 +575,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         c2: float = None
         c3: float = None
         exb_current: bool = True
+        exb_weights: OptsExbWeights = "full_f"
         solver: OptsSolver = "pbicgstab"
         precond: OptsPrecond = "StiffnessPreconditioner"
         solver_params: SolverParameters = None
@@ -524,6 +592,11 @@ class DriftKineticMaxwellCoupling(Propagator):
             self.filter_params = as_filter_params(self.filter_params)
             check_option(self.solver, self.OptsSolver)
             check_option(self.algo, self.OptsAlgo)
+            check_option(self.exb_weights, self.OptsExbWeights)
+            if self.exb_weights == "control_variate":
+                assert self.exb_current and self.matrix_free, (
+                    'exb_weights="control_variate" needs exb_current=True and matrix_free=True.'
+                )
             if self.algo == "explicit":
                 if self.filter_params is not None and self.filter_params.use_filter is not None:
                     raise NotImplementedError(
@@ -601,6 +674,19 @@ class DriftKineticMaxwellCoupling(Propagator):
         if self.variables.electrons is not None:
             species_vars.append(self.variables.electrons)
         self._species_vars = species_vars
+        # electromagnetic (with b) or electrostatic (no b: Ampere's law in weak gradient form for phi, e = -G phi)
+        self._em = self.variables.b is not None
+        if not self._em:
+            assert self.variables.phi is not None and self.variables.e is not None, (
+                "DriftKineticMaxwellCoupling without b (electrostatic) needs the variables phi and e."
+            )
+            assert self.options.precond in ("StiffnessPreconditioner", None), (
+                "The electrostatic DriftKineticMaxwellCoupling supports precond='StiffnessPreconditioner' or None."
+            )
+        if self.adiabatic_electrons:
+            assert not self._em and len(species_vars) == 1, (
+                "adiabatic_electrons=True needs the electrostatic version (no b) with one kinetic species."
+            )
         if len(species_vars) > 1:
             assert self.options.c2 is None and self.options.c3 is None, (
                 "DriftKineticMaxwellCoupling with two species: c2 and c3 are taken from the equation parameters of "
@@ -639,8 +725,18 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._alpha_par = self.options.alpha_par if self._chi > 0.0 else 0.0
         if self.options.alpha_par > 0.0 and self._chi == 0.0:
             logger.warning("DriftKineticMaxwellCoupling: alpha_par has no effect without polarization (chi=0).")
-        # M_E regular: e has an evolution equation in all directions (no constraint for lam = 0)
-        self._regular = self._lam2 > 0.0 or self._alpha_par > 0.0
+        # adiabatic electrons (electrostatic): K = (c2 c3 / Z) M0ad_withT, the adiabatic term (1/(Z eps^2)) n0/T0 of the
+        # quasi-neutrality equation times chi = (eps kappa)^2
+        self._c_ad = 0.0
+        if self.adiabatic_electrons:
+            eq_i = self.variables.ions.species.equation_params
+            z_i = self.variables.ions.species.charge_number
+            c2_i = eq_i.kappa**2 * eq_i.epsilon if self.options.c2 is None else self.options.c2
+            c3_i = 1.0 / eq_i.epsilon if self.options.c3 is None else self.options.c3
+            self._c_ad = c2_i * c3_i / z_i
+        # M_E regular: e has an evolution equation in all directions (no constraint for lam = 0); electrostatic: also
+        # with the adiabatic term
+        self._regular = self._lam2 > 0.0 or self._alpha_par > 0.0 or self._c_ad > 0.0
         self._algo = self.options.algo
         if self._algo == "explicit":
             assert self._regular, (
@@ -683,6 +779,18 @@ class DriftKineticMaxwellCoupling(Propagator):
             self._curl_unit_b_dot_b0._data,
         )
 
+        # control variate of the E x B current: the S fillings with delta w (kernel flag), the background as FEEC matrix
+        self._exb_cv = self.options.exb_weights == "control_variate"
+        if self._exb_cv:
+            # (also for options restored from metadata, set field by field without __post_init__)
+            assert self.options.exb_current and self.options.matrix_free, (
+                'exb_weights="control_variate" needs exb_current=True and matrix_free=True.'
+            )
+            for var in species_vars:
+                assert var.species.weights_params.control_variate, (
+                    'exb_weights="control_variate" needs the control variate (WeightsParameters) for all species.'
+                )
+
         # accumulation of A_par and S (assembled, or matrix-free) and the vector j, per species
         assert xp.get_backend() != "cupy", "DriftKineticMaxwellCoupling has no CUDA kernels yet."
         self._matrix_free = self.options.matrix_free
@@ -700,7 +808,7 @@ class DriftKineticMaxwellCoupling(Propagator):
                 column = particles.args_markers.first_free_idx
                 assert particles.n_cols_aux >= 7, "matrix_free needs 7 free (auxiliary) marker columns."
                 self._args_accum_pres.append((eps_s,))
-                self._args_accum_posts.append(args_fields + args_unit_b + args_b_par + (column,))
+                self._args_accum_posts.append(args_fields + args_unit_b + args_b_par + (column, int(self._exb_cv)))
                 self._accums.append(
                     AccumulatorVector(
                         particles,
@@ -761,7 +869,8 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._M1 = self.mass_ops.M1
         self._M2 = self.mass_ops.M2
         self._curl = self.derham.curl
-        self._curl_curl = self._curl.T @ self._M2 @ self._curl
+        self._curl_curl = self._curl.T @ self._M2 @ self._curl if self._em else None
+        self._grad = self.derham.grad
         # polarization chi (M1gyro + alpha_par M1para_MHDeq); for alpha_par = 1 the single matrix M1_MHDeq
         if self._alpha_par == 0.0:
             M_pol = self.mass_ops.M1gyro
@@ -778,6 +887,8 @@ class DriftKineticMaxwellCoupling(Propagator):
         # M_E for applying it (one fused mass matrix instead of one per term); the preconditioners read the weights of
         # the terms of self._ME
         self._ME_apply = fused_mass_operator(self._ME, name="M_E")
+        # electrostatic: the adiabatic term K (V0) and the filter on V0
+        self._K = self._c_ad * self.mass_ops.M0ad_withT if self._c_ad > 0.0 else None
 
         # reference density for the stiffness preconditioner, per species: density average of the parallel particle
         # matrix
@@ -806,7 +917,8 @@ class DriftKineticMaxwellCoupling(Propagator):
             # also for options restored from metadata (set field by field, without __post_init__)
             raise NotImplementedError('filter_params with algo="explicit" is not supported; use algo="implicit".')
         self._filter = AccumFilter(fp, self.derham, "Hcurl") if fp is not None else None
-        self._filter_b = AccumFilter(fp, self.derham, "Hdiv") if fp is not None else None
+        self._filter_b = AccumFilter(fp, self.derham, "Hdiv") if (fp is not None and self._em) else None
+        self._filter_0 = AccumFilter(fp, self.derham, "H1") if (fp is not None and not self._em) else None
         # the initial e and b are filtered once (first prepare_time_step): the filtered steps keep them there
         self._initial_filtered = False
         if self._filter is not None:
@@ -819,6 +931,14 @@ class DriftKineticMaxwellCoupling(Propagator):
                 self._A_lams = [FilteredOperator(A, self._filter) for A in self._A_lams]
                 self._A_pars = self._A_lams
                 self._A_lam = self._A_lams[0]
+
+        # E x B current with control variate: S_s = S0_s + sum_p delta w_p S_p (background from the analytical f0)
+        self._S0s = None
+        if self._exb_cv:
+            self._S0s = [self._background_exb_matrix(var) for var in species_vars]
+            S0s = self._S0s if self._filter is None else [FilteredOperator(S0, self._filter) for S0 in self._S0s]
+            self._Ss = [S0 + S for S0, S in zip(S0s, self._Ss)]
+            self._S = self._Ss[0]
 
         # preconditioner (the stiffness preconditioner depends on dt and is built in prepare_time_step)
         self._precond = self.options.precond
@@ -851,13 +971,20 @@ class DriftKineticMaxwellCoupling(Propagator):
 
         # buffers in the spaces of e and b (polar with polar splines)
         e_space = self.variables.e.spline.vector.space
-        b_space = self.variables.b.spline.vector.space
         self._e_mid = e_space.zeros()
         self._e_new = e_space.zeros()
         self._e_rhs = e_space.zeros()
         self._e_tmp = e_space.zeros()
-        self._b_new = b_space.zeros()
-        self._b_tmp = b_space.zeros()
+        if self._em:
+            b_space = self.variables.b.spline.vector.space
+            self._b_new = b_space.zeros()
+            self._b_tmp = b_space.zeros()
+        else:
+            v0 = self.variables.phi.spline.vector.space
+            self._phi_mid = v0.zeros()
+            self._phi_new = v0.zeros()
+            self._phi_rhs = v0.zeros()
+            self._phi_tmp = v0.zeros()
         if self._algo == "explicit":
             self._j_news = [e_space.zeros() for _ in species_vars]
             self._e_tmp2 = e_space.zeros()
@@ -894,9 +1021,73 @@ class DriftKineticMaxwellCoupling(Propagator):
             )
         self._pusher = self._pushers[0]
 
+    def _background_exb_moment(self, var):
+        r"""The moment :math:`m_s(\boldsymbol \eta) = \iint f_{0,s} \frac{B_0}{B^*_{\parallel,s}} \,\textrm d
+        v_\parallel \textrm d \mu` of the analytical background of species ``var`` (a
+        :class:`~struphy.kinetic_background.maxwellians.GyroMaxwellian2D`), with the equilibrium
+        :math:`B^*_{\parallel,s} = |\mathbf B_0| + \varepsilon_s v_\parallel (\nabla \times \mathbf b_0) \cdot
+        \mathbf b_0`: the :math:`\mu` integral is exact, :math:`m_s = n \langle 1/B^*_{\parallel,s} \rangle` with the
+        Maxwellian average over :math:`v_\parallel` (Gauss-Hermite, 16 points); without curvature
+        (:math:`(\nabla \times \mathbf b_0) \cdot \mathbf b_0 = 0` at the evaluation points) directly
+        :math:`n/|\mathbf B_0|`, without quadrature. Returns a callable of the logical coordinates (any array
+        shape)."""
+        from struphy.kinetic_background.maxwellians import GyroMaxwellian2D
+
+        f0 = var.particles.f0
+        assert isinstance(f0, GyroMaxwellian2D), (
+            f'exb_weights="control_variate" needs a GyroMaxwellian2D background, got {type(f0).__name__}.'
+        )
+        eq = self.mass_ops.eq_mhd
+        eps_s = var.species.equation_params.epsilon
+        nodes, gh_weights = xp.polynomial.hermite.hermgauss(16)
+
+        def moment(*etas):
+            shape = xp.shape(etas[0])
+            flat = [xp.ravel(xp.asarray(e) * xp.ones(shape)) for e in etas]
+            n = xp.asarray(f0.n(*flat))
+            u_par = xp.asarray(f0.u(*flat)[0])
+            vth_par = xp.asarray(f0.vth(*flat)[0])
+            abs_b = xp.ravel(xp.asarray(eq.absB0(*etas)) * xp.ones(shape))
+            curv = xp.ravel(xp.asarray(eq.curl_unit_b_dot_b0(*etas)) * xp.ones(shape))
+            if xp.all(xp.abs(eps_s * curv) <= 1e-14 * abs_b):
+                # no curvature (e.g. a slab): B*_par = |B0|, the moment is n / |B0| (no quadrature)
+                return xp.reshape(n / abs_b, shape)
+            avg = xp.zeros_like(abs_b)
+            for x, w in zip(nodes, gh_weights):
+                avg += w / (abs_b + eps_s * curv * (u_par + xp.sqrt(2.0) * vth_par * x))
+            return xp.reshape(n * avg / xp.sqrt(xp.pi), shape)
+
+        return moment
+
+    def _background_exb_matrix(self, var):
+        r"""Background part :math:`\mathbb S^{(0)}_s` of the :math:`E \times B` current matrix: the antisymmetric mass
+        matrix on :math:`V^1_h` with the weight :math:`m_s \epsilon_{ijk} \hat b^1_{0,k}` (covariant components of
+        :math:`\mathbf b_0`, no metric factor), :math:`\mathbf f^\top \mathbb S^{(0)}_s \mathbf e = \int m_s\,
+        \mathbf F \cdot (\mathbf E \times \mathbf b_0) \,\textrm d \mathbf x`, the expectation of the marker sum
+        :math:`\sum_p w_{p0} S_p` over the background :math:`f_{0,s}` (assembled once)."""
+        m = self._background_exb_moment(var)
+        eq = self.mass_ops.eq_mhd
+
+        def entry(sign, k):
+            return lambda *e: sign * m(*e) * eq.unit_b1(*e)[k]
+
+        weights = [
+            [None, entry(1.0, 2), entry(-1.0, 1)],
+            [entry(-1.0, 2), None, entry(1.0, 0)],
+            [entry(1.0, 1), entry(-1.0, 0), None],
+        ]
+        name = f"S0_exb_{var.species.__class__.__name__}"
+        return self.mass_ops.create_weighted_mass("Hcurl", "Hcurl", weights=weights, name=name, assemble=True)
+
     def _update_b_star(self):
         """Total magnetic field B0 + b (2-form, in B*) and parallel field b0 . (B0 + b) (0-form, in B*_parallel) in the
-        tensor-product spaces."""
+        tensor-product spaces (electrostatic: B0 and |B0|)."""
+        if not self._em:
+            self._b2_eq.copy(out=self._b2)
+            self._b2.update_ghost_regions()
+            self._absB0.copy(out=self._B_dot_b)
+            self._B_dot_b.update_ghost_regions()
+            return
         b = self.variables.b.spline.vector
         b2 = self._E2T.dot(b, out=self._b2)
         b2 += self._b2_eq
@@ -923,6 +1114,9 @@ class DriftKineticMaxwellCoupling(Propagator):
         changes. The particle matrices enter by reference (assembled, or matrix-free reading the fillings stored in
         the markers), so they are updated by the accumulation in every step. For ``lam=0`` (and
         ``initial_projection``), the first call also projects the state onto the constraint."""
+        if not self._em:
+            self._prepare_time_step_es(dt)
+            return
         if getattr(self, "_filter", None) is not None and not self._initial_filtered:
             # the state in the range of the filter (else the removed modes of e would flip sign every step)
             self._filter(self.variables.e.spline.vector)
@@ -996,6 +1190,89 @@ class DriftKineticMaxwellCoupling(Propagator):
             self._project_onto_constraint(dt)
             self._projected = True
 
+    def _set_e_from_phi(self, phi, out):
+        """out = -G phi (with updated ghost regions; collective)."""
+        out = self._grad.dot(phi, out=out)
+        out *= -1.0
+        out.update_ghost_regions()
+        return out
+
+    def _es_precond(self, mid):
+        """Stiffness preconditioner of G^T mid G (+ K) in V0 (electrostatic version); without adiabatic term sigma only
+        regularizes it (constants in the kernel, or Dirichlet walls)."""
+        if self._precond is None:
+            return None
+        if self._K is not None:
+            sigma, stab = self._c_ad, "M0ad_withT"
+        else:
+            sigma, stab = 1e-4, None
+        return preconditioner.StiffnessPreconditioner(self.mass_ops, "grad", sigma=sigma, mid=mid, stab=stab)
+
+    def _prepare_time_step_es(self, dt: float):
+        """Electrostatic version of :meth:`prepare_time_step`: the operators of the implicit (or explicit) step in
+        V0, G^T (...) G (+ K), their preconditioner and solver."""
+        phi = self.variables.phi.spline.vector
+        if not self._initial_filtered:
+            # the state in the range of the filter, and e = -G phi
+            if self._filter_0 is not None:
+                self._filter_0(phi)
+            self._set_e_from_phi(phi, self.variables.e.spline.vector)
+            self._initial_filtered = True
+        if dt == self._schur_dt:
+            return
+        G = self._grad
+        kwargs = dict(self._solver_kwargs)
+
+        if self._algo == "explicit":
+            kick = self._ME_apply
+            kick_rhs = self._ME_apply
+            if self._exb:
+                for c2, S in zip(self._c2s, self._Ss):
+                    kick = kick + (dt * c2 / 4) * S
+                    kick_rhs = kick_rhs - (dt * c2 / 4) * S
+            op, rhs_op = G.T @ kick @ G, G.T @ kick_rhs @ G
+            if self._K is not None:
+                op, rhs_op = op + self._K, rhs_op + self._K
+            self._kick_rhs_op0 = rhs_op
+            pc = self._es_precond(self._ME)
+            if pc is not None:
+                kwargs["pc"] = pc
+            self._solver = inverse(op, "pbicgstab" if self._exb else "pcg", **kwargs)
+            self._skews = [0.0] * len(self._species_vars)
+            self._schur_dt = dt
+            return
+
+        schur = self._ME_apply
+        if self._matrix_free:
+            for c2, c3, A_par, S in zip(self._c2s, self._c3s, self._A_pars, self._Ss):
+                schur = schur + (dt**2 * c2 * c3 / 4) * A_par
+                if self._exb:
+                    schur = schur + (dt * c2 / 2) * S
+        else:
+            self._skews = [2.0 / (dt * c3) if self._exb else 0.0 for c3 in self._c3s]
+            for c2, c3, A_lam in zip(self._c2s, self._c3s, self._A_lams):
+                schur = schur + (dt**2 * c2 * c3 / 4) * A_lam
+        op = G.T @ schur @ G
+        if self._K is not None:
+            op = op + self._K
+        stab_coeff = sum(dt**2 * c2 * c3 * n_ref / 4 for c2, c3, n_ref in zip(self._c2s, self._c3s, self._n_refs))
+        pc = self._es_precond(self._ME + stab_coeff * self.mass_ops.M1para)
+        if pc is not None:
+            kwargs["pc"] = pc
+        if self._filter_0 is not None:
+            # solve in the range of the filter, with the regular FEEC analog on the removed modes
+            complement = G.T @ (self._ME_apply + stab_coeff * self.mass_ops.M1para) @ G
+            if self._K is not None:
+                complement = complement + self._K
+            op = ProjectedOperator(op, self._filter_0, complement)
+        self._solver = inverse(op, self.options.solver, **kwargs)
+        self._schur_dt = dt
+
+        # lam = alpha_par = 0 without adiabatic term: consistent initial velocities (as in the electromagnetic version)
+        if not self._regular and self.options.initial_projection and not self._projected:
+            self._project_onto_constraint(dt)
+            self._projected = True
+
     def _setup_parallel_correction(self):
         """The map Pi: psi -> Pi^1(psi b0) from V0 to V1 of the parallel correction and the Kronecker approximations of
         Pi and of the gradient (they do not depend on dt)."""
@@ -1041,13 +1318,19 @@ class DriftKineticMaxwellCoupling(Propagator):
         |B_0|(\boldsymbol \eta_p))` (initial full-f weights, also with the control variate) of the energy
         :meth:`energy` (summed over all MPI ranks; a collective operation)."""
         e = self.variables.e.spline.vector
-        b = self.variables.b.spline.vector
+        b = self.variables.b.spline.vector if self._em else None
 
         energy_f = 0.0
         for var, c2, c3 in zip(self._species_vars, self._c2s, self._c3s):
             energy_f += c2 / c3 * self._kinetic_sum(var.particles)
 
         energy_e = 0.5 * e.inner(self._ME_apply.dot(e, out=self._e_tmp))
+        if not self._em:
+            # electrostatic: no magnetic energy; the adiabatic energy (1/2) phi^T K phi in the field part
+            if self._K is not None:
+                phi = self.variables.phi.spline.vector
+                energy_e += 0.5 * phi.inner(self._K.dot(phi, out=self._phi_tmp))
+            return energy_e, 0.0, energy_f
         energy_b = self._c1 / 2 * b.inner(self._M2.dot(b, out=self._b_tmp))
         return energy_e, energy_b, energy_f
 
@@ -1093,15 +1376,19 @@ class DriftKineticMaxwellCoupling(Propagator):
         """Accumulate at the current markers and solve the Schur system for the mid-point field (into ``_e_mid``,
         with updated ghost regions, which the pusher kernels read)."""
         en = self.variables.e.spline.vector
-        bn = self.variables.b.spline.vector
+        bn = self.variables.b.spline.vector if self._em else None
 
         # B*_parallel with b^n, then A_par, S (or their fillings per marker) and j of all species
         self._update_b_star()
         self._accumulate()
 
         # rhs = M_E e^n + dt/2 (c1 C^T M2 b^n - sum_s c2_s j_s)
-        rhs = self._curl.T.dot(self._M2.dot(bn, out=self._b_tmp), out=self._e_rhs)
-        rhs *= self._c1
+        if self._em:
+            rhs = self._curl.T.dot(self._M2.dot(bn, out=self._b_tmp), out=self._e_rhs)
+            rhs *= self._c1
+        else:
+            rhs = self._e_rhs
+            rhs *= 0.0
         for c2, accum in zip(self._c2s, self._accums):
             accum.vectors[0].copy(out=self._e_tmp)
             self._e_tmp *= c2
@@ -1110,6 +1397,25 @@ class DriftKineticMaxwellCoupling(Propagator):
         rhs += self._ME_apply.dot(en, out=self._e_tmp)
         if self._filter is not None:
             self._filter(rhs)
+
+        if not self._em:
+            # weak gradient form: G^T S G phi_mid (+ K phi_mid) = -G^T rhs (+ K phi^n), e_mid = -G phi_mid
+            phin = self.variables.phi.spline.vector
+            rhs0 = self._grad.T.dot(rhs, out=self._phi_rhs)
+            rhs0 *= -1.0
+            if self._K is not None:
+                rhs0 += self._K.dot(phin, out=self._phi_tmp)
+            if self._filter_0 is not None:
+                self._filter_0(rhs0)
+            phi_mid = self._solver.dot(rhs0, out=self._phi_mid)
+            if self._filter_0 is not None:
+                self._filter_0(phi_mid)
+            phi_mid.update_ghost_regions()
+            e_mid = self._set_e_from_phi(phi_mid, self._e_mid)
+            if self._e_mid_tp is not e_mid:
+                self._E1T.dot(e_mid, out=self._e_mid_tp)
+                self._e_mid_tp.update_ghost_regions()
+            return e_mid, self._solver._info
 
         e_mid = self._solver.dot(rhs, out=self._e_mid)
         if self._filter is not None:
@@ -1121,20 +1427,22 @@ class DriftKineticMaxwellCoupling(Propagator):
         return e_mid, self._solver._info
 
     def _project_onto_constraint(self, dt: float):
-        """For lam = 0: replace (b, V) by the mid-point state of one step, which satisfies the constraint of the
-        quasi-neutral limit exactly. The electric field is kept."""
-        bn = self.variables.b.spline.vector
+        """For lam = 0: replace (b, V) (electrostatic version: V) by the mid-point state of one step, which satisfies
+        the constraint of the quasi-neutral limit exactly. The electric field (and the potential) is kept."""
         e_mid, _ = self._mid_point_field(dt)
 
         # b_mid = b^n - dt/2 C e_mid, v_mid = v^n + dt/2 c3_s a_p . Lambda^1 e_mid
-        b_new = self._curl.dot(e_mid, out=self._b_new)
-        b_new *= -dt / 2
-        b_new += bn
+        if self._em:
+            bn = self.variables.b.spline.vector
+            b_new = self._curl.dot(e_mid, out=self._b_new)
+            b_new *= -dt / 2
+            b_new += bn
         for pusher in self._pushers:
             pusher(dt / 2)
         # control variate: weights of the projected velocities (else the next step sees a stale current)
         self._update_weights()
-        self.update_feec_variables(b=b_new)
+        if self._em:
+            self.update_feec_variables(b=b_new)
         logger.info("DriftKineticMaxwellCoupling: projected the initial state onto the constraint (lam = 0).")
 
     def _kick(self, dt: float, e_in, b, js, out):
@@ -1191,6 +1499,69 @@ class DriftKineticMaxwellCoupling(Propagator):
         info["success"] = info_1["success"] and info_2["success"]
         return e_new, b_new, info
 
+    def _kick_es(self, dt: float, phi_in, js, out):
+        """Half kick of the explicit scheme in weak gradient form (electrostatic):
+        (G^T (M_E + dt/4 S) G + K) out = (G^T (M_E - dt/4 S) G + K) phi_in + dt/2 G^T sum_s c2_s j_s."""
+        cj = self._e_rhs
+        cj *= 0.0
+        for c2, j in zip(self._c2s, js):
+            cj.mul_iadd(c2, j)
+        rhs0 = self._grad.T.dot(cj, out=self._phi_rhs)
+        rhs0 *= dt / 2
+        rhs0 += self._kick_rhs_op0.dot(phi_in, out=self._phi_tmp)
+        out = self._solver.dot(rhs0, out=out)
+        out.update_ghost_regions()
+        return out, dict(self._solver._info)
+
+    def _explicit_step_es(self, dt: float):
+        """Stormer-Verlet step in weak gradient form (electrostatic, algo="explicit")."""
+        phin = self.variables.phi.spline.vector
+        self._update_b_star()
+        self._accumulate()
+        js = [accum.vectors[0] for accum in self._accums]
+
+        phi_half, info_1 = self._kick_es(dt, phin, js, out=self._phi_mid)
+        e_half = self._set_e_from_phi(phi_half, self._e_mid)
+        if self._e_mid_tp is not e_half:
+            self._E1T.dot(e_half, out=self._e_mid_tp)
+            self._e_mid_tp.update_ghost_regions()
+
+        j_news = []
+        for c3, A_par, j, j_new in zip(self._c3s, self._A_pars, js, self._j_news):
+            j_new = A_par.dot(e_half, out=j_new)
+            j_new *= dt * c3
+            j_new += j
+            j_news.append(j_new)
+
+        phi_new, info_2 = self._kick_es(dt, phi_half, j_news, out=self._phi_new)
+        for pusher in self._pushers:
+            pusher(dt)
+        info = dict(info_2)
+        info["niter"] = info_1["niter"] + info_2["niter"]
+        info["success"] = info_1["success"] and info_2["success"]
+        return phi_new, info
+
+    def _call_es(self, dt):
+        """Electrostatic step: phi^{n+1}, e^{n+1} = -G phi^{n+1} and the parallel velocities (collective)."""
+        if self._algo == "explicit":
+            phi_new, info = self._explicit_step_es(dt)
+        else:
+            phin = self.variables.phi.spline.vector
+            _, info = self._mid_point_field(dt)
+            phi_new = self._phi_mid.copy(out=self._phi_new)
+            phi_new *= 2.0
+            phi_new -= phin
+            for pusher in self._pushers:
+                pusher(dt)
+        self._update_weights()
+        e_new = self._set_e_from_phi(phi_new, self._e_new)
+        diffs = self.update_feec_variables(e=e_new, phi=phi_new)
+        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
+            logger.info(f"Status     for DriftKineticMaxwellCoupling: {info['success']}")
+            logger.info(f"Iterations for DriftKineticMaxwellCoupling: {info['niter']}")
+            logger.info(f"Maxdiff phi for DriftKineticMaxwellCoupling: {diffs['phi']}")
+            logger.info("")
+
     def _update_weights(self):
         """Control variate: update the weights of all species that have one."""
         for var in self._species_vars:
@@ -1199,11 +1570,14 @@ class DriftKineticMaxwellCoupling(Propagator):
 
     @profile
     def __call__(self, dt):
-        en = self.variables.e.spline.vector
-        bn = self.variables.b.spline.vector
-
         # Schur operator (or the kick solver) for the current time step (no-op unless dt changed since the setup)
         self.prepare_time_step(dt)
+        if not self._em:
+            self._call_es(dt)
+            return
+
+        en = self.variables.e.spline.vector
+        bn = self.variables.b.spline.vector
 
         if self._algo == "explicit":
             e_new, b_new, info = self._explicit_step(dt)
