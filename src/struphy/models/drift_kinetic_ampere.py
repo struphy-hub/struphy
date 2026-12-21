@@ -267,7 +267,9 @@ class DriftKineticAmpere(GuidingCenter):
         (:math:`\lambda = 0`), in which :math:`E_\parallel` otherwise has no evolution equation (a constraint).
         Only the divergence of Ampère's law is imposed: its divergence-free part, balanced by
         :math:`\nabla \times \tilde{\mathbf B}` in :class:`~struphy.models.DriftKineticMaxwell`, is dropped together
-        with the magnetic perturbation (electrostatic limit, :math:`\tilde{\mathbf B} = 0`).
+        with the magnetic perturbation (electrostatic limit, :math:`\tilde{\mathbf B} = 0`). In the weak form,
+        Ampère's law is tested with gradients :math:`\nabla \psi` and :math:`\mathbf E = -\nabla \phi`: the
+        divergence-free part does not enter, and the discrete system is truly electrostatic.
 
         **Conserved quantities** (for :math:`\nabla |B_0| = 0`, periodic boundaries or :math:`\phi = 0` at the
         boundary): the energy
