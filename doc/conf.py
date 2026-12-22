@@ -50,6 +50,11 @@ extensions = [
     "sphinxcontrib.bibtex",
 ]
 
+# MathJax lazy typesetting: only formulas that scroll into view are rendered. Pages with many formulas (e.g.
+# models-all.html, ~1300 math blocks) would otherwise wait for all of them before the page becomes usable.
+# mathjax4_config is used by Sphinx >= 9 (MathJax 4); nbsphinx merges its notebook settings into it.
+mathjax4_config = {"loader": {"load": ["ui/lazy"]}}
+
 # Bibliography (sphinxcontrib-bibtex): all references in doc/references.bib. Pages cite with :footcite:p:`key`
 # (or :footcite:t:`key`) and list their references at the end with ".. footbibliography::".
 bibtex_bibfiles = ["references.bib"]
