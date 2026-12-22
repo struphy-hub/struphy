@@ -1,7 +1,7 @@
 import pytest
 
 from struphy.io.options import BaseUnits
-from struphy.physics.physics import Units
+from struphy.physics.physics import ConstantsOfNature, Units
 
 
 @pytest.mark.mpi_skip
@@ -24,8 +24,8 @@ def test_units_positive_for_any_charge_sign(velocity_scale, Z_bulk):
 def test_cyclotron_time_unit_is_inverse_cyclotron_frequency():
     units = Units(BaseUnits(x=0.7, B=2.5))
     units.derive_units(velocity_scale="cyclotron", A_bulk=2, Z_bulk=-1)
-    e, mH = 1.602176634e-19, 1.67262192369e-27
-    assert units.t == pytest.approx(2 * mH / (e * 2.5))
+    con = ConstantsOfNature()
+    assert units.t == pytest.approx(2 * con.mH / (con.e * 2.5))
 
 
 @pytest.mark.mpi_skip
