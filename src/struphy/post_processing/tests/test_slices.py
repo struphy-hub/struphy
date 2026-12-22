@@ -250,6 +250,11 @@ class FakeTimeOutput:
         if name == "phi":
             return xr.DataArray((1 + times)[:, None] * x[None], dims=("t", "eta1"), coords=coords)
         comps = np.stack([x, 2 + 0 * x, 3 + 0 * x])
+        if representation == "physical":
+            # as Output.evaluate: the push-forward of the "v" components to Cartesian ones
+            grids = (e1, np.array([eta2]), np.array([eta3]))
+            pushed = self.domain.push([c[:, None, None] for c in comps], *grids, kind="v")
+            comps = np.stack([np.asarray(c).reshape(-1) for c in pushed])
         values = (1 + times)[:, None, None] * comps[None]
         return xr.DataArray(values, dims=("t", "component", "eta1"), coords=coords)
 
