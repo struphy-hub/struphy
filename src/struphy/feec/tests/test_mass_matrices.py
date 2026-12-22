@@ -1759,7 +1759,7 @@ def test_transpose_and_copy():
 
 
 @pytest.mark.parametrize(
-    "num_elements, degree", [((16, 1, 1), (3, 1, 1)), ((16, 2, 1), (2, 2, 1)), ((8, 6, 4), (2, 2, 2))]
+    "num_elements, degree", [((16, 1, 1), (3, 1, 1)), ((16, 3, 1), (2, 2, 1)), ((8, 6, 4), (2, 2, 2))]
 )
 @pytest.mark.parametrize("space", ["M0", "M1", "M2", "M3"])
 def test_mass_preconditioner_diagonal_scaling_periodic_exact(num_elements, degree, space):
