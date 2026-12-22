@@ -49,9 +49,20 @@ def test_progress_mode(monkeypatch):
 
     monkeypatch.setattr(progress.sys, "stdout", Terminal())
     assert progress_mode() == "bar"
-    # in a SLURM job, lines even if stdout looks like a terminal
+    # in a SLURM batch job, lines even if stdout looks like a terminal; a bar in `srun --pty`
     monkeypatch.setenv("SLURM_JOB_ID", "123")
     assert progress_mode() == "lines"
+    monkeypatch.setenv("SLURM_PTY_PORT", "4242")
+    assert progress_mode() == "bar"
+
+
+@pytest.mark.mpi_skip
+def test_slurm_deadline(monkeypatch):
+    monkeypatch.setenv("SLURM_JOB_END_TIME", str(int(time.time()) + 3600))
+    assert abs(progress.slurm_deadline() - time.time() - 3600) < 5
+    for bogus in ("0", "1e300", "unlimited"):
+        monkeypatch.setenv("SLURM_JOB_END_TIME", bogus)
+        assert progress.slurm_deadline() is None
 
 
 @pytest.mark.mpi_skip
@@ -70,7 +81,7 @@ def test_lines_growth_drift_and_finish():
     assert out[0] == "# test run"
     assert any(line.startswith("# grid") and "[8, 8, 1]" in line for line in out)
     steps = [line for line in out if line.startswith("step")]
-    assert [i + 1 for i, w in enumerate(written) if w] == [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 100]
+    assert [i + 1 for i, w in enumerate(written) if w] == [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
     assert len(steps) == 11
     assert steps[0].startswith("step   1/100   1% t=5.000e-01 | amp=")
     assert "its=7" in steps[-1]
@@ -137,3 +148,43 @@ def test_restart_and_not_enabled():
         assert not log.step(1, amp=float("inf"))
         assert log.finish() == "NAN"
         assert stream.getvalue() == ""
+
+
+@pytest.mark.mpi_skip
+def test_reference_and_arrays_updated_in_place():
+    """Values are copied: an array updated in place by the caller keeps the right growth rate and drift."""
+    log, stream = _logger(n_steps=4, every_sec=1e9, every_frac=0.25, growth=["amp"], drift=["en"])
+    amp, en = np.array([1.0]), np.array([1.0])
+    log.reference(t=0.0, amp=amp, en=en)
+    for step in range(1, 5):
+        amp *= 2.0
+        en += 0.01
+        log.step(step, float(step), amp=amp, en=en, name="x")
+    steps = [line for line in stream.getvalue().splitlines() if line.startswith("step")]
+    assert len(steps) == 4
+    for line in steps:
+        assert abs(float(line.split("gamma(amp)=")[1].split()[0]) - math.log(2.0)) < 1e-3
+    assert "d(en)=+1.0e-02" in steps[0] and "d(en)=+4.0e-02" in steps[-1]
+
+
+@pytest.mark.mpi_skip
+def test_hidden_values_still_checked():
+    log, stream = _logger(n_steps=3, every_sec=0.0, show_values=False, drift=["en"])
+    log.step(1, en=1.0)
+    log.step(2, en=float("nan"))
+    assert log.finish() == "NAN"
+    out = stream.getvalue()
+    assert "en=" not in out and "WARNING: step 2: en = nan" in out
+
+
+@pytest.mark.mpi_skip
+def test_no_deadline_warning_from_first_line_and_finish_without_steps():
+    log, stream = _logger(n_steps=10**6, every_sec=0.0, deadline=time.time() + 3600)
+    time.sleep(0.01)  # a slow first step: 10 ms x 1e6 steps would exceed the deadline
+    log.step(1)
+    assert "WARNING" not in stream.getvalue()
+
+    log, stream = _logger(n_steps=10)
+    log.finish()
+    assert stream.getvalue().splitlines() == [stream.getvalue().splitlines()[-1]]
+    assert stream.getvalue().startswith("DONE: 0/10 steps")

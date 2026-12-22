@@ -95,8 +95,8 @@ time limit) and compact lines that can be followed with ``tail -f`` while the jo
     step  400/2000  20% t=4.000e+00 | en_U=2.014e-08 ... en_tot=6.305e-08 d(en_tot)=-2.3e-06 | 0.25 s/step, elapsed 00:01:40, ETA 00:06:40, rss0 0.3 GB
     DONE: 2000/2000 steps in 00:08:20 (0.25 s/step), peak rss0 0.3 GB
 
-A line is written at least every 5 minutes and after every 2% of the steps; the scalars are those of the last saved
-time step, ``d(en_tot)`` is the relative change of the total energy. Warnings report values that are not finite and
+A line is written at least every 5 minutes and at every 2% of the steps; the scalars are those of the last saved
+time step, ``d(en_tot)`` is the relative change of the total energy since the start of the run. Warnings report values that are not finite and
 an estimated end of the run after the time limit of the SLURM job; the last line is ``DONE``, ``NAN`` or
 ``STOPPED (max_runtime ...)``, so ``grep -h "^DONE\|^NAN\|^STOPPED\|^WARNING" logs/*.out`` summarizes a job array.
 Lines are also written in any SLURM job. The environment variable ``STRUPHY_PROGRESS`` (``bar``, ``lines`` or ``none``)
@@ -111,6 +111,7 @@ own time loop can write the same lines with ``struphy.utils.progress.ProgressLog
 
     log = ProgressLogger(n_steps, comm=comm, growth=["amp"], drift=["en_tot"])
     log.header(title="case 9", grid=[16, 12, 32], dt=dt)
+    log.reference(t=0.0, amp=amp, en_tot=en_tot)  # initial values
     for step in range(1, n_steps + 1):
         ...  # time step; amp and en_tot computed on all ranks
         log.step(step, t=step * dt, amp=amp, en_tot=en_tot, its=iterations)

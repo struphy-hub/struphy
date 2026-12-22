@@ -886,6 +886,8 @@ class Simulation(SimulationBase):
                 step_start=start_step,
                 drift=[key for key in scalar_keys if key.startswith("en_tot")],
                 enabled=mode == "lines",
+                # at INFO the blocks below show the scalars already: only check them
+                show_values=logger.getEffectiveLevel() > logging.INFO,
             )
             progress.header(
                 title=f"{self.model_name}" + (f" '{self.name}'" if self.name else ""),
@@ -896,6 +898,9 @@ class Simulation(SimulationBase):
                 save_step=self.env.save_step,
                 max_runtime=f"{self.env.max_runtime} min",
             )
+            if progress.enabled:
+                # the initial scalars: reference of the relative energy change
+                progress.reference(t_start, **{key: self.model.scalars.host_value(key)[0] for key in scalar_keys})
             while True:
                 self.Barrier()
 
@@ -1001,9 +1006,7 @@ class Simulation(SimulationBase):
                         self.model.print_scalar_quantities()
 
                     if progress.enabled:
-                        # at INFO the block above shows the scalars already
-                        show = logger.getEffectiveLevel() > logging.INFO
-                        scalars = {key: self.model.scalars.host_value(key)[0] for key in scalar_keys} if show else {}
+                        scalars = {key: self.model.scalars.host_value(key)[0] for key in scalar_keys}
                         progress.step(int(self.time_state["index"][0]), float(self.time_state["value"][0]), **scalars)
                 elif progress.enabled:
                     progress.step(int(self.time_state["index"][0]), float(self.time_state["value"][0]))
