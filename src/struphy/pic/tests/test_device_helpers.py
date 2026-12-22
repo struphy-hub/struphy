@@ -453,3 +453,190 @@ def test_v1_symm_filler():
     for result, reference in zip(device_data, expected):
         assert np.any(reference != 0.0)
         np.testing.assert_allclose(result.get(), reference, rtol=1e-12, atol=1e-13)
+
+
+def filler_signatures():
+    """``{name: [(parameter, annotation), ...]}`` of the fillers in ``particle_to_mat_kernels.py``, without ``args_derham``.
+
+    Read from the source, because compiled kernels have no signature. The two pressure fillers (up to 36 matrices) are
+    left out; the parity cases of the pressure coupling kernels cover them.
+    """
+    import ast
+    from pathlib import Path
+
+    import struphy.pic.accumulation
+
+    source = Path(struphy.pic.accumulation.__file__).parent / "particle_to_mat_kernels.py"
+    return {
+        node.name: [(a.arg, ast.unparse(a.annotation).strip("'\"")) for a in node.args.args[1:]]
+        for node in ast.parse(source.read_text()).body
+        if isinstance(node, ast.FunctionDef) and "pressure" not in node.name
+    }
+
+
+def filler_cases():
+    """Wrapper kernel, host inputs and a reference function for every filler of ``particle_to_mat_kernels.py``.
+
+    The wrapper calls the filler with the number ``which`` (one thread per point), so that all of them are compiled
+    once. Returns ``kernel, (eta, fills), args_derham, make_data, reference``: ``make_data()`` gives nine zeroed matrix
+    blocks and three zeroed vector components, large enough for every space, and ``reference(name)`` the same arrays
+    filled by pyccel. Used by :func:`test_all_fillers` (GPU) and by its CPU emulation in ``test_cuda_emulation.py``.
+    """
+    from struphy.bsplines.evaluation_kernels_3d import get_spans
+    from struphy.pic.accumulation import particle_to_mat_kernels
+    from struphy.pic.tests.kernel_test_args import derham_arguments
+
+    signatures = filler_signatures()
+
+    def arguments(parameters, positions, mats, vecs, fills):
+        """The arguments in the order of the signature."""
+        positions, mats, vecs, fills = iter(positions), iter(mats), iter(vecs), iter(fills)
+        kinds = {"float[:,:,:,:,:,:]": mats, "float[:,:,:]": vecs, "float": fills, "int": positions}
+        return [next(positions if name.startswith("eta") else kinds[kind]) for name, kind in parameters]
+
+    mat_names, vec_names = [f"mat{i}" for i in range(9)], [f"vec{i}" for i in range(3)]
+    branches = []
+    for number, (name, parameters) in enumerate(signatures.items()):
+        at_spans = parameters[0][0] == "span1"
+        positions = ["scratch.span1", "scratch.span2", "scratch.span3"] if at_spans else ["eta1", "eta2", "eta3"]
+        args = arguments(parameters, positions, mat_names, vec_names, [f"fill[{i}]" for i in range(12)])
+        args = ["args_derham"] + ["scratch"] * at_spans + args
+        branches.append(f"    if (which == {number}) fillers::{name}({', '.join(args)});")
+    views = [f"Array6D<double> {m}" for m in mat_names] + [f"Array3D<double> {v}" for v in vec_names]
+    source = f"""
+#include "struphy/pic/accumulation/particle_to_mat_kernels.cuh"
+extern "C" __global__ void fill_by_number(int which, const double* eta, const double* fills, DerhamArgs args_derham,
+                                          {", ".join(views)}, int n) {{
+    namespace fillers = struphy_cuda::particle_to_mat_kernels;
+    int ip = blockDim.x * blockIdx.x + threadIdx.x;
+    if (ip >= n) return;
+    double eta1 = eta[3 * ip], eta2 = eta[3 * ip + 1], eta3 = eta[3 * ip + 2];
+    const double* fill = fills + 12 * ip;
+    struphy_cuda::evaluation_kernels_3d::SplineScratch scratch;
+    struphy_cuda::evaluation_kernels_3d::get_spans(eta1, eta2, eta3, args_derham, scratch);
+{chr(10).join(branches)}
+}}
+"""
+    rng = np.random.default_rng(16)
+    eta = np.r_[np.array([[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [0.0, 1.0, 0.5]]), rng.random((14, 3))]
+    fills = rng.normal(size=(len(eta), 12))
+    with cunumpy.use_backend("numpy"):
+        args_derham = derham_arguments()
+
+    def make_data():
+        degree = np.asarray(args_derham.pn)
+        rows = tuple(int(len(t)) + int(p) for t, p in zip((args_derham.tn1, args_derham.tn2, args_derham.tn3), degree))
+        return [np.zeros(rows + tuple(2 * degree + 1)) for _ in range(9)] + [np.zeros(rows) for _ in range(3)]
+
+    def reference(name):
+        parameters, data = signatures[name], make_data()
+        for point, fill in zip(eta, fills):
+            # also fills the spline values in args_derham, which the fillers at known spans read
+            spans = get_spans(*point, args_derham)
+            positions = spans if parameters[0][0] == "span1" else point
+            args = arguments(parameters, positions, data[:9], data[9:], fill)
+            getattr(particle_to_mat_kernels, name)(args_derham, *args)
+        return data
+
+    return CudaKernel(source, "fill_by_number", **CUDA_OPTIONS), (eta, fills), args_derham, make_data, reference
+
+
+def check_filler(name, results, reference):
+    """The filler wrote each of its blocks and components like pyccel, and nothing else."""
+    kinds = [kind for _, kind in filler_signatures()[name]]
+    written = set(range(kinds.count("float[:,:,:,:,:,:]"))) | {9 + i for i in range(kinds.count("float[:,:,:]"))}
+    for i, (result, expected) in enumerate(zip(results, reference)):
+        assert np.any(expected != 0.0) == (i in written)
+        np.testing.assert_allclose(result, expected, rtol=1e-12, atol=1e-13, err_msg=f"{name}: array {i}")
+
+
+@requires_cupy
+def test_all_fillers():
+    """Every filler of particle_to_mat_kernels on the device agrees with pyccel."""
+    import cupy as cp
+
+    from struphy.pic.tests.kernel_test_args import derham_arguments
+
+    kernel, (eta, fills), _, make_data, reference = filler_cases()
+    with cunumpy.use_backend("cupy"):
+        args_derham = derham_arguments()
+    eta_device, fills_device = cp.asarray(eta), cp.asarray(fills)
+    for number, name in enumerate(filler_signatures()):
+        data = [cp.asarray(a) for a in make_data()]
+        kernel(number, eta_device, fills_device, args_derham, *data, len(eta), n_threads=len(eta))
+        check_filler(name, [a.get() for a in data], reference(name))
+
+
+def matrix4_case():
+    """Wrapper kernel, host matrices and vectors, and the pyccel result of the 4x4 matrix helpers.
+
+    Each row of the result is ``matrix_vector4`` (4 entries), ``matrix_matrix4`` with the transpose (16) and ``det4``.
+    """
+    source = r"""
+#include "struphy/linear_algebra/linalg_kernels.cuh"
+extern "C" __global__ void evaluate(const double* a, const double* b, const double* v, double* out, int n) {
+    int i = blockDim.x * blockIdx.x + threadIdx.x;
+    if (i >= n) return;
+    struphy_cuda::linalg_kernels::matrix_vector4(a + 16 * i, v + 4 * i, out + 21 * i);
+    struphy_cuda::linalg_kernels::matrix_matrix4(a + 16 * i, b + 16 * i, out + 21 * i + 4);
+    out[21 * i + 20] = struphy_cuda::linalg_kernels::det4(a + 16 * i);
+}
+"""
+    rng = np.random.default_rng(17)
+    a, v = rng.normal(size=(65, 4, 4)), rng.normal(size=(65, 4))
+    b = a.transpose(0, 2, 1).copy()
+    expected = np.empty((len(a), 21))
+    for i in range(len(a)):
+        product = np.empty((4, 4))
+        linalg.matrix_vector4(a[i], v[i], expected[i, :4])
+        linalg.matrix_matrix4(a[i], b[i], product)
+        expected[i, 4:20] = product.ravel()
+        expected[i, 20] = linalg.det4(a[i])
+    return CudaKernel(source, "evaluate", **CUDA_OPTIONS), (a, b, v), expected
+
+
+@pytest.mark.mpi_skip
+def test_det4():
+    """The determinant of a 4x4 matrix agrees with NumPy."""
+    _, (a, _, _), expected = matrix4_case()
+    np.testing.assert_allclose(expected[:, 20], np.linalg.det(a), rtol=1e-11, atol=1e-12)
+
+
+@requires_cupy
+def test_matrix4_helpers():
+    """matrix_vector4, matrix_matrix4 and det4 on the device agree with pyccel."""
+    import cupy as cp
+
+    kernel, inputs, expected = matrix4_case()
+    out = cp.empty(expected.shape)
+    kernel(*(cp.asarray(x) for x in inputs), out, len(expected), n_threads=len(expected))
+    np.testing.assert_allclose(out.get(), expected, rtol=1e-12, atol=1e-13)
+
+
+def unflatten_index_case():
+    """Wrapper kernel, number of boxes per direction and the pyccel box indices for every global index."""
+    from struphy.pic.sorting_kernels import unflatten_index
+
+    source = r"""
+#include "struphy/pic/sorting_kernels.cuh"
+extern "C" __global__ void evaluate(int nx, int ny, int nz, long long* out, int n) {
+    int i = blockDim.x * blockIdx.x + threadIdx.x;
+    if (i >= n) return;
+    struphy_cuda::sorting_kernels::unflatten_index(i, nx, ny, nz, out[3 * i], out[3 * i + 1], out[3 * i + 2]);
+}
+"""
+    boxes = (3, 4, 2)
+    n_boxes = int(np.prod([n + 2 for n in boxes]))
+    expected = np.array([unflatten_index(i, *boxes, "fortran_ordering") for i in range(n_boxes)], dtype=np.int64)
+    return CudaKernel(source, "evaluate", **CUDA_OPTIONS), boxes, expected
+
+
+@requires_cupy
+def test_unflatten_index():
+    """unflatten_index on the device agrees with pyccel."""
+    import cupy as cp
+
+    kernel, boxes, expected = unflatten_index_case()
+    out = cp.empty(expected.shape, dtype=cp.int64)
+    kernel(*boxes, out, len(expected), n_threads=len(expected))
+    np.testing.assert_array_equal(out.get(), expected)

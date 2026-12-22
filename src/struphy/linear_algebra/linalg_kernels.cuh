@@ -111,4 +111,53 @@ __device__ inline void outer(const double* a, const double* b, double* c) {
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j) c[3 * i + j] = a[i] * b[j];
 }
+/**
+ * Matrix-vector product of a 4x4 matrix with a vector, as in linalg_kernels.matrix_vector4.
+ *
+ * @param a Input matrix stored as sixteen row-major entries.
+ * @param b Input vector with four entries.
+ * @param c Output vector a.dot(b) with four entries; must not overlap a or b.
+ */
+__device__ inline void matrix_vector4(const double* a, const double* b, double* c) {
+    for (int i = 0; i < 4; ++i) {
+        c[i] = 0.0;
+        for (int j = 0; j < 4; ++j) c[i] += a[4 * i + j] * b[j];
+    }
+}
+/**
+ * Matrix-matrix product of two 4x4 matrices, as in linalg_kernels.matrix_matrix4.
+ *
+ * @param a First input matrix stored as sixteen row-major entries.
+ * @param b Second input matrix stored as sixteen row-major entries.
+ * @param c Output matrix a.dot(b) with sixteen row-major entries; must not overlap a or b.
+ */
+__device__ inline void matrix_matrix4(const double* a, const double* b, double* c) {
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j) {
+            c[4 * i + j] = 0.0;
+            for (int k = 0; k < 4; ++k) c[4 * i + j] += a[4 * i + k] * b[4 * k + j];
+        }
+}
+/**
+ * Determinant of a 4x4 matrix, as in linalg_kernels.det4: expansion along the first column.
+ *
+ * @param a Input matrix stored as sixteen row-major entries.
+ * @return det_a, the determinant of a, computed as plus - minus like the pyccel kernel.
+ */
+__device__ inline double det4(const double* a) {
+    // minors[r]: the determinant without row r and the first column
+    double minors[4], tmp[9];
+    for (int r = 0; r < 4; ++r) {
+        int k = 0;
+        for (int i = 0; i < 4; ++i) {
+            if (i == r) continue;
+            for (int j = 1; j < 4; ++j) tmp[k++] = a[4 * i + j];
+        }
+        minors[r] = det(tmp);
+    }
+    double plus = a[0] * minors[0] + a[8] * minors[2];
+    double minus = a[4] * minors[1] + a[12] * minors[3];
+    double det_a = plus - minus;
+    return det_a;
+}
 }  // namespace struphy_cuda::linalg_kernels
