@@ -961,3 +961,15 @@ Step 4 of the [porting order](#porting-order): the 17 kernels that the two model
   preconditioner set to `MassMatrixPreconditioner`: the default `StiffnessPreconditioner` fails on CuPy in feectools
   (`DenseInverse` applies the device matrix of `KroneckerSumSolver._DenseApply` to a host identity). GPU tests have
   not run on an H100.
+
+- `canonical_kinetic_particles`, `eval_canonical_toroidal_moment_5d/6d`, `eval_energy_5d`,
+  `eval_guiding_center_from_6d`, `eval_magnetic_background_energy` and `eval_magnetic_moment_5d` run one thread per
+  marker (column of the marker array). They take the plain marker array, whose first axis is the quantities, so every
+  call site passes `n_threads=markers.shape[1]`. The evaluation kernels write only their own marker column (no races).
+- `thermal_energy` runs one thread per quadrature point (`_n_threads` in its `__init__.py`).
+- **Reductions need a zeroed `res`.** The pyccel versions of `canonical_kinetic_particles` and `thermal_energy` start
+  with `res[:] = 0`; a single CUDA launch cannot zero a cell that its other threads add to, so the CUDA versions only
+  add (`cunumpy_atomic_add`) and the callers in `pic/utilities.py` pass `xp.zeros(1)`.
+- `pic/utilities.get_electron_thermal_energy` converts the quadrature weights and points with `xp.asarray`.
+- `numpy.sign` is zero at zero; the canonical toroidal momentum kernels write it as `(v > 0) - (v < 0)`.
+- The clamp of the normalized flux maps a NaN to 0 (`!(s >= 0)`), as in pyccel, so the table index stays in range.

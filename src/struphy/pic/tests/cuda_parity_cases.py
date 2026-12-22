@@ -851,6 +851,136 @@ def size_of(index, per_thread=1):
     return lambda args: args[index].size // per_thread
 
 
+# ---------------------------------------------------------------- diagnostics
+
+# ---------------------------------------------------------------- marker diagnostics
+
+
+def canonical_kinetic_particles_args(domain):
+    """The markers of gc_marker_arguments (marker 0 is a hole); the result must be zero before the CUDA launch."""
+    args_markers, args_domain = gc_marker_arguments((0, 0, 0), domain)
+    return (xp.zeros(1), args_markers.markers, derham_arguments(), args_domain, *spline_coefficients(n=3, seed=101))
+
+
+# maximum of |B| on 11 flux surfaces: larger than one and not linear in the table index
+CANONICAL_MOMENTUM_BMAX_TABLE = 1.2 + np.linspace(0.0, 1.0, 11) ** 2
+
+
+def eval_canonical_toroidal_moment_5d_args(shift_mode):
+    """The energy (row 7) and psi (row 8) are in [0, 1), mu (row 4) in (-2, 2): markers with and without shift; the
+    flux range (0.3, 0.7) leaves markers on both sides of the bmax table. Marker 2 has v_para = 0 (no shift)."""
+    args_markers, _ = marker_arguments((0, 0, 0))
+    args_markers.markers[3, 2] = 0.0
+    return (
+        args_markers.markers,
+        derham_arguments(),
+        args_markers.first_diagnostics_idx,
+        args_markers.mu_idx,
+        8,  # idx_can_momentum
+        0.37,
+        1.2,
+        1.5,
+        *offset_coefficients(1, 102, 5.0),  # absB
+        shift_mode,
+        0.3,
+        0.7,
+        xp.asarray(CANONICAL_MOMENTUM_BMAX_TABLE),
+    )
+
+
+def eval_canonical_toroidal_moment_6d_args(shift_mode):
+    """As eval_canonical_toroidal_moment_5d_args, with the energy in row 10, mu, psi and v_para in rows 11 to 13."""
+    args_markers, _ = marker_arguments((0, 0, 0))
+    args_markers.markers[13, 2] = 0.0
+    return (
+        args_markers.markers,
+        derham_arguments(),
+        args_markers.first_diagnostics_idx,
+        0.37,
+        1.2,
+        1.5,
+        *offset_coefficients(1, 103, 5.0),  # absB
+        shift_mode,
+        -1.0,
+        1.0,
+        xp.asarray(CANONICAL_MOMENTUM_BMAX_TABLE),
+    )
+
+
+def eval_energy_5d_args(first_diagnostics_idx):
+    args_markers, _ = marker_arguments((0, 0, 0))
+    return (
+        args_markers.markers,
+        derham_arguments(),
+        first_diagnostics_idx,
+        args_markers.mu_idx,
+        *offset_coefficients(1, 104, 2.0),  # absB
+    )
+
+
+def eval_magnetic_background_energy_args(first_diagnostics_idx):
+    args_markers, args_domain = marker_arguments((0, 0, 0))
+    return (
+        args_markers.markers,
+        derham_arguments(),
+        args_domain,
+        first_diagnostics_idx,
+        args_markers.mu_idx,
+        *offset_coefficients(1, 105, 2.0),  # abs_B0
+    )
+
+
+def eval_magnetic_moment_5d_args(first_diagnostics_idx):
+    args_markers, _ = marker_arguments((0, 0, 0))
+    return (
+        args_markers.markers,
+        derham_arguments(),
+        first_diagnostics_idx,
+        *offset_coefficients(1, 106, 5.0),  # absB
+    )
+
+
+def eval_guiding_center_from_6d_args(domain):
+    """The Cartesian positions are read from the marker rows 17 to 19, the results go to the rows 17 to 23."""
+    args_markers, args_domain = gc_marker_arguments((0, 0, 0), domain)
+    return (
+        args_markers.markers,
+        derham_arguments(),
+        args_domain,
+        17,
+        0.37,
+        *offset_coefficients(3, 107, 3.0),  # b2
+        *offset_coefficients(1, 108, 5.0),  # absB
+    )
+
+
+def thermal_energy_threads(args):
+    """One thread per quadrature point, as the kernel's launch size."""
+    from struphy.pic.diagnostics.kernels.thermal_energy import _n_threads
+
+    return _n_threads(args)
+
+
+def thermal_energy_args(domain):
+    """Random positive density on 3 x 2 x 4 cells with 2 x 3 x 1 quadrature points each, partly below the threshold;
+    the result must be zero before the CUDA launch."""
+    rng = np.random.default_rng(109)
+    pads, nel, nq = (1, 3, 2), (3, 2, 4), (2, 3, 1)
+    density = rng.uniform(0.1, 3.0, tuple(n + 2 * p for n, p in zip(nel, pads)) + nq)
+    density[2, 3, :, 1] = 1e-6  # replaced by 1
+    density[1, 4, 3] = -1e-7  # replaced by 1
+    return (
+        xp.zeros(1),
+        xp.asarray(density),
+        *pads,
+        *nel,
+        *nq,
+        *(xp.asarray(rng.random((n, q))) for n, q in zip(nel, nq)),  # w1, w2, w3
+        *(xp.asarray(rng.uniform(0.1, 0.95, (n, q))) for n, q in zip(nel, nq)),  # pts1, pts2, pts3
+        geometry_domain(domain).args_domain,
+    )
+
+
 PARITY_CASES = {
     # atomic additions: the summation order over elements differs from pyccel
     "kernel_3d_mat": ParityCases((0, 1), kernel_3d_mat_args, rtol=1e-12, atol=1e-13, n_threads=kernel_3d_mat_threads),
@@ -1010,5 +1140,31 @@ PARITY_CASES = {
     # one thread per grid point: the first three axes of out, shape (n1, n2, n3, 3)
     "kernel_pullpush": ParityCases(
         KERNEL_PULLPUSH_CASES, kernel_pullpush_args, n_threads=size_of(-1, per_thread=3), **GEOMETRY_TOLERANCES
+    ),
+    # diagnostics
+    # marker diagnostics, one thread per marker (column of the markers); res is accumulated atomically
+    "canonical_kinetic_particles": ParityCases(
+        GC_DOMAINS, canonical_kinetic_particles_args, n_threads=columns_of(1), rtol=1e-10, atol=1e-10
+    ),
+    "eval_canonical_toroidal_moment_5d": ParityCases(
+        (0, 1, 2), eval_canonical_toroidal_moment_5d_args, n_threads=columns_of(0), rtol=1e-12, atol=1e-12
+    ),
+    "eval_canonical_toroidal_moment_6d": ParityCases(
+        (0, 1, 2), eval_canonical_toroidal_moment_6d_args, n_threads=columns_of(0), rtol=1e-12, atol=1e-12
+    ),
+    # the case is first_diagnostics_idx
+    "eval_energy_5d": ParityCases((7, 19), eval_energy_5d_args, n_threads=columns_of(0), rtol=1e-12, atol=1e-13),
+    "eval_magnetic_background_energy": ParityCases(
+        (7, 19), eval_magnetic_background_energy_args, n_threads=columns_of(0), rtol=1e-12, atol=1e-13
+    ),
+    "eval_magnetic_moment_5d": ParityCases(
+        (7, 19), eval_magnetic_moment_5d_args, n_threads=columns_of(0), rtol=1e-12, atol=1e-13
+    ),
+    "eval_guiding_center_from_6d": ParityCases(
+        GC_DOMAINS, eval_guiding_center_from_6d_args, n_threads=columns_of(0), **GEOMETRY_TOLERANCES
+    ),
+    # one thread per quadrature point
+    "thermal_energy": ParityCases(
+        GC_DOMAINS, thermal_energy_args, n_threads=thermal_energy_threads, rtol=1e-10, atol=1e-10
     ),
 }

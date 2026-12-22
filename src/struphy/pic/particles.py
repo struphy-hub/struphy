@@ -176,6 +176,7 @@ class Particles6D(Particles):
             self._b2_h[1]._data,
             self._b2_h[2]._data,
             self._absB0_h._data,
+            n_threads=self.markers.shape[1],  # CUDA: one thread per marker (column)
         )
 
         # apply domain inverse map to get logical guiding center positions
@@ -213,6 +214,7 @@ class Particles6D(Particles):
             R0,
             self._absB0_h._data,
             *_canonical_shift_kernel_args(self.background, self.equil),
+            n_threads=self.markers.shape[1],  # CUDA: one thread per marker (column)
         )
 
         # send back and clear buffer
@@ -655,6 +657,7 @@ class Particles5D(Particles):
             self.first_diagnostics_idx,
             self.mu_idx,
             self.absB0_h._data,
+            n_threads=self.markers.shape[1],  # CUDA: one thread per marker (column)
         )
 
         # eval psi at etas
@@ -676,6 +679,7 @@ class Particles5D(Particles):
             R0,
             self.absB0_h._data,
             *_canonical_shift_kernel_args(self.background, self.equil),
+            n_threads=self.markers.shape[1],  # CUDA: one thread per marker (column)
         )
 
     def save_magnetic_energy(self, PBb):
@@ -717,6 +721,7 @@ class Particles5D(Particles):
             self.first_diagnostics_idx,
             self.mu_idx,
             self.absB0_h._data,
+            n_threads=self.markers.shape[1],  # CUDA: one thread per marker (column)
         )
 
 
@@ -917,6 +922,7 @@ class Particles5Dvperp(Particles):
             self.derham.args_derham,
             self.first_diagnostics_idx,
             self._absB0_h._data,
+            n_threads=self.markers.shape[1],  # CUDA: one thread per marker (column)
         )
 
     def save_constants_of_motion(self):
@@ -942,6 +948,7 @@ class Particles5Dvperp(Particles):
             self.first_diagnostics_idx,
             self.mu_idx,
             self.absB0_h._data,
+            n_threads=self.markers.shape[1],  # CUDA: one thread per marker (column)
         )
 
         # eval psi at etas
@@ -963,6 +970,7 @@ class Particles5Dvperp(Particles):
             R0,
             self.absB0_h._data,
             *_canonical_shift_kernel_args(self.background, self.equil),
+            n_threads=self.markers.shape[1],  # CUDA: one thread per marker (column)
         )
 
     def save_magnetic_energy(self, PBb):
@@ -1004,6 +1012,7 @@ class Particles5Dvperp(Particles):
             self.first_diagnostics_idx,
             self.mu_idx,
             self.absB0_h._data,
+            n_threads=self.markers.shape[1],  # CUDA: one thread per marker (column)
         )
 
     def save_magnetic_moment(self):
@@ -1017,6 +1026,7 @@ class Particles5Dvperp(Particles):
             self.derham.args_derham,
             self.first_diagnostics_idx,
             self.absB0_h._data,
+            n_threads=self.markers.shape[1],  # CUDA: one thread per marker (column)
         )
 
 
