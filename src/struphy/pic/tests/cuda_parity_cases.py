@@ -1675,6 +1675,200 @@ EVALUATE_KINDS_3D = (0, 11, 12, 13, 21, 22, 23, 3, 41, 42, 43)
 EVALUATE_TOLERANCES = {"rtol": 1e-11, "atol": 1e-10}
 
 
+# ---------------------------------------------------------------- shared_modules
+
+# ---------------------------------------------------------------- array kernels (stencils, sampling, filter, orbits)
+
+
+def band_to_stencil_1d_args(p):
+    """8 x 8 banded matrix (more columns than the 2 p + 1 diagonals), which wraps around periodically."""
+    rng = np.random.default_rng(70)
+    return xp.asarray(rng.normal(size=(8, 8))), xp.asarray(rng.random((8, 2 * p + 1)))
+
+
+def band_to_stencil_2d_args(degree):
+    rng = np.random.default_rng(71)
+    rows = (6, 7)
+    diagonals = tuple(2 * p + 1 for p in degree)
+    return xp.asarray(rng.normal(size=rows + rows)), xp.asarray(rng.random(rows + diagonals))
+
+
+def band_to_stencil_3d_args(degree):
+    """Different numbers of rows and columns in direction 3 (the rows of one process)."""
+    rng = np.random.default_rng(72)
+    rows, columns = (4, 5, 3), (4, 5, 6)
+    diagonals = tuple(2 * p + 1 for p in degree)
+    return xp.asarray(rng.normal(size=rows + columns)), xp.asarray(rng.random(rows + diagonals))
+
+
+def l2_projection_V0_args(starts0):
+    """9 x 7 x 5 quadrature points in random order on the splines of derham_arguments(); vec is added to."""
+    rng = np.random.default_rng(73)
+    knots = [np.r_[np.zeros(p), np.linspace(0, 1, DERHAM_CELLS + 1), np.ones(p)] for p in DERHAM_DEGREE]
+    nr_points = (9, 7, 5)
+    return (
+        xp.asarray(DERHAM_DEGREE, dtype=np.int64),
+        *(xp.asarray(t) for t in knots),
+        xp.asarray(starts0, dtype=np.int64),
+        xp.asarray(rng.normal(size=(18, 20, 16))),
+        *(xp.asarray(rng.random(n)) for n in nr_points),  # quad_locs
+        *(xp.asarray(rng.random(n)) for n in nr_points),  # scaled_wts
+        xp.asarray(rng.normal(size=nr_points)),
+    )
+
+
+def weighted_arc_lengths_flux_surface_args(kind):
+    """A closed, up-down asymmetric flux surface with 34 unevenly spaced points (the first one repeated at the end)."""
+    xi = np.linspace(0.0, 1.0, 34)
+    theta = 2 * np.pi * (xi + 0.05 * np.sin(2 * np.pi * xi))
+    r = 3.0 + np.cos(theta + 0.3 * np.sin(theta))
+    z = 1.6 * np.sin(theta) + 0.1 * np.cos(theta)
+    grad_psi = 1.5 + 0.5 * np.cos(theta)
+    return *(xp.asarray(a) for a in (r, z, grad_psi)), xp.zeros(xi.size - 1), kind
+
+
+def matvec_1d_kernel_args(add):
+    """Rows 4 to 13 with different paddings of domain and codomain; the padding of `out` keeps its random values."""
+    rng = np.random.default_rng(74)
+    s_in, p_in, s_out, e_out, p_out = 3, 2, 4, 13, 3
+    rows = e_out - s_out + 1 + 2 * p_out
+    return (
+        xp.asarray(rng.normal(size=(rows, 2 * p_in + 1))),
+        xp.asarray(rng.normal(size=16)),
+        xp.asarray(rng.random(rows)),
+        *(s_in, p_in, add, s_out, e_out, p_out),
+    )
+
+
+# `add` of the last row in each direction
+STENCIL_ADD_CASES = ((0, 0, 0), (1, 1, 1), (1, 0, 1), (0, 1, 0))
+
+
+def matvec_3d_kernel_args(add):
+    """5 x 4 x 3 rows with different start indices and paddings of domain and codomain."""
+    rng = np.random.default_rng(75)
+    n_rows, p_in, p_out = np.array([5, 4, 3]), np.array([1, 2, 1]), np.array([2, 1, 1])
+    s_in, s_out = np.array([2, 0, 2]), np.array([3, 0, 2])
+    e_out = s_out + n_rows - 1
+    rows = tuple(n_rows + 2 * p_out)
+    return (
+        xp.asarray(rng.normal(size=rows + tuple(2 * p_in + 1))),
+        xp.asarray(rng.normal(size=tuple(n_rows + 2 * p_in + 1))),
+        xp.asarray(rng.random(rows)),
+        *(xp.asarray(a, dtype=np.int64) for a in (s_in, p_in, add, s_out, e_out, p_out)),
+    )
+
+
+def transpose_1d_kernel_args(add):
+    """Rows 4 to 13 of matT with 2 * p_in + 1 diagonals, from a matrix with 2 * p_out + 1 diagonals."""
+    rng = np.random.default_rng(76)
+    s_in, p_in, s_out, e_out, p_out = 4, 2, 4, 13, 3
+    n_rows = e_out - s_out + 1
+    return (
+        xp.asarray(rng.normal(size=(n_rows + 2 * p_in, 2 * p_out + 1))),
+        xp.asarray(rng.random((n_rows + 2 * p_out, 2 * p_in + 1))),
+        *(s_in, p_in, add, s_out, e_out, p_out),
+    )
+
+
+def transpose_3d_kernel_args(add):
+    rng = np.random.default_rng(77)
+    n_rows, p_in, p_out = np.array([4, 3, 3]), np.array([1, 2, 1]), np.array([2, 2, 1])
+    s_in = s_out = np.array([3, 0, 2])
+    e_out = s_out + n_rows - 1
+    return (
+        xp.asarray(rng.normal(size=tuple(n_rows + 2 * p_in) + tuple(2 * p_out + 1))),
+        xp.asarray(rng.random(tuple(n_rows + 2 * p_out) + tuple(2 * p_in + 1))),
+        *(xp.asarray(a, dtype=np.int64) for a in (s_in, p_in, add, s_out, e_out, p_out)),
+    )
+
+
+# every form with every component, periodic and clamped directions, on the whole domain and on an inner block of it.
+# (form, component dir, spl_kind, whether the process owns the whole domain, alpha)
+THREE_POINT_FILTER_CASES = (
+    (0, 0, (False, True, False), True, 0.5),
+    (1, 0, (False, False, False), True, 0.3),
+    (1, 1, (True, False, True), True, 0.5),
+    (1, 2, (False, True, False), True, 0.7),
+    (2, 0, (False, False, False), True, 0.5),
+    (2, 1, (False, False, True), True, 0.3),
+    (2, 2, (True, True, False), True, 0.5),
+    (3, 0, (False, False, False), True, 0.6),
+    (1, 1, (False, False, False), False, 0.5),
+)
+
+
+def apply_three_point_filter_3d_args(case):
+    form, axis, spl_kind, whole_domain, alpha = case
+    num_elements, pn = np.array([6, 5, 4]), np.array([2, 3, 1])
+    is_d_spline = {0: np.zeros(3, bool), 1: np.arange(3) == axis, 2: np.arange(3) != axis, 3: np.ones(3, bool)}[form]
+    ends = np.where(spl_kind, num_elements - 1, num_elements + pn - 1 - is_d_spline)
+    starts = np.zeros(3, dtype=np.int64)
+    if not whole_domain:  # no left boundary in direction 1, no right boundary in direction 2, neither in direction 3
+        starts += (2, 0, 1)
+        ends -= (0, 2, 1)
+    vec = xp.asarray(np.random.default_rng(78).normal(size=tuple(ends + 1 - starts + 2 * pn)))
+    return (
+        vec,
+        vec.copy(),
+        axis,
+        form,
+        xp.asarray(num_elements, dtype=np.int64),
+        xp.asarray(spl_kind, dtype=bool),
+        xp.asarray(pn, dtype=np.int64),
+        xp.asarray(starts, dtype=np.int64),
+        xp.asarray(ends, dtype=np.int64),
+        alpha,
+    )
+
+
+def set_particles_symmetric_args(n_images, n_dims):
+    """Builder for `n_images` images of each of `case` random points with `n_dims` coordinates."""
+
+    def build(n_points):
+        rng = np.random.default_rng(79)
+        return xp.asarray(rng.random((n_points, n_dims))), xp.asarray(rng.random((6, n_images * n_points)))
+
+    return build
+
+
+def tile_int_kernel_args(n_quad):
+    """3 x 2 x 4 tiles with `n_quad` quadrature points in each direction."""
+    rng = np.random.default_rng(80)
+    n_tiles = (3, 2, 4)
+    return (
+        xp.asarray(rng.normal(size=tuple(n * q for n, q in zip(n_tiles, n_quad)))),
+        *(xp.asarray(rng.random(q)) for q in n_quad),
+        xp.asarray(rng.random(n_tiles)),
+    )
+
+
+def eval_magnetic_energy_args(domain):
+    """129 markers with eta1 >= 0.1 in domain `domain` of geometry_domain(): marker 0 is a hole; the result goes to the
+    diagnostics column, the magnetic moment is in the next one."""
+    args_markers, _ = marker_arguments((0, 0, 0))
+    markers = args_markers.markers
+    markers[0, 1:] = 0.1 + 0.8 * markers[0, 1:]
+    return (
+        markers,
+        derham_arguments(),
+        geometry_domain(domain).args_domain,
+        args_markers.first_diagnostics_idx,
+        *offset_coefficients(1, 81, 2.0),  # abs_B0
+        *spline_coefficients(n=6, seed=82),  # norm_b1, b
+    )
+
+
+def calculate_guiding_center_from_6d_args(n_cols):
+    """40 saved orbits (one row per marker) with `n_cols` columns; marker 3 is lost (zero position)."""
+    rng = np.random.default_rng(83)
+    markers = rng.normal(size=(40, n_cols))
+    markers[3] = 0.0
+    B_cart = rng.normal(size=(40, 3)) + 3.0
+    B_cart[3] = 0.0
+    return xp.asarray(markers), xp.asarray(B_cart)
+
+
 PARITY_CASES = {
     # atomic additions: the summation order over elements differs from pyccel
     "kernel_3d_mat": ParityCases((0, 1), kernel_3d_mat_args, rtol=1e-12, atol=1e-13, n_threads=kernel_3d_mat_threads),
@@ -2094,4 +2288,39 @@ PARITY_CASES = {
     "eval_spline_mpi_tensor_product_fast": ParityCases(
         SPLINE_KINDS, eval_spline_mpi_tensor_product_args, n_threads=size_of(-1), atol=1e-13
     ),
+    # shared_modules
+    # one thread per entry of the output array
+    "band_to_stencil_1d": ParityCases((1, 2, 3), band_to_stencil_1d_args, n_threads=size_of(1)),
+    "band_to_stencil_2d": ParityCases(((1, 2), (2, 3)), band_to_stencil_2d_args, n_threads=size_of(1)),
+    "band_to_stencil_3d": ParityCases(((1, 2, 1), (1, 1, 2)), band_to_stencil_3d_args, n_threads=size_of(1)),
+    "matvec_1d_kernel": ParityCases((0, 1), matvec_1d_kernel_args, n_threads=size_of(2), atol=1e-14),
+    "matvec_3d_kernel": ParityCases(STENCIL_ADD_CASES, matvec_3d_kernel_args, n_threads=size_of(2), atol=1e-13),
+    "transpose_1d_kernel": ParityCases((0, 1), transpose_1d_kernel_args, n_threads=size_of(1)),
+    "transpose_3d_kernel": ParityCases(STENCIL_ADD_CASES, transpose_3d_kernel_args, n_threads=size_of(1)),
+    "apply_three_point_filter_3d": ParityCases(
+        THREE_POINT_FILTER_CASES, apply_three_point_filter_3d_args, n_threads=size_of(0), atol=1e-14
+    ),
+    "tile_int_kernel": ParityCases(
+        ((1, 1, 1), (2, 3, 1), (3, 2, 4)), tile_int_kernel_args, n_threads=size_of(4), atol=1e-14
+    ),
+    # one thread per quadrature point; atomics add in another order than the serial loop
+    "l2_projection_V0": ParityCases(
+        ((0, 0, 0), (1, 2, 1)), l2_projection_V0_args, n_threads=size_of(12), rtol=1e-12, atol=1e-12
+    ),
+    # one thread per line segment
+    "weighted_arc_lengths_flux_surface": ParityCases(
+        (1, 2, 3, 4), weighted_arc_lengths_flux_surface_args, n_threads=size_of(3)
+    ),
+    # one thread per marker, a column of the output; cases: number of points
+    "set_particles_symmetric_3d_3v": ParityCases(
+        (1, 3), set_particles_symmetric_args(64, 6), n_threads=columns_of(1), atol=1e-15
+    ),
+    "set_particles_symmetric_2d_3v": ParityCases(
+        (1, 3), set_particles_symmetric_args(32, 5), n_threads=columns_of(1), atol=1e-15
+    ),
+    "eval_magnetic_energy": ParityCases(
+        GC_DOMAINS, eval_magnetic_energy_args, n_threads=columns_of(0), **GEOMETRY_TOLERANCES
+    ),
+    # one thread per marker, a row of the saved orbits
+    "calculate_guiding_center_from_6d": ParityCases((7, 8), calculate_guiding_center_from_6d_args, atol=1e-13),
 }

@@ -5,7 +5,7 @@ from scipy.fft import irfft, rfft
 
 from struphy.feec.psydac_derham import Derham
 from struphy.io.options import LiteralOptions
-from struphy.pic.accumulation.filter_kernels import apply_three_point_filter_3d
+from struphy.pic.accumulation.kernels.apply_three_point_filter_3d import apply_three_point_filter_3d
 
 
 @dataclass
@@ -121,18 +121,27 @@ class AccumFilter:
 
         """
 
+        num_elements = xp.array(self.derham.num_elements)
+        spl_kind = xp.array(self.derham.spl_kind)
+        degree = xp.array(self.derham.degree)
+        components = [
+            (axis, comp, xp.array(starts), xp.array(ends))
+            for axis, comp, starts, ends in self._yield_dir_components(vec)
+        ]
+
         for _ in range(repeat):
-            for axis, comp, starts, ends in self._yield_dir_components(vec):
+            for axis, comp, starts, ends in components:
                 apply_three_point_filter_3d(
                     comp._data,
+                    comp._data.copy(),  # the kernel reads the unfiltered neighbours from the copy
                     axis,
                     self.form_int,
-                    xp.array(self.derham.num_elements),
-                    xp.array(self.derham.spl_kind),
-                    xp.array(self.derham.degree),
-                    xp.array(starts),
-                    xp.array(ends),
-                    alpha=alpha,
+                    num_elements,
+                    spl_kind,
+                    degree,
+                    starts,
+                    ends,
+                    alpha,
                 )
 
             vec.update_ghost_regions()

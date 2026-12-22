@@ -1,12 +1,13 @@
-"Filtering kernels"
+"""Three-point filter of the spline coefficients of an accumulated vector."""
 
-from numpy import empty, ones, shape, zeros
+from numpy import empty, ones, zeros
 from pyccel.decorators import stack_array
 
 
-@stack_array("vec_copy", "mask1d", "mask", "top", "i_bottom", "i_top", "fi", "ir")
+@stack_array("mask1d", "mask", "top", "i_bottom", "i_top", "fi", "ir")
 def apply_three_point_filter_3d(
     vec: "float[:,:,:]",
+    vec_copy: "float[:,:,:]",
     dir: "int",
     form: "int",
     num_elements: "int[:]",
@@ -36,11 +37,11 @@ def apply_three_point_filter_3d(
         &(1 - \alpha)/2 \quad && \text{if} \quad i=2
         \end{aligned}
         \right. \,.
+
+    The filter reads from ``vec_copy``, a copy of ``vec`` made by the caller, and overwrites the owned entries of ``vec``.
     """
 
     # allocate memory
-    vec_copy = empty((shape(vec)), dtype=float)
-
     mask1d = zeros(3, dtype=float)
     mask = ones((3, 3, 3), dtype=float)
 
@@ -50,9 +51,6 @@ def apply_three_point_filter_3d(
     fi = empty(3, dtype=int)
     ir = empty(3, dtype=int)
     isDspline = zeros(3, dtype=int)
-
-    # copy vectors
-    vec_copy[:, :, :] = vec[:, :, :]
 
     # filtering mask
     mask1d[0] = 1 / 2 * (1 - alpha)

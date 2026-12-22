@@ -8,8 +8,7 @@ from feectools.linalg.basic import Vector
 from feectools.linalg.block import BlockLinearOperator, BlockVector
 from feectools.linalg.stencil import StencilMatrix, StencilVector
 
-import struphy.feec.utilities_kernels as kernels
-from struphy.feec import banded_to_stencil_kernels as bts
+from struphy.feec.kernels.band_to_stencil_3d import band_to_stencil_3d
 from struphy.feec.kernels.hybrid_weight import hybrid_weight
 from struphy.polar.basic import PolarVector
 
@@ -300,7 +299,7 @@ def compare_arrays(arr_psy, arr, rank, atol=1e-14):
                 ),
                 dtype=float,
             )
-            bts.band_to_stencil_3d(tmp_arr, tmp2)
+            band_to_stencil_3d(tmp_arr, tmp2)
 
         assert xp.allclose(tmp1, tmp2, atol=atol)
 
@@ -344,7 +343,7 @@ def compare_arrays(arr_psy, arr, rank, atol=1e-14):
                         ),
                         dtype=float,
                     )
-                    bts.band_to_stencil_3d(tmp_mat, tmp2)
+                    band_to_stencil_3d(tmp_mat, tmp2)
 
                 assert xp.allclose(tmp1, tmp2, atol=atol)
 
@@ -525,10 +524,12 @@ def create_weight_weightedmatrix_hybrid(b, weight_pre, derham, accum_density, do
 
     """
 
-    if not hasattr(kernels, "hybrid_curlA"):
+    try:
+        from struphy.feec.kernels.hybrid_curlA import hybrid_curlA
+    except ModuleNotFoundError as error:
         raise NotImplementedError(
-            "The kernel 'hybrid_curlA' (commented out in struphy/feec/utilities_kernels.py) must be ported first."
-        )
+            "The kernel 'hybrid_curlA' is missing: it must be written in struphy/feec/kernels/hybrid_curlA first."
+        ) from error
 
     nqs = [
         quad_grid[nquad].num_quad_pts
@@ -564,7 +565,7 @@ def create_weight_weightedmatrix_hybrid(b, weight_pre, derham, accum_density, do
 
         pads_out = wspace.coeff_space.pads
 
-        kernels.hybrid_curlA(
+        hybrid_curlA(
             *starts_out,
             *spans_out,
             degree[0],
@@ -581,7 +582,7 @@ def create_weight_weightedmatrix_hybrid(b, weight_pre, derham, accum_density, do
     hybrid_weight(
         *pads_out,
         *pts,
-        *spans_out,
+        *[xp.asarray(span) for span in spans_out],  # host arrays in the quadrature grids
         nqs[0],
         nqs[1],
         nqs[2],

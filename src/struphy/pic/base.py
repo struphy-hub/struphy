@@ -39,11 +39,13 @@ from struphy.particles.parameters import (
     SortingParameters,
     WeightsParameters,
 )
-from struphy.pic import sampling_kernels, sobol_seq
+from struphy.pic import sobol_seq
 from struphy.pic.kernels.box_and_sort_particles import box_and_sort_particles
 from struphy.pic.kernels.box_particles import box_particles
 from struphy.pic.kernels.fill_boxes import fill_boxes
+from struphy.pic.kernels.set_particles_symmetric_3d_3v import set_particles_symmetric_3d_3v
 from struphy.pic.kernels.sort_and_fill_boxes import sort_and_fill_boxes
+from struphy.pic.kernels.tile_int_kernel import tile_int_kernel
 from struphy.pic.marker_layout import marker_array, padded_n_markers
 from struphy.pic.pushing.kernels.reflect import reflect
 from struphy.pic.pushing.kernels.sph_mean_velocity_coeffs import sph_mean_velocity_coeffs
@@ -1334,8 +1336,8 @@ class Particles(metaclass=ABCMeta):
                     )
                 )
 
-                temp_symmetric = xp.zeros((3 + self.vdim, 64 * n_sobol[self._mpi_rank]), dtype=float)
-                sampling_kernels.set_particles_symmetric_3d_3v(
+                temp_symmetric = xp.zeros((3 + self.vdim, 64 * int(n_sobol[self._mpi_rank])), dtype=float)
+                set_particles_symmetric_3d_3v(
                     temp_markers,
                     temp_symmetric,
                 )
@@ -5439,7 +5441,7 @@ class Tesselation:
 
                     fun_vals = fun(xx, yy, zz)
 
-                    sampling_kernels.tile_int_kernel(
+                    tile_int_kernel(
                         fun_vals,
                         *self.tile_quad_wts,
                         single_box_out,

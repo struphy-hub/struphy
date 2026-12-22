@@ -1076,3 +1076,23 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
   passed as `double (*)[MAX_SPLINE_DEGREE + 1]`. The pyccel `left`/`right` scratch arguments are dropped, as in
   `basis_funs`.
 - `shapefunc_kernels.py` repeats four functions of `bsplines_kernels.py`; its header calls the versions there.
+
+### Array kernels from shared modules
+
+- The 15 array-level kernels of nine shared modules moved into their own folders (`feec/kernels`, `geometry/kernels`,
+  `pic/kernels`, `pic/accumulation/kernels`, `pic/diagnostics/kernels` and the new packages `linear_algebra/kernels`
+  and `post_processing/orbits/kernels`) and have CUDA versions. The old modules are deleted, without re-exports.
+- Every folder declares its launch size (`n_threads_from=_n_threads`), so call sites pass no `n_threads`: one thread
+  per output entry (band to stencil, stencil products and transposes, filter, tile integrals, arc lengths), per marker
+  (symmetric loading, `eval_magnetic_energy`, guiding centers) or per quadrature point (`l2_projection_V0`). Only
+  `l2_projection_V0` needs atomics.
+- `apply_three_point_filter_3d` filters in place and reads neighbours, a race on the device. Both versions take a new
+  second argument `vec_copy`, made by the caller (`AccumFilter`); the pyccel kernel copied `vec` itself before.
+- `set_particles_symmetric_*`: pyccel makes each image from the previous one by one flip `x -> 1 - x`. A thread
+  computes how often each coordinate is flipped up to its image and applies the flips one after the other, with the
+  same round-off.
+- The eight loop nests of `matvec_3d_kernel` and `transpose_3d_kernel` (interior and last rows) differ only in the
+  number of diagonals, which each thread computes for its row. feectools' `stencil_dot_3d` splits a row over 8 threads
+  for speed; struphy's kernels are only used in tests and use one thread per row.
+- `weighted_arc_lengths_flux_surface` stays on the host in `field_line_tracing` (a SciPy root per flux surface, under
+  `xp.use_backend("numpy")`). `post_process_orbit_guiding_center` works on arrays of the active backend.
