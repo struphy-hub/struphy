@@ -143,14 +143,10 @@ def evaluate_plane(out: Output, domain, name, t, exact, plane: Plane, n_pts, kin
     etas[plane.cut] = list(plane.values)
     # Cartesian components are rotated with the coordinates of a torus sector (logical ones are not)
     cartesian = kind is not None and (not components or kind == "physical")
-    form = (out.field_form(name) if kind == "physical" else kind) if cartesian else None
-    data = out.evaluate(name, t=t, representation=form if cartesian else kind, **etas)
+    data = out.evaluate(name, t=t, representation="physical" if cartesian else kind, **etas)
     grids = [data.coords[e].values for e in ("eta1", "eta2", "eta3")]
     if kind is None:
         values = data.values
-    elif cartesian:
-        values = domain.push([data.isel(component=k).values for k in range(3)], *grids, kind=form)
-        values = np.stack([xp.to_numpy(c) for c in values])
     else:
         values = np.stack([data.isel(component=k).values for k in range(3)])
     E1, E2, E3 = np.meshgrid(*grids, indexing="ij")
@@ -311,25 +307,13 @@ def plot_line_profiles(out: Output, domain, name, label, snapshots, kind=None, n
     Figure
     """
     eta1 = np.linspace(0.0, 1.0, n_pts)
-    cartesian = kind == "physical"
-    form = out.field_form(name) if cartesian else kind
-    data = out.evaluate(name, t=list(snapshots), representation=form, eta1=eta1, eta2=0.5, eta3=0.5)
+    data = out.evaluate(name, t=list(snapshots), representation=kind, eta1=eta1, eta2=0.5, eta3=0.5)
     x = data.coords["X"].values  # along eta1
     times = np.asarray(data.coords["t"].values)
     if kind is None:
         values = data.values[:, None]  # (t, 1, eta1)
     else:
         values = np.stack([data.isel(component=k).values for k in range(3)], axis=1)  # (t, 3, eta1)
-        if cartesian:
-            grids = (eta1, np.array([0.5]), np.array([0.5]))
-            values = np.stack(
-                [
-                    np.stack(
-                        [xp.to_numpy(c).reshape(-1) for c in domain.push([*v[:, :, None, None]], *grids, kind=form)]
-                    )
-                    for v in values
-                ]
-            )
     n_comps = values.shape[1]
     fig, axes = plt.subplots(n_comps, 1, figsize=(7, 2.6 * n_comps + 0.8), sharex=True, squeeze=False)
     for k, ax in enumerate(axes[:, 0]):

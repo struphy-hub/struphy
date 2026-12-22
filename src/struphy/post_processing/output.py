@@ -51,7 +51,7 @@ logger = logging.getLogger("struphy")
 
 # Push-forward of each de Rham space to Cartesian components, see Domain.push.
 PUSH_KINDS = {"H1": "0", "Hcurl": "1", "Hdiv": "2", "L2": "3", "H1vec": "v"}
-Representation = Literal["0", "1", "2", "3", "v", "norm"]
+Representation = Literal["0", "1", "2", "3", "v", "norm", "physical", "magnitude"]
 
 
 def mpi_comm_world():
@@ -343,7 +343,7 @@ class Output:
         parallel: bool | None = None,
         **coordinates: Any,
     ) -> xr.DataArray | xr.Dataset:
-        """Return a named simulation product as an xarray object.
+        r"""Return a named simulation product as an xarray object.
 
         Scalars are read directly from raw output. Other products are materialized with
         :meth:`pproc` on first use when no complete post-processing output exists. The returned
@@ -381,14 +381,45 @@ class Output:
         cell centres of the full simulation grid. This reads coefficients one saved
         snapshot at a time and does not materialize a spatial post-processing product.
         Use a raw field name such as ``"em_fields/e_field"``. ``representation`` selects the output representation
-        after spline evaluation: one of ``"0"``, ``"1"``, ``"2"``, ``"3"``, ``"v"``, or
-        ``"norm"``. The input representation is inferred from the field's FEEC space.
-        Scalars default to ``"0"`` and vectors to ``"norm"``.
+        after spline evaluation, see the table below. The input representation is inferred from the field's FEEC
+        space. Scalars default to ``"0"`` and vectors to ``"norm"``. The returned array records the
+        representation in ``attrs["representation"]``.
 
         Raises
         ------
         FileNotFoundError
             If ``path_out`` holds no raw simulation data (``data/data_proc0.hdf5``).
+
+        Notes
+        -----
+        With :math:`F` the mapping, :math:`DF` its Jacobian matrix, :math:`\sqrt g = \det DF` and
+        :math:`\hat{\mathbf e}_i = \partial F / \partial \eta_i` the tangent vectors (columns of :math:`DF`),
+        a physical scalar :math:`p` and a physical (Cartesian) vector field :math:`\mathbf a` have the
+        representations
+
+        ====================  ==============================================================================
+        ``representation``    values
+        ====================  ==============================================================================
+        ``"0"``               :math:`\hat p^0 = p \circ F` (0-form)
+        ``"3"``               :math:`\hat p^3 = \sqrt g \, (p \circ F)` (3-form)
+        ``"1"``               :math:`\hat{\mathbf a}^1 = DF^\top (\mathbf a \circ F)` (1-form, covariant)
+        ``"2"``               :math:`\hat{\mathbf a}^2 = \sqrt g \, DF^{-1} (\mathbf a \circ F)` (2-form)
+        ``"v"``               :math:`\hat{\mathbf a}^v = DF^{-1} (\mathbf a \circ F)` (contravariant)
+        ``"norm"``            :math:`\hat a^*_i = |\hat{\mathbf e}_i| \, \hat a^v_i`, the components with
+                              respect to the unit tangent vectors, i.e.
+                              :math:`\mathbf a = \sum_i \hat a^*_i \, \hat{\mathbf e}_i / |\hat{\mathbf e}_i|`.
+                              Not the magnitude of the field, and on a non-orthogonal mapping not the
+                              projections :math:`\mathbf a \cdot \hat{\mathbf e}_i / |\hat{\mathbf e}_i|`
+                              either. For a circular cross-section, component 0 is the radial component.
+        ``"physical"``        :math:`\mathbf a \circ F`, the Cartesian components :math:`(a_x, a_y, a_z)`
+                              (push-forward); for scalar fields :math:`p \circ F`
+        ``"magnitude"``       :math:`|\mathbf a \circ F|`, the Euclidean norm of the Cartesian vector,
+                              without a ``component`` dimension (vector fields only)
+        ====================  ==============================================================================
+
+        Scalar fields (H1, L2) accept ``"0"``, ``"3"`` and ``"physical"``, vector fields (Hcurl, Hdiv, H1vec)
+        ``"1"``, ``"2"``, ``"v"``, ``"norm"``, ``"physical"`` and ``"magnitude"``. The background is in the
+        Struphy documentation, section "Geometric finite elements".
         """
         # --- Raw output must exist, whatever is requested ---
         if not (self.path_out / "data" / "data_proc0.hdf5").exists():
@@ -555,6 +586,7 @@ class Output:
                 available = tuple(f"{group}/{key}" for group, entries in fields.items() for key in entries)
                 raise KeyError(f"{name!r} is not a saved raw FEEC field; available fields: {available}") from error
             value = field(*etas, squeeze_out=False)
+            target = self._target_representation(PUSH_KINDS[field.space_id], representation)
             value = self._apply_representation(value, etas, PUSH_KINDS[field.space_id], representation)
             if isinstance(value, (list, tuple)):
                 value = [self._reshape_spline_value(component, grid_shape) for component in value]
@@ -569,6 +601,8 @@ class Output:
         if is_vector:
             coords["component"] = np.arange(data.shape[1])
         array = self._stamp(xr.DataArray(data, dims=dims, coords=coords, name=variable))
+        if values:
+            array.attrs["representation"] = target
         return self._attach_physical_coords(array, etas, grid_dims)
 
     def _attach_physical_coords(
@@ -593,10 +627,26 @@ class Output:
         source: str,
         representation: Representation | None,
     ) -> Any:
-        """Transform a field from its FEEC-space representation to the requested target."""
-        target = representation or ("norm" if source in {"1", "2", "v"} else "0")
+        """Transform a field from its FEEC-space representation to the requested target (see :meth:`evaluate`)."""
+        target = self._target_representation(source, representation)
         if target == source:
             return value
+        if target in {"physical", "magnitude"}:
+            scalar = source in {"0", "3"}
+            if target == "magnitude" and scalar:
+                raise ValueError(
+                    f"representation 'magnitude' needs a vector field; use 'physical' for {source!r} fields"
+                )
+            if source == "0":
+                # the push-forward of a 0-form is the identity
+                return value
+            pushed = self.domain.push(value, *etas, kind=source, squeeze_out=True)
+            if scalar:
+                return pushed
+            components = [pushed[component] for component in range(3)]
+            if target == "physical":
+                return components
+            return sum(component**2 for component in components) ** 0.5
         transformation = f"{source}_to_{target}"
         try:
             transformed = self.domain.transform(value, *etas, kind=transformation, squeeze_out=True)
@@ -605,6 +655,12 @@ class Output:
         if target not in {"0", "3"} and not isinstance(transformed, (list, tuple)):
             transformed = [transformed[component] for component in range(3)]
         return transformed
+
+    @staticmethod
+    def _target_representation(source: str, representation: Representation | None) -> str:
+        """The representation :meth:`evaluate` returns for a field of form ``source``: ``representation``, or the
+        default (``"norm"`` for vector fields, ``"0"`` for scalar fields)."""
+        return representation or ("norm" if source in {"1", "2", "v"} else "0")
 
     @staticmethod
     def _logical_grid(*etas: Any) -> tuple[tuple[Any, Any, Any], tuple[str, ...], dict[str, np.ndarray]]:
