@@ -21,7 +21,7 @@ def test_eval_field(num_elements, degree, bcs):
     """Compares distributed array spline evaluation in Field object with legacy code."""
 
     from struphy import perturbations
-    from struphy.bsplines.evaluation_kernels_3d import evaluate_matrix
+    from struphy.bsplines.kernels.evaluate_matrix import evaluate_matrix
     from struphy.feec.psydac_derham import Derham
     from struphy.feec.utilities import compare_arrays
     from struphy.geometry.base import Domain

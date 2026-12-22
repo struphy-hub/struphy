@@ -1057,3 +1057,22 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
 - **Parameter size.** `dk_maxwell` takes 9 `Array6D` and 14 `Array3D` views, below 4 KB.
 - **Tests.** `PARITY_CASES` entries for all ten; the 1-form variants reuse the builders of the 2-form kernels. They have
   only been compiled as C++ (signature check); neither the CPU emulation nor a GPU has run them yet.
+
+## Array-level spline evaluation implementation notes
+
+- `evaluate_vector`, `evaluate_{tensor_product,matrix,sparse}(_2d)` and `eval_spline_mpi_tensor_product(_fast)` moved
+  from `bsplines/evaluation_kernels_{1d,2d,3d}.py` into a folder each in `bsplines/kernels/` and got CUDA versions; only
+  tests call them. The evaluation modules now hold single-point functions only, each with a device version in the
+  `.cuh`.
+- Launch size: one thread per evaluation point, declared by `n_threads_from=_n_threads` (product of the lengths of the
+  loops over `eta1`, `eta2`, `eta3`). Every thread writes its own output entry, so there are no races.
+- The knot vectors `t1`, `t2`, `t3` are `CArray1D<double>`: `find_span` needs the length and contiguous knots, and
+  cunumpy rejects a strided array instead of reading wrong knots.
+- `evaluation_kernels_1d::basis_values` is the per-axis block that `evaluate`, `evaluate_2d` and `evaluate_3d` repeat;
+  `split_kind` (2d and 3d) replaces the branches over `kind`. As in pyccel, an unknown `kind` writes nothing.
+- `eval_spline_mpi_tensor_product_fast` caches spans and basis values per axis only in pyccel. Independent threads each
+  evaluate all three axes, so on the device it does the same work as `eval_spline_mpi_tensor_product`.
+- Tables with a run-time size (`values`, `ders`, `ndu`) are `[MAX_SPLINE_DEGREE + 1][MAX_SPLINE_DEGREE + 1]` arrays,
+  passed as `double (*)[MAX_SPLINE_DEGREE + 1]`. The pyccel `left`/`right` scratch arguments are dropped, as in
+  `basis_funs`.
+- `shapefunc_kernels.py` repeats four functions of `bsplines_kernels.py`; its header calls the versions there.
