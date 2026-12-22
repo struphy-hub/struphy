@@ -1103,6 +1103,179 @@ def push_random_diffusion_stage_args(case):
     return (0.02, stage, *args)
 
 
+# ---------------------------------------------------------------- gc_pushers
+
+# ---------------------------------------------------------------- guiding-centre evaluation kernels and pushers
+
+# marker columns that the evaluation kernels write to; -1 skips a component
+GC_EVAL_OUTPUT_COLUMNS = ((18, 19, 20), (24, -1, 21), (-1, 22, -1))
+# (index into geometry_domain(), index into BSTAR_PARALLEL_ALPHAS, index into GC_EVAL_OUTPUT_COLUMNS)
+GC_EVAL_CASES = tuple((0, alpha, output) for alpha in range(3) for output in range(3))
+BSTAR_1FORM_CASES = tuple((domain, domain % 3, (domain // 3) % 3) for domain in range(N_GEOMETRY_DOMAINS))
+
+
+def gc_evaluation_arguments(case):
+    """``alpha, output_indices, args_markers, args_domain, args_derham`` of the evaluations of three components.
+
+    The shifts are in [-0.5, 0.5), so eta + shift wraps around at both ends, v_parallel differs between n and
+    (n+1, k), and markers 0 and 2 are holes."""
+    domain, alpha, output = case
+    args_markers, _ = marker_arguments((0, 0, 0))
+    args_markers.markers[14:17] -= 0.5
+    args_markers.markers[11] += 0.7
+    args_markers.markers[0, 2] = -1.0  # a hole: pyccel tests markers[0, ip] == -1, not valid_mks
+    return (
+        xp.asarray(BSTAR_PARALLEL_ALPHAS[alpha]),
+        xp.asarray(GC_EVAL_OUTPUT_COLUMNS[output], dtype=np.int64),
+        args_markers,
+        geometry_domain(domain).args_domain,
+        derham_arguments(),
+    )
+
+
+def bstar_args(case):
+    """The magnetic field as a 2-form (bstar_2form) or a 1-form (bstar_1form), and curl b_0 as a 2-form."""
+    return (*gc_evaluation_arguments(case), 0.37, *spline_coefficients(n=6, seed=60))
+
+
+def unit_b_1form_args(case):
+    return (*gc_evaluation_arguments(case), *spline_coefficients(n=3, seed=61))
+
+
+def grad_driftkinetic_hamiltonian_args(case):
+    *evaluation, evaluate_e_field = case
+    return (*gc_evaluation_arguments(evaluation), 0.37, *spline_coefficients(n=6, seed=62), evaluate_e_field)
+
+
+def gc_iteration_arguments(bc, domain, scheme):
+    """Markers of :func:`gc_marker_arguments` in the middle of an iterative discrete-gradient push, with ten free
+    columns filled as the init and evaluation kernels of `scheme` do ("1st_order", "newton" or "2nd_order").
+
+    The shifts have size 0.1 to 0.4 and either sign: eta^{n+1,k} - eta^n, by which the discrete gradients divide,
+    keeps away from zero (round-off), and the Newton update moves markers across both boundaries. In the AXIS_DOMAINS
+    the shift in eta1 is ten times smaller, so mid-points keep away from the axis. Exceptions, for the branches: marker
+    4 has no shift and the same v_parallel at n and (n+1, k) (zero-distance branch), marker 5 no shift in eta2 only,
+    marker 6 the same v_parallel, and marker 7 v_parallel = 0 at (n+1, k) (absolute residual)."""
+    args_markers, args_domain = gc_marker_arguments(bc, domain)
+    old = args_markers.markers
+    # ten free columns before the last one (the ID), more than marker_arguments() has
+    markers = xp.concatenate([old[:-1], xp.zeros((5, N_MARKERS)), old[-1:]])
+
+    rng = np.random.default_rng(63)
+    shifts = rng.uniform(0.1, 0.4, (3, N_MARKERS)) * rng.choice([-1.0, 1.0], (3, N_MARKERS))
+    if domain in AXIS_DOMAINS:
+        shifts[0] *= 0.1
+    shifts[:, 4] = 0.0
+    shifts[1, 5] = 0.0
+    v_n = rng.uniform(0.5, 2.0, N_MARKERS)
+    v_k = v_n + rng.uniform(0.1, 0.4, N_MARKERS)
+    v_k[[4, 6]] = v_n[[4, 6]]
+    v_k[7] = 0.0
+    free = rng.normal(size=(10, N_MARKERS))  # Hamiltonians, B*^2 or b_0^1, gradients of the Hamiltonian
+    if scheme != "2nd_order":
+        free[1] = 5.0 + 0.5 * rng.random(N_MARKERS)  # sqrt(g) B*_parallel, by which the pushers divide
+
+    # marker 0 stays a hole
+    markers[3, 1:] = xp.asarray(v_k[1:])
+    markers[11, 1:] = xp.asarray(v_n[1:])
+    markers[14:17, 1:] = xp.asarray(shifts[:, 1:])
+    markers[18:28, 1:] = xp.asarray(free[:, 1:])
+
+    args_markers = type(args_markers)(
+        markers,
+        args_markers.valid_mks,
+        N_MARKERS,
+        *MARKER_INDICES,
+        xp.asarray(bc, dtype=np.int64),
+        False,
+    )
+    return args_markers, args_domain
+
+
+def push_gc_discrete_gradient_1st_order_args(case):
+    """Picard iteration, for push_gc_bxEstar_ and push_gc_Bstar_discrete_gradient_1st_order."""
+    bc, domain, evaluate_e_field = case
+    return (
+        GC_DT,
+        0,
+        *gc_iteration_arguments(bc, domain, "1st_order"),
+        derham_arguments(),
+        0.37,
+        *spline_coefficients(n=6, seed=64),  # grad_b_full, e_field
+        evaluate_e_field,
+    )
+
+
+def push_gc_discrete_gradient_newton_args(case):
+    """Newton iteration, for push_gc_bxEstar_dg_ and push_gc_Bstar_discrete_gradient_1st_order_newton."""
+    bc, domain, evaluate_e_field = case
+    return (
+        GC_DT,
+        0,
+        *gc_iteration_arguments(bc, domain, "newton"),
+        derham_arguments(),
+        0.37,
+        *spline_coefficients(n=8, seed=65),  # grad_b_full, B_dot_b, e_field, phi
+        evaluate_e_field,
+    )
+
+
+def push_gc_Bstar_discrete_gradient_2nd_order_args(case):
+    """The magnetic field as a 2-form, or as a 1-form for the _1form kernel."""
+    bc, domain, evaluate_e_field = case
+    curl_unit_b_dot_b0, *e_field = spline_coefficients(n=4, seed=66)
+    return (
+        GC_DT,
+        0,
+        *gc_iteration_arguments(bc, domain, "2nd_order"),
+        derham_arguments(),
+        0.37,
+        *spline_coefficients(n=3, seed=67),  # grad_b_full
+        *offset_coefficients(3, 68, 3.0),  # b2 or b1
+        *spline_coefficients(n=3, seed=69),  # curl_unit_b2
+        *offset_coefficients(1, 70, 5.0),  # B_dot_b
+        0.1 * curl_unit_b_dot_b0,  # small: B*_parallel keeps away from zero
+        *e_field,
+        evaluate_e_field,
+    )
+
+
+def push_gc_bxEstar_explicit_multistage_args(case):
+    from struphy.pic.pushing.kernels.push_gc_bxEstar_explicit_multistage import push_gc_bxEstar_explicit_multistage
+
+    bc, method, stage, domain, pole, evaluate_e_field = case
+    curl_unit_b_dot_b0, *e_field = spline_coefficients(n=4, seed=71)
+    args = (
+        *gc_marker_arguments(bc, domain, pole=pole),
+        derham_arguments(),
+        0.37,
+        *spline_coefficients(n=6, seed=72),  # unit_b1, grad_b_full
+        *offset_coefficients(1, 73, 5.0),  # B_dot_b
+        0.1 * curl_unit_b_dot_b0,  # small: B*_parallel keeps away from zero
+        *e_field,
+        evaluate_e_field,
+        *butcher_arguments(method)[:3],
+    )
+    # reach this stage independently on each backend (one thread per marker, as Pusher launches it)
+    for previous in range(stage):
+        push_gc_bxEstar_explicit_multistage(GC_DT, previous, *args, n_threads=args[0].n_markers)
+    return (GC_DT, stage, *args)
+
+
+def push_gc_Bstar_explicit_multistage_1form_args(case):
+    """The arguments of push_gc_Bstar_explicit_multistage, with the magnetic field as a 1-form."""
+    from struphy.pic.pushing.kernels.push_gc_Bstar_explicit_multistage_1form import (
+        push_gc_Bstar_explicit_multistage_1form,
+    )
+
+    bc, method, stage, domain, pole, evaluate_e_field = case
+    dt, _, *args = push_gc_Bstar_explicit_multistage_args((bc, method, 0, domain, pole, evaluate_e_field))
+    # reach this stage with the 1-form kernel, as above
+    for previous in range(stage):
+        push_gc_Bstar_explicit_multistage_1form(dt, previous, *args, n_threads=args[0].n_markers)
+    return (dt, stage, *args)
+
+
 PARITY_CASES = {
     # atomic additions: the summation order over elements differs from pyccel
     "kernel_3d_mat": ParityCases((0, 1), kernel_3d_mat_args, rtol=1e-12, atol=1e-13, n_threads=kernel_3d_mat_threads),
@@ -1318,5 +1491,58 @@ PARITY_CASES = {
     ),
     "push_random_diffusion_stage": ParityCases(
         DIFFUSION_STAGE_CASES, push_random_diffusion_stage_args, n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+    ),
+    # gc_pushers
+    # guiding-centre (5D) evaluation and pushers, one thread per marker
+    "bstar_1form": ParityCases(BSTAR_1FORM_CASES, bstar_args, n_threads=markers_of(2), **GEOMETRY_TOLERANCES),
+    "bstar_2form": ParityCases(GC_EVAL_CASES, bstar_args, n_threads=markers_of(2), **PUSHER_TOLERANCES),
+    "unit_b_1form": ParityCases(GC_EVAL_CASES, unit_b_1form_args, n_threads=markers_of(2), **PUSHER_TOLERANCES),
+    "grad_driftkinetic_hamiltonian": ParityCases(
+        tuple((*case, evaluate_e_field) for case in GC_EVAL_CASES for evaluate_e_field in (True, False)),
+        grad_driftkinetic_hamiltonian_args,
+        n_threads=markers_of(2),
+        **PUSHER_TOLERANCES,
+    ),
+    "push_gc_bxEstar_discrete_gradient_1st_order": ParityCases(
+        PUSH_GC_BXESTAR_DG_2ND_CASES,
+        push_gc_discrete_gradient_1st_order_args,
+        n_threads=markers_of(2),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "push_gc_Bstar_discrete_gradient_1st_order": ParityCases(
+        PUSH_GC_BXESTAR_DG_2ND_CASES,
+        push_gc_discrete_gradient_1st_order_args,
+        n_threads=markers_of(2),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "push_gc_bxEstar_dg_1st_order_newton": ParityCases(
+        PUSH_GC_BXESTAR_DG_2ND_CASES,
+        push_gc_discrete_gradient_newton_args,
+        n_threads=markers_of(2),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "push_gc_Bstar_discrete_gradient_1st_order_newton": ParityCases(
+        PUSH_GC_BXESTAR_DG_2ND_CASES,
+        push_gc_discrete_gradient_newton_args,
+        n_threads=markers_of(2),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "push_gc_Bstar_discrete_gradient_2nd_order": ParityCases(
+        PUSH_GC_BXESTAR_DG_2ND_CASES,
+        push_gc_Bstar_discrete_gradient_2nd_order_args,
+        n_threads=markers_of(2),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "push_gc_Bstar_discrete_gradient_2nd_order_1form": ParityCases(
+        PUSH_GC_BXESTAR_DG_2ND_CASES,
+        push_gc_Bstar_discrete_gradient_2nd_order_args,
+        n_threads=markers_of(2),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "push_gc_bxEstar_explicit_multistage": ParityCases(
+        GC_STAGE_CASES, push_gc_bxEstar_explicit_multistage_args, n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+    ),
+    "push_gc_Bstar_explicit_multistage_1form": ParityCases(
+        GC_STAGE_CASES, push_gc_Bstar_explicit_multistage_1form_args, n_threads=markers_of(2), **GEOMETRY_TOLERANCES
     ),
 }

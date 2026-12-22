@@ -988,3 +988,21 @@ Step 4 of the [porting order](#porting-order): the 17 kernels that the two model
 - `PushRandomDiffusion` draws its noise on the device on CuPy (`xp.random.standard_normal`); NumPy runs keep
   `multivariate_normal`, so the random numbers of the two backends differ.
 - `simulation/tests/test_compile_cuda_kernels.py` builds its own kernel without CUDA version (`unported`).
+
+**Guiding-centre pushers (12 kernels).** The evaluation kernels `bstar_1form`, `bstar_2form`, `unit_b_1form` and
+`grad_driftkinetic_hamiltonian`, and the pushers of `PushGuidingCenterBxEstar`/`PushGuidingCenterParallel` (and their
+1-form variants) that were missing: first-order discrete gradients (Picard and Newton), `Bstar` second-order discrete
+gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge-Kutta stages.
+
+- **Design.** Same arguments, order and arithmetic as pyccel; one thread per marker, launched with
+  `n_threads=args_markers.n_markers` by `Pusher` and `KernelSetup`. Each thread writes only its own marker, so there are
+  no atomics. No new device helpers were needed.
+- **State between markers.** In the Newton kernels pyccel allocates `Ddg` and `bcross_mat` once, as zeros, and never
+  assigns some entries; they are zero-initialized per-thread arrays here. No other state survives a loop iteration.
+- **Boundary conditions.** The Newton kernels call `apply_kinetic_bc_marker(..., newton=true)` (periodic shifts
+  accumulate), the others `false`. The first-order kernels use the mapping only there, so they do not call `df`.
+- **Propagators.** Both propagators pass `epsilon` as a Python float (it is a 0-d array on CuPy when computed from the
+  units, which a CUDA `double` parameter rejects) and the Butcher arrays with `xp.asarray`, once in `allocate`.
+- **Tests.** The Newton kernels read ten free columns, more than `marker_arguments()` has, so
+  `gc_iteration_arguments` builds a wider buffer. Its data keep the denominators (`eta_diff`, `B*_parallel`) away from
+  zero, except for single markers that take the zero-difference branches. The evaluation cases skip components (-1).
