@@ -240,6 +240,7 @@ class SoundWaveLinear(Propagator):
             pc=pc_M3,
             tol=self.options.solver_params_M3.tol,
             maxiter=self.options.solver_params_M3.maxiter,
+            warn=False,  # a non-converged inner solve is reported in __call__
         )
 
         # block matrix [[A B], [C I]] (without time step size dt in the off-diagonals)

@@ -461,11 +461,11 @@ class ShearAlfvenCurlCurlPropagator(Propagator):
             un1 += un
 
             diffs = self.update_feec_variables(u=un1, b=bn1)
+
+            logger.debug(f"Status     for ShearAlfvenCurlCurlPropagator: {info['success']}")
+            logger.debug(f"Iterations for ShearAlfvenCurlCurlPropagator: {info['niter']}")
+            logger.debug(f"Maxdiff up for ShearAlfvenCurlCurlPropagator: {diffs['u']}")
+            logger.debug(f"Maxdiff b1 for ShearAlfvenCurlCurlPropagator: {diffs['b']}")
+            logger.debug("")
         else:
             self._ode_solver(0.0, dt)
-
-        logger.debug(f"Status     for ShearAlfvenCurlCurlPropagator: {info['success']}")
-        logger.debug(f"Iterations for ShearAlfvenCurlCurlPropagator: {info['niter']}")
-        logger.debug(f"Maxdiff up for ShearAlfvenCurlCurlPropagator: {diffs['u']}")
-        logger.debug(f"Maxdiff b1 for ShearAlfvenCurlCurlPropagator: {diffs['b']}")
-        logger.debug("")

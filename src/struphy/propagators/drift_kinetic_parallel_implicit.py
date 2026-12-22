@@ -631,7 +631,8 @@ class DriftKineticParallelImplicit(Propagator):
         else:
             a_op = MatrixFreeLinearOperator(v0, v0, dot=lambda x, *, out=None: self._apply_es(x, out))
             pc_op = MatrixFreeLinearOperator(v0, v0, dot=lambda r, *, out=None: self._apply_precond_es(r, out))
-        self._fcg = inverse(a_op, "fcg", pc=pc_op, x0=self._x, truncation=1)
+        # warn=False: a non-converged solve is reported below (with the consequence for the energy)
+        self._fcg = inverse(a_op, "fcg", pc=pc_op, x0=self._x, truncation=1, warn=False)
         self._tmp = v0.zeros()
         self._phi_new = v0.zeros()
         self._a_new = v0.zeros()
