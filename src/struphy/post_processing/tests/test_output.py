@@ -833,6 +833,20 @@ def test_field_basis_is_that_of_the_initial_condition(tmp_path, monkeypatch, bas
     assert run.field_basis("em_fields/b_field") == expected
 
 
+@pytest.mark.parametrize("space_id, form", [("H1", "0"), ("L2", "3")])
+def test_field_basis_default_of_scalar_field(tmp_path, monkeypatch, space_id, form):
+    """A perturbation with given_in_basis=None of a scalar field is a 0-form (as in its initialization), not "v"."""
+    from types import SimpleNamespace
+
+    run = Output(write_tree(str(tmp_path)))
+    with h5py.File(run.path_out / "data" / "data_proc0.hdf5", "a") as file:
+        file["feec/em_fields"].create_dataset("rho", data=np.empty(0)).attrs["space_id"] = space_id
+    conditions = {"em_fields": {"rho": {"perturbations": SimpleNamespace(given_in_basis=None)}}}
+    monkeypatch.setattr(Output, "initial_conditions", conditions)
+    assert run.field_form("em_fields/rho") == form
+    assert run.field_basis("em_fields/rho") == "0"
+
+
 def test_create_vtk_writes_only_the_selected_steps(run, tmp_path):
     shape = (3, 4, 5)
     grids_phy = list(np.meshgrid(*(np.linspace(0, 1, n) for n in shape), indexing="ij"))

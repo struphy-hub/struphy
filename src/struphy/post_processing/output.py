@@ -21,6 +21,7 @@ from maybempi import MPI, SerialComm
 from pyevtk.hl import gridToVTK
 
 from struphy.feec.psydac_derham import Derham, SplineFunction
+from struphy.initial.base import DEFAULT_GIVEN_IN_BASIS
 from struphy.models.species import ParticleSpecies
 from struphy.models.variables import PICVariable, SPHVariable
 from struphy.pic.base import Particles
@@ -2381,8 +2382,10 @@ class Output:
             return form
         if not isinstance(perturbations, (list, tuple)):
             perturbations = [perturbations]
-        # None is the default of a perturbation, a vector field
-        bases = {"v" if p.given_in_basis is None else str(p.given_in_basis) for p in perturbations}
+        # None is the default of a perturbation: "0" for scalar, "v" for vector fields (see Perturbation)
+        bases = {
+            DEFAULT_GIVEN_IN_BASIS[form] if p.given_in_basis is None else str(p.given_in_basis) for p in perturbations
+        }
         bases = {"physical" if basis.startswith("physical") else basis for basis in bases}
         return bases.pop() if len(bases) == 1 else form
 

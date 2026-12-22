@@ -12,6 +12,47 @@ from struphy.utils.utils import __class_with_params_repr_no_defaults__, check_op
 
 logger = logging.getLogger("struphy")
 
+DEFAULT_GIVEN_IN_BASIS = {"0": "0", "3": "0", "1": "v", "2": "v", "v": "v"}
+"""Basis of a perturbation with ``given_in_basis=None``, by the p-form of the target space: a scalar function
+(``"0"``) for the scalar spaces H1 and L2, the contra-variant logical components (``"v"``) for the vector spaces
+Hcurl, Hdiv and H1vec."""
+
+_VALID_GIVEN_IN_BASIS = {
+    "scalar": {"0", "3", "physical", "physical_at_eta"},
+    "vector": {"1", "2", "v", "unit", "physical", "physical_at_eta"},
+}
+
+
+def resolve_given_in_basis(given_in_basis: LiteralOptions.GivenInBasis, out_form: str) -> str:
+    """The basis in which a perturbation is interpreted when it initializes a field of p-form ``out_form``.
+
+    Parameters
+    ----------
+    given_in_basis : str | None
+        The ``given_in_basis`` of the perturbation; ``None`` selects the default of ``out_form``
+        (see :data:`DEFAULT_GIVEN_IN_BASIS`). The deprecated name ``"norm"`` is mapped to ``"unit"``.
+
+    out_form : str
+        The p-form of the target space: ``"0"``, ``"3"`` (scalar) or ``"1"``, ``"2"``, ``"v"`` (vector).
+
+    Returns
+    -------
+    str
+        The basis, checked to fit the target (e.g. ``"unit"`` only for vector targets).
+    """
+    if out_form not in DEFAULT_GIVEN_IN_BASIS:
+        raise ValueError(f"unknown target form {out_form!r}, must be one of {list(DEFAULT_GIVEN_IN_BASIS)}")
+    if given_in_basis is None:
+        return DEFAULT_GIVEN_IN_BASIS[out_form]
+    basis = unit_basis(given_in_basis)
+    kind = "scalar" if out_form in {"0", "3"} else "vector"
+    if basis not in _VALID_GIVEN_IN_BASIS[kind]:
+        raise ValueError(
+            f"given_in_basis={basis!r} does not fit the {kind} target form {out_form!r}; "
+            f"use one of {sorted(_VALID_GIVEN_IN_BASIS[kind])} or None (default {DEFAULT_GIVEN_IN_BASIS[out_form]!r})"
+        )
+    return basis
+
 
 class Perturbation(metaclass=ABCMeta):
     r"""Abstract base class for perturbation functions used as initial conditions in simulations.
@@ -34,10 +75,26 @@ class Perturbation(metaclass=ABCMeta):
         - 'physical_at_eta' : Physical components evaluated in logical (eta) domain, u(F(eta))
         - 'unit' : Unit tangent vectors (:math:`\delta_i / |\delta_i|` with
           :math:`\delta_i = \partial F / \partial \eta_i`); the former name 'norm' is deprecated
+        - None (default) : the default of the space the perturbation initializes, see below.
 
     comp : int
         Component index for vector-valued perturbations (0-2 for vector components,
         0 for scalar-valued functions). Default is 0.
+
+    Notes
+    -----
+    With ``given_in_basis=None`` the basis depends on the space of the initialized variable
+    (see :meth:`resolve_basis`):
+
+    - H1 and L2 (and the density of a kinetic background): ``'0'``, a scalar function of the logical coordinates.
+      On L2 it is multiplied by :math:`\sqrt g` (``'0_to_3'``); it is **not** the 3-form component.
+    - Hcurl, Hdiv and H1vec (and the mean velocity of a kinetic background): ``'v'``, the contra-variant components
+      :math:`a^i` of a vector field :math:`a = a^i\, \delta_i`; **not** 1-/2-form components, **not** Cartesian
+      components (``'physical'``) and **not** ``'unit'``.
+
+    Setting ``given_in_basis`` explicitly avoids the surprise.
+    Perturbations defined in physical space use ``given_in_basis='physical'`` (set by the class itself where it is
+    the only option).
 
     Examples
     --------
@@ -132,7 +189,7 @@ class Perturbation(metaclass=ABCMeta):
 
     @property
     def given_in_basis(self) -> str:
-        r"""In which basis the perturbation is represented, must be set in child class (use the setter below).
+        r"""In which basis the perturbation is represented, set in child class (use the setter below).
 
         Either
             * '0', '1', '2' or  '3' for a p-form basis
@@ -141,8 +198,10 @@ class Perturbation(metaclass=ABCMeta):
             * 'physical_at_eta' when given the physical components evaluated on the logical domain, u(F(eta))
             * 'unit' when given in the basis of unit tangent vectors (:math:`\delta_i / |\delta_i|` with
               :math:`\delta_i = \partial F / \partial \eta_i`); the former name 'norm' is deprecated
+            * None (default): '0' for scalar spaces (H1, L2), 'v' for vector spaces (Hcurl, Hdiv, H1vec),
+              see :meth:`resolve_basis` and the Notes of the class
         """
-        return self._given_in_basis
+        return getattr(self, "_given_in_basis", None)
 
     @given_in_basis.setter
     def given_in_basis(self, new: str):
@@ -151,6 +210,13 @@ class Perturbation(metaclass=ABCMeta):
         # the parameters (saved with the run) hold the new name too
         if self.params.get("given_in_basis") == "norm":
             self.params["given_in_basis"] = "unit"
+
+    def resolve_basis(self, out_form: str) -> str:
+        """The basis in which this perturbation is interpreted when it initializes a field of p-form ``out_form``
+        (``"0"``, ``"1"``, ``"2"``, ``"3"`` or ``"v"``): :attr:`given_in_basis`, or its default for ``out_form`` if it
+        is None (``"0"`` for scalar, ``"v"`` for vector targets). Does not change the perturbation; raises a
+        ``ValueError`` if the basis does not fit the target (e.g. ``"unit"`` for a scalar field)."""
+        return resolve_given_in_basis(self.given_in_basis, out_form)
 
     @property
     def comp(self) -> int:

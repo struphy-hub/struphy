@@ -41,7 +41,6 @@ from struphy.feec.utilities import get_quad_grids
 from struphy.fields_background.base import FluidEquilibrium, MHDequilibrium
 from struphy.geometry.base import Domain
 from struphy.geometry.utilities import TransformedPformComponent
-from struphy.initial import perturbations
 from struphy.initial.base import Perturbation
 from struphy.initial.perturbations import Noise
 from struphy.io.options import DerhamOptions, FieldsBackground, LiteralOptions
@@ -2782,12 +2781,9 @@ class SplineFunction:
                 # perturbation class
                 elif isinstance(ptb, Perturbation):
                     if self.space_id in {"H1", "L2"}:
-                        if ptb.given_in_basis is None:
-                            ptb.given_in_basis = "0"
-
                         fun = TransformedPformComponent(
                             ptb,
-                            ptb.given_in_basis,
+                            ptb.resolve_basis(self.space_key),
                             self.space_key,
                             domain=domain,
                         )
@@ -2795,15 +2791,13 @@ class SplineFunction:
                         fun_vec = [None] * 3
                         fun_vec[ptb.comp] = ptb
 
-                        if ptb.given_in_basis is None:
-                            ptb.given_in_basis = "v"
                         # pullback callable for each component
                         fun = []
                         for comp in range(3):
                             fun += [
                                 TransformedPformComponent(
                                     fun_vec,
-                                    ptb.given_in_basis,
+                                    ptb.resolve_basis(self.space_key),
                                     self.space_key,
                                     comp=comp,
                                     domain=domain,
@@ -3558,95 +3552,6 @@ class SplineFunction:
 
             if xp.all(xp.array([ind_c == ind for ind_c, ind in zip(inds_current, inds)])):
                 return _amps
-
-
-def transform_perturbation(
-    pert_type: str,
-    pert_params: dict,
-    space_key: str,
-    domain: Domain,
-):
-    """Creates callabe(s) from perturbation parameters.
-
-    Parameters
-    ----------
-    pert_type: str
-        Class name of the perturbation, see :mod:`~struphy.initial.perturbations`.
-
-    pert_params: dict
-        Parameters of the perturbation.
-
-    space_key: str
-        The p-form representation of the output: '0', '1', '2' '3' or 'v'.
-
-    domain: Domain
-        Domain object (mapping).
-
-    Returns
-    -------
-    fun: list
-        A callable or list of callables in the space defined by ``space_key``.
-    """
-
-    if space_key in {"0", "3"}:
-        # which transform is to be used: physical, '0' or '3'
-        fun_basis = pert_params["given_in_basis"]
-        pert_params.pop("given_in_basis")
-
-        # get callable(s) for specified init type
-        fun_class = getattr(perturbations, pert_type)
-        fun_tmp = [fun_class(**pert_params)]
-
-        # pullback callable
-        fun = TransformedPformComponent(
-            fun_tmp,
-            fun_basis,
-            space_key,
-            domain=domain,
-        )
-    elif space_key in {"1", "2", "v"}:
-        fun_class = getattr(perturbations, pert_type)
-        fun_tmp = []
-        fun_basis = []
-        bases = pert_params["given_in_basis"]
-        pert_params.pop("given_in_basis")
-        for component, base in enumerate(bases):
-            if base is None:
-                # Look ahead to find the next non-None base, assuming len of bases is 3
-                next_base = None
-                if bases[0] is not None:
-                    next_base = bases[0]
-                elif bases[1] is not None:
-                    next_base = bases[1]
-                elif bases[2] is not None:
-                    next_base = bases[2]
-                # If no non-None base found later, default to "physical"
-                fun_basis += [next_base if next_base is not None else "physical"]
-                fun_tmp += [None]
-            else:
-                # which transform is to be used: physical, '1', '2' or 'v'
-                fun_basis += [base]
-                # function parameters of component
-                _params_comp = {}
-                for key, val in pert_params.items():
-                    if isinstance(val, (list, tuple)):
-                        _params_comp[key] = val[component]
-                    else:
-                        _params_comp[key] = val
-                fun_tmp += [fun_class(**_params_comp)]
-        # pullback callable
-        fun = []
-        for n, fform in enumerate(fun_basis):
-            fun += [
-                TransformedPformComponent(
-                    fun_tmp,
-                    fform,
-                    space_key,
-                    comp=n,
-                    domain=domain,
-                ),
-            ]
-    return fun
 
 
 def get_pts_and_wts(space_1d, start, end, n_quad=None, polar_shift=False):
