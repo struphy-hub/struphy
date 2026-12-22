@@ -50,7 +50,8 @@ parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
     "--path-out",
     default=str(Path(__file__).resolve().parent / "sim_data"),
-    help="Output folder of the run (default: sim_data beside this file).",
+    help="Output folder of the run (default: sim_data beside this file; a relative path is "
+    "relative to the current directory).",
 )
 parser.add_argument("--num-elements", type=int, nargs=3, default=[128, 1, 1], help="Number of elements per direction.")
 parser.add_argument(

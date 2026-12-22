@@ -17,7 +17,8 @@ parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
     "--path-out",
     default=str(Path(__file__).resolve().parent / "sim_1"),
-    help="Output folder of the run (default: sim_1 beside this file).",
+    help="Output folder of the run (default: sim_1 beside this file; a relative path is "
+    "relative to the current directory).",
 )
 parser.add_argument("--dt", type=float, default=0.5, help="Time step (cyclotron period 2 pi epsilon).")
 parser.add_argument("--epsilon", type=float, default=0.01, help="Normalized cyclotron frequency 1/(Omega_c t).")

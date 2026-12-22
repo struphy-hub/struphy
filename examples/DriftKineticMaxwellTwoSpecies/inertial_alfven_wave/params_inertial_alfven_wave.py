@@ -11,7 +11,8 @@ parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
     "--path-out",
     default=None,
-    help="Output folder of the run (default: sim_alpha<alpha_par>_<algo>, beside this file).",
+    help="Output folder of the run (default: sim_alpha<alpha_par>_<algo>, beside this file; a relative path is "
+    "relative to the current directory).",
 )
 parser.add_argument(
     "--alpha-par",
