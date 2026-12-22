@@ -287,7 +287,7 @@ def det4(a: "float[:,:]") -> float:
     Returns
     -------
         det_a : float
-            The determinant of the 3x3 matrix a.
+            The determinant of the 4x4 matrix a.
     """
 
     tmp1 = zeros((3, 3), dtype=float)
@@ -301,7 +301,7 @@ def det4(a: "float[:,:]") -> float:
 
     plus = a[0, 0] * det(tmp2) + a[2, 0] * det(tmp1)
 
-    tmp1[2] = a[2, 1:]
+    tmp1[1] = a[2, 1:]
 
     tmp2[:] = a[:3, 1:]
 
