@@ -53,6 +53,12 @@ mpirun -n 4 python params_<name>.py     # MPI (needs `pip install mpi4py`); the 
   since oversubscribed BLAS threads make runs and timings much slower; setting `OPENBLAS_NUM_THREADS`
   (or `MKL_NUM_THREADS`) overrides this. Scripts that use the data structures without `Simulation`
   should call `struphy.utils.threads.limit_blas_threads(comm)` once.
+- In batch jobs (stdout is a file, e.g. the SLURM `.out` file, and in every SLURM job), `sim.run()` writes compact
+  progress lines (step, time, scalars, energy drift, s/step, ETA, peak memory) and a final `DONE`/`NAN`/`STOPPED`
+  line instead of a progress bar; `STRUPHY_PROGRESS=bar|lines|none` overrides this (use `lines` for
+  `mpirun ... > file`, since mpirun gives the ranks a terminal). Scripts with their own time loop use
+  `struphy.utils.progress.ProgressLogger` (`header`, `step(step, t, **values)`, `finish`) for the same output, and
+  `export PYTHONUNBUFFERED=1` in the job script so that other prints appear while the job runs.
 
 ## Ground rules
 

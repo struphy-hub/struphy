@@ -82,7 +82,7 @@ from struphy.propagators.base import Propagator
 from struphy.simulation.base import SimulationBase
 from struphy.utils.clone_config import CloneConfig
 from struphy.utils.kernel_compilation import collect_kernels, missing_cuda
-from struphy.utils.progress import tqdm
+from struphy.utils.progress import ProgressLogger, progress_mode, tqdm
 from struphy.utils.threads import limit_blas_threads
 from struphy.utils.utils import code_info, ruff_autofix_and_format
 
@@ -869,12 +869,32 @@ class Simulation(SimulationBase):
 
             # time loop
             run_time_now = 0.0
-            show_progress_bar = logger.getEffectiveLevel() <= logging.WARNING and self.rank == 0
+            # progress on rank 0: a bar in a terminal or notebook, compact lines in a file (e.g. the .out file of
+            # a batch job), see struphy.utils.progress.progress_mode
+            show_progress = logger.getEffectiveLevel() <= logging.WARNING and self.rank == 0
+            mode = progress_mode() if show_progress else "none"
             pbar = tqdm(
                 total=total_steps,
-                disable=not show_progress_bar,
+                disable=mode != "bar",
                 desc="Time stepping",
                 unit="step",
+            )
+            scalar_keys = list(self.model.scalars.dct)
+            progress = ProgressLogger(
+                total_steps,
+                rank=self.rank,
+                step_start=start_step,
+                drift=[key for key in scalar_keys if key.startswith("en_tot")],
+                enabled=mode == "lines",
+            )
+            progress.header(
+                title=f"{self.model_name}" + (f" '{self.name}'" if self.name else ""),
+                ranks=self.comm_size,
+                path_out=self.env.path_out,
+                dt=dt,
+                Tend=Tend,
+                save_step=self.env.save_step,
+                max_runtime=f"{self.env.max_runtime} min",
             )
             while True:
                 self.Barrier()
@@ -887,6 +907,10 @@ class Simulation(SimulationBase):
                     # save restart data (other data already saved below)
                     with ProfileManager.profile_region("save data", functions=[self.data.save_data]):
                         self.data.save_data(keys=save_keys_end)
+                    if break_cond_1:
+                        progress.finish()
+                    else:
+                        progress.finish(f"STOPPED (max_runtime {self.env.max_runtime} min)")
                     end_time = time.time()
                     logger.info(f"\nTime steps done: {int(self.time_state['index'][0])}")
                     logger.info(f"wall-clock time of simulation [sec]: {end_time - self.start_time}")
@@ -976,8 +1000,15 @@ class Simulation(SimulationBase):
                     if logger.level <= logging.INFO and self.rank == 0:
                         self.model.print_scalar_quantities()
 
-                    if show_progress_bar:
-                        pbar.update(1)
+                    if progress.enabled:
+                        # at INFO the block above shows the scalars already
+                        show = logger.getEffectiveLevel() > logging.INFO
+                        scalars = {key: self.model.scalars.host_value(key)[0] for key in scalar_keys} if show else {}
+                        progress.step(int(self.time_state["index"][0]), float(self.time_state["value"][0]), **scalars)
+                elif progress.enabled:
+                    progress.step(int(self.time_state["index"][0]), float(self.time_state["value"][0]))
+
+                pbar.update(1)
 
             pbar.close()
 
