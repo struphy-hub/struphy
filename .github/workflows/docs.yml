@@ -50,6 +50,10 @@ jobs:
       - name: Compile Struphy
         uses: ./.github/actions/compile
 
+      # doc/conf.py prerenders the math with KaTeX (sphinxcontrib-katex) only if node is on PATH
+      - name: Check Node.js (KaTeX prerendering)
+        run: node --version
+
       - name: Build Sphinx docs
         env:
           # the deployed docs (main) keep the tutorials; PR builds skip them to save time

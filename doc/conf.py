@@ -11,7 +11,11 @@
 # documentation root, use os.path.abspath to make it absolute, like shown here.
 
 import os
+import shutil
 import sys
+
+import docutils.nodes
+import sphinxcontrib.katex
 
 with open("../src/struphy/console/main.py") as f:
     exec(f.read())
@@ -39,7 +43,7 @@ extensions = [
     "sphinx.ext.autosummary",
     "sphinx.ext.napoleon",
     "sphinx.ext.coverage",
-    "sphinx.ext.mathjax",
+    "sphinxcontrib.katex",
     "sphinx.ext.viewcode",
     "nbsphinx",
     "sphinx.ext.inheritance_diagram",
@@ -50,10 +54,35 @@ extensions = [
     "sphinxcontrib.bibtex",
 ]
 
-# MathJax lazy typesetting: only formulas that scroll into view are rendered. Pages with many formulas (e.g.
-# models-all.html, ~1300 math blocks) would otherwise wait for all of them before the page becomes usable.
-# mathjax4_config is used by Sphinx >= 9 (MathJax 4); nbsphinx merges its notebook settings into it.
-mathjax4_config = {"loader": {"load": ["ui/lazy"]}}
+# Math with KaTeX, rendered to HTML at build time (needs Node.js, `node` on PATH; KaTeX itself ships with
+# sphinxcontrib-katex). The browser then only loads the KaTeX CSS and fonts: pages with many formulas (e.g.
+# models-all.html, ~1300 math blocks) appear at once, without client-side typesetting (MathJax took ~15 s there).
+# Without node (e.g. local builds), KaTeX renders the math in the browser instead.
+katex_prerender = shutil.which("node") is not None
+if not katex_prerender:
+    print("conf.py: node not found, KaTeX renders the math in the browser (katex_prerender = False)")
+
+_katex_get_latex = sphinxcontrib.katex.get_latex
+
+
+def _katex_get_latex_aligned(node):
+    r"""Wrap display math like sphinx.ext.mathjax does, which sphinxcontrib-katex doesn't.
+
+    Blank-line separated parts of a ``.. math::`` block go on separate lines (``aligned``), and parts
+    containing ``\\`` into ``split``. Without this, KaTeX puts the parts side by side.
+    """
+    latex = _katex_get_latex(node)
+    if not isinstance(node, docutils.nodes.math_block) or node.get("nowrap", node.get("no-wrap", False)):
+        return latex
+    parts = [part for part in latex.split("\n\n") if part.strip()]
+    parts = [r"\begin{split}" + part + r"\end{split}" if r"\\" in part else part for part in parts]
+    if len(parts) > 1:
+        return r"\begin{aligned}" + r"\\".join(parts) + r"\end{aligned}"
+    return parts[0] if parts else latex
+
+
+# html_visit_displaymath of sphinxcontrib-katex looks up get_latex at call time
+sphinxcontrib.katex.get_latex = _katex_get_latex_aligned
 
 # Bibliography (sphinxcontrib-bibtex): all references in doc/references.bib. Pages cite with :footcite:p:`key`
 # (or :footcite:t:`key`) and list their references at the end with ".. footbibliography::".
