@@ -347,8 +347,8 @@ class EnvironmentOptions(OptionsBase):
 
     Parameters
     ----------
-    path_out : str
-        Output folder of the simulation (default= ``"sim_1"``). A relative path is resolved against the
+    path_out : str, optional
+        Output folder of the simulation (default: ``"sim_1"``). A relative path is resolved against the
         current working directory when the options are created, so ``path_out`` is always absolute afterwards.
         The folder is created if it does not exist, or cleaned for a new run.
 
@@ -382,7 +382,7 @@ class EnvironmentOptions(OptionsBase):
         (with defaults the current working directory and ``"sim_1"``).
     """
 
-    path_out: str = "sim_1"
+    path_out: str | None = None
     sim_label: str | None = None
     restart: bool = False
     max_runtime: int = 300
@@ -396,20 +396,22 @@ class EnvironmentOptions(OptionsBase):
 
     def __post_init__(self, out_folders: str | None, sim_folder: str | None):
         if out_folders is not None or sim_folder is not None:
-            if self.path_out != "sim_1":
+            if self.path_out is not None:
                 raise ValueError(
                     "EnvironmentOptions: give either path_out or the deprecated out_folders/sim_folder, not both."
                 )
             warnings.warn(
                 "EnvironmentOptions(out_folders=..., sim_folder=...) is deprecated, "
                 "use EnvironmentOptions(path_out=os.path.join(out_folders, sim_folder)).",
-                DeprecationWarning,
+                FutureWarning,  # shown by default, also when the params file is not __main__
                 stacklevel=3,
             )
             self.path_out = os.path.join(
                 os.getcwd() if out_folders is None else out_folders,
                 "sim_1" if sim_folder is None else sim_folder,
             )
+        if self.path_out is None:
+            self.path_out = "sim_1"
         self.path_out = os.path.abspath(os.fspath(self.path_out))
 
     @classmethod
