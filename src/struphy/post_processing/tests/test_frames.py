@@ -1,5 +1,6 @@
 """Frames of videos of FEEC fields (struphy.post_processing.frames) from short runs on a torus and other domains."""
 
+import os
 import shutil
 
 import numpy as np
@@ -45,7 +46,7 @@ def short_torus_run(out_folder, polar=False, domain=None) -> Output:
     sim = Simulation(
         model=model,
         params_path=__file__,
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder="sim_frames"),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, "sim_frames")),
         time_opts=Time(dt=0.05, Tend=(N_SAVED - 1) * 0.05),
         domain=domain,
         grid=grids.TensorProductGrid(num_elements=(4, 9 if polar else 8, 4)),

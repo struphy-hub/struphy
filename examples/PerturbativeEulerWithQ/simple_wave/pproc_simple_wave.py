@@ -25,7 +25,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 from params_simple_wave import AMP, C0, GAMMA, args, parser  # noqa: E402
 
-DEFAULT_OUTPUT = Path(args.out_folder) / args.sim_folder
+DEFAULT_OUTPUT = Path(args.path_out)
 
 NUM_EVAL = 256  # evaluation points
 ERROR_TOL = 2e-2  # maximal error of u / A at the last saved time (default run: about 1e-2)

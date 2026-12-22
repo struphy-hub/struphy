@@ -2,7 +2,7 @@
 
 Run as ``python pproc_diocotron.py [sim_1 sim_2 ...] [flags of params_diocotron.py] [--show]`` to compare several
 runs; with more than one folder only the growth-rate comparison is made. The figures are written into
-``<sim_folder>/results`` of the (first) run, where the profiling packaging picks them up and uploads them with the
+``<path_out>/results`` of the (first) run, where the profiling packaging picks them up and uploads them with the
 run (``--show`` shows them instead): the azimuthal Fourier modes of phi with the fitted growth rate of the l = 4
 mode, the electrostatic energy, the equilibrium profiles, the standard
 plots of the examples (slices in the physical planes and 3D views of phi) and the snapshots of the products below
@@ -31,7 +31,7 @@ CELLDIVIDE = 2
 sys.path.insert(0, str(SCRIPT_DIR))
 import params_diocotron as params  # noqa: E402
 
-DEFAULT_OUTPUT = Path(params.args.out_folder) / params.args.sim_folder
+DEFAULT_OUTPUT = Path(params.args.path_out)
 
 # Growth rate: exponential fit of the amplitude of the azimuthal Fourier mode MODE of phi on the circle r = FIT_RADIUS,
 # in the linear phase FIT_WINDOW (Struphy time units). Linear theory (step profile, walls at r = 1 and 10): 0.192.

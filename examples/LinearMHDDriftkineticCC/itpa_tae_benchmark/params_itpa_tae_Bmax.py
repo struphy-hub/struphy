@@ -18,7 +18,7 @@ from pathlib import Path
 C_FIT = (0.51643, 0.13619, 0.10274, 0.56458)
 
 # Command line options
-# `--out-folder` and `--sim-folder` set the output folder (default sim_Bmax_<b-space>); `--b-space` the space of
+# `--path-out` sets the output folder (default sim_Bmax_<b-space>); `--b-space` the space of
 # the magnetic field (default Hdiv); `--num-elements` the grid (default 24 96 16 with Hdiv, 24 44 16 with Hcurl;
 # PR #887, issue #889); `--a1` the hole around the axis; `--degree` the spline degrees (as in the ShearAlfven and
 # LinearMHD ITPA examples).
@@ -28,12 +28,9 @@ C_FIT = (0.51643, 0.13619, 0.10274, 0.56458)
 # no -h here when imported by another script, which has its own help
 parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
-    "--out-folder",
-    default=str(Path(__file__).resolve().parent),
-    help="Folder in which the output folder is created (default: beside this file).",
-)
-parser.add_argument(
-    "--sim-folder", default=None, help="Name of the output folder (default: sim_Bmax_<b-space>, e.g. sim_Bmax_Hdiv)."
+    "--path-out",
+    default=None,
+    help="Output folder of the run (default: sim_Bmax_<b-space>, e.g. sim_Bmax_Hdiv, beside this file).",
 )
 parser.add_argument(
     "--num-elements",
@@ -149,8 +146,8 @@ parser.add_argument(
     "for the tests (test_examples.py).",
 )
 args, _ = parser.parse_known_args()
-if args.sim_folder is None:
-    args.sim_folder = f"sim_Bmax_{args.b_space}"
+if args.path_out is None:
+    args.path_out = str(Path(__file__).resolve().parent / f"sim_Bmax_{args.b_space}")
 if args.projected and args.b_space != "Hcurl":
     parser.error("--projected requires --b-space Hcurl.")
 if args.magnetosonic_cross_b0 and args.b_space != "Hdiv":
@@ -332,9 +329,8 @@ model.energetic_ions.var.save_data = True
 
 # Environment options
 env = EnvironmentOptions(
-    out_folders=args.out_folder,
+    path_out=args.path_out,
     save_step=4,
-    sim_folder=args.sim_folder,
     max_runtime=24 * 60,
     save_restart=not profiling,
     num_clones=args.num_clones,

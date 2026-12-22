@@ -32,7 +32,7 @@ wrong physics on its grid is not worth profiling).
 ## 2. The params file: `--setup profiling`
 
 The job script runs the params file (`params_<case>.py`) directly with the case's `param_flags`, plus
-`--out-folder` and `--sim-folder` set by the driver; the pproc script imports `args` and `parser` from it. So parse
+`--path-out` set by the driver; the pproc script imports `args` and `parser` from it. So parse
 with `parser.parse_known_args()` (unknown flags, e.g. those of the pproc, are ignored) and create the parser with
 `add_help=__name__ == "__main__"`.
 - Add `--setup {example,profiling}` and a step count (e.g. `--profiling-steps`, default 50): with `profiling`, set

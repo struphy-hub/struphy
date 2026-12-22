@@ -9,17 +9,16 @@ import argparse
 from pathlib import Path
 
 # Command line options
-# `--out-folder` and `--sim-folder` set the output folder; `--dt` the time step, `--epsilon` the normalized
+# `--path-out` sets the output folder; `--dt` the time step, `--epsilon` the normalized
 # cyclotron period. `--test-run` selects few markers and a short run (three saved time steps) for the tests
 # (test_examples.py). Unknown flags are ignored so that a driver can forward other parameters as well.
 # no -h here when imported by the pproc script, which has its own help
 parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
-    "--out-folder",
-    default=str(Path(__file__).resolve().parent),
-    help="Folder in which the output folder is created (default: beside this file).",
+    "--path-out",
+    default=str(Path(__file__).resolve().parent / "sim_1"),
+    help="Output folder of the run (default: sim_1 beside this file).",
 )
-parser.add_argument("--sim-folder", default="sim_1", help="Name of the output folder.")
 parser.add_argument("--dt", type=float, default=0.5, help="Time step (cyclotron period 2 pi epsilon).")
 parser.add_argument("--epsilon", type=float, default=0.01, help="Normalized cyclotron frequency 1/(Omega_c t).")
 parser.add_argument("--tend", type=float, default=150.0, help="End time (about one bounce period).")
@@ -97,7 +96,7 @@ model.kinetic_ions.var.save_data = True
 # Instance of the simulation
 # --------------------------
 
-env = EnvironmentOptions(out_folders=args.out_folder, sim_folder=args.sim_folder)
+env = EnvironmentOptions(path_out=args.path_out)
 
 # Strang splitting: push_vxb (the last propagator) makes one full rotation step between two half kicks (Boris)
 # --test-run: the initial, a middle and a final saved time step

@@ -1,7 +1,7 @@
 """Post-process and plot the slab ITG of the drift-kinetic model.
 
-Run as ``python pproc_slab_itg.py [sim_folder] [flags of params_slab_itg.py] [--window T0 T1] [--show]``; the flags
-must be those of the run. The figures are written into ``<sim_folder>/results`` (``--show`` shows them instead):
+Run as ``python pproc_slab_itg.py [path_out] [flags of params_slab_itg.py] [--window T0 T1] [--show]``; the flags
+must be those of the run. The figures are written into ``<path_out>/results`` (``--show`` shows them instead):
 the amplitude of the (k_y, k_z) mode projected on the eigenfunction of the reference with the fitted and the
 reference growth, the sliding growth rate and frequency, the mode structure in x against the eigenfunction, the
 field energy, and phi in the (x, y) plane at the first, middle and last saved time. The growth rate and frequency
@@ -24,7 +24,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import params_slab_itg as params  # noqa: E402
 
-DEFAULT_OUTPUT = Path(params.args.out_folder) / params.args.sim_folder
+DEFAULT_OUTPUT = Path(params.args.path_out)
 N_X, N_YZ = 33, 16
 
 

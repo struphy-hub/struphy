@@ -1,11 +1,11 @@
 """Post-process and plot the Weibel instability.
 
-Run as ``python pproc_weibel_instability.py [sim_folder] [flags of params_weibel_instability.py] [--show]``; the
-flags must be those of the run. The figures are written into ``<sim_folder>/results`` (``--show`` shows them
+Run as ``python pproc_weibel_instability.py [path_out] [flags of params_weibel_instability.py] [--show]``; the
+flags must be those of the run. The figures are written into ``<path_out>/results`` (``--show`` shows them
 instead): the Gauss law violation, the energy of the EM field and its growth rate, the binned distributions over
 time, and the EM field and the current density at the first, middle and last saved time. With ``--save-results``
 (passed by ``submit_weibel_instability.py`` after each profiling run) the scope-profiler HTML report and a summary of
-the cost per step and marker are written into ``<sim_folder>/results`` instead; the profiling packaging uploads them
+the cost per step and marker are written into ``<path_out>/results`` instead; the profiling packaging uploads them
 with the run.
 """
 
@@ -27,7 +27,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import params_weibel_instability as params  # noqa: E402
 
-DEFAULT_OUTPUT = Path(params.args.out_folder) / params.args.sim_folder
+DEFAULT_OUTPUT = Path(params.args.path_out)
 
 
 def plot_panels(data, x, y, n_panels, ncols, title=None):

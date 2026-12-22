@@ -21,7 +21,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import params_bump_on as params  # noqa: E402
 
-DEFAULT_OUTPUT = Path(params.args.out_folder) / params.args.sim_folder
+DEFAULT_OUTPUT = Path(params.args.path_out)
 
 
 def plot_panels(data, x, y, n_panels, ncols, title=None):

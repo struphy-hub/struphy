@@ -1,3 +1,5 @@
+import os
+
 import cunumpy as xp
 import pytest
 
@@ -78,7 +80,7 @@ def polar_step(out_folder, precond, monkeypatch, dt=0.5):
     )
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder=f"polar_{precond}"),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, f"polar_{precond}")),
         domain=domains.IGAPolarCylinder(num_elements=(4, 6), degree=(2, 2), a=1.0, Lz=4.0),
         equil=equils.ScrewPinch(a=1.0, R0=4.0 / (2 * xp.pi), B0=1.0),
         grid=grids.TensorProductGrid(num_elements=(4, 6, 4)),
@@ -149,7 +151,7 @@ def shear_alfven_step(tmp_path, precond, dts, exb_correction=True, bcs=(None, No
     )
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder=str(precond)),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), str(precond))),
         time_opts=Time(dt=dts[0], Tend=dts[0]),
         equil=equils.HomogenSlab(B0x=0.2, B0z=1.0),
         grid=grids.TensorProductGrid(num_elements=(8, 8, 4)),

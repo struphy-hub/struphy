@@ -1,3 +1,5 @@
+import os
+
 import cunumpy as xp
 import pytest
 from feectools.linalg.solvers import inverse
@@ -50,7 +52,7 @@ def allocate_model(tmp_path, name, equil, model_class=LinearMHDWithQ, b_space="H
 
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder=name),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), name)),
         time_opts=Time(dt=0.1, Tend=0.1),
         equil=equil,
         grid=grids.TensorProductGrid(num_elements=(8, 6, 4)),
@@ -315,7 +317,7 @@ def sound_step_q(out_folder, name, precond, monkeypatch, dts, polar=False, kerne
         }
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder=f"{name}_{precond}_{kernel_correction}"),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, f"{name}_{precond}_{kernel_correction}")),
         time_opts=Time(dt=dts[0], Tend=dts[0]),
         **geometry,
     )

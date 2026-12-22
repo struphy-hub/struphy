@@ -6,11 +6,10 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
-    "--out-folder",
-    default=str(Path(__file__).resolve().parent),
-    help="Folder in which the output folder is created (default: beside this file).",
+    "--path-out",
+    default=str(Path(__file__).resolve().parent / "sim_data"),
+    help="Output folder of the run (default: sim_data beside this file).",
 )
-parser.add_argument("--sim-folder", default="sim_data", help="Name of the output folder.")
 parser.add_argument(
     "--num-clones", type=int, default=1, help="Number of domain clones (must divide the number of MPI ranks)."
 )
@@ -99,8 +98,7 @@ model.energetic_ions.var.save_data = True
 
 # Environment options
 env = EnvironmentOptions(
-    out_folders=args.out_folder,
-    sim_folder=args.sim_folder,
+    path_out=args.path_out,
     save_step=10,
     max_runtime=710,
     num_clones=args.num_clones,

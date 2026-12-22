@@ -63,7 +63,7 @@ def test_sound_wave_dispersion_1d(mpi_out_folder: str):
 
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=os.path.join(mpi_out_folder, "dispersion_1d"), sim_folder="sim"),
+        env=EnvironmentOptions(path_out=os.path.join(os.path.join(mpi_out_folder, "dispersion_1d"), "sim")),
         time_opts=Time(dt=0.15, Tend=90.0),
         domain=domains.Cuboid(r3=60.0),
         equil=equils.HomogenSlab(B0z=1.0, beta=2 * P0, n0=N0),
@@ -94,7 +94,7 @@ def _standing_wave(num_elements: int, dt: float, Tend: float, out_folders: str):
 
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folders, sim_folder="sim"),
+        env=EnvironmentOptions(path_out=os.path.join(out_folders, "sim")),
         time_opts=Time(dt=dt, Tend=Tend),
         domain=domains.Colella(Lx=1.0, Ly=1.0, alpha=0.1, Lz=1.0),
         equil=equils.HomogenSlab(B0z=1.0, beta=2 * P0, n0=N0),
@@ -162,7 +162,7 @@ def test_conservation_nonuniform_density(mpi_out_folder: str):
     )
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=os.path.join(mpi_out_folder, "conservation"), sim_folder="sim"),
+        env=EnvironmentOptions(path_out=os.path.join(os.path.join(mpi_out_folder, "conservation"), "sim")),
         time_opts=Time(dt=0.05, Tend=0.05),
         domain=domains.Colella(Lx=1.0, Ly=1.0, alpha=0.1, Lz=1.0),
         equil=equil,
@@ -223,7 +223,7 @@ def test_time_convergence_order(mpi_out_folder: str):
         )
         sim = Simulation(
             model=model,
-            env=EnvironmentOptions(out_folders=os.path.join(mpi_out_folder, "order"), sim_folder=f"steps_{n_steps}"),
+            env=EnvironmentOptions(path_out=os.path.join(os.path.join(mpi_out_folder, "order"), f"steps_{n_steps}")),
             time_opts=Time(dt=dt, Tend=Tend),
             domain=domains.Colella(Lx=1.0, Ly=1.0, alpha=0.1, Lz=1.0),
             equil=equil,

@@ -88,17 +88,16 @@ from struphy import (
 # --------------------------
 # Command line parameters
 # --------------------------
-# `--out-folder` and `--sim-folder` set the output folder; the profiling driver passes its own
+# `--path-out` sets the output folder; the profiling driver passes its own
 # (see `ProfilingCase.build_commands`).
 # Unknown flags are ignored so the driver can forward other parameters as well.
 # no -h here when imported by the pproc script, which has its own help
 parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
-    "--out-folder",
-    default=str(Path(__file__).resolve().parent),
-    help="Folder in which the output folder is created (default: beside this file).",
+    "--path-out",
+    default=str(Path(__file__).resolve().parent / "sim_1"),
+    help="Output folder of the run (default: sim_1 beside this file).",
 )
-parser.add_argument("--sim-folder", default="sim_1", help="Name of the output folder.")
 args, _ = parser.parse_known_args()
 
 # ---------------------
@@ -119,8 +118,7 @@ model.kinetic_ions.var.save_data = False
 
 # Environment options
 env = EnvironmentOptions(
-    out_folders=args.out_folder,
-    sim_folder=args.sim_folder,
+    path_out=args.path_out,
     restart=False,
     save_restart=False,  # restart data would dominate the run time for many markers
 )

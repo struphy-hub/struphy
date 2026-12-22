@@ -1,5 +1,7 @@
 """Energy conservation of the variational MHD/fluid models with the div-div regularized kinetic energy."""
 
+import os
+
 import numpy as np
 import pytest
 from maybempi import MPI
@@ -25,7 +27,7 @@ def _run(model, tmp_path, steps=5):
     sim = Simulation(
         model=model,
         # tmp_path differs per rank: all ranks write to the folder of rank 0
-        env=EnvironmentOptions(out_folders=MPI.COMM_WORLD.bcast(str(tmp_path), root=0), sim_folder="sim"),
+        env=EnvironmentOptions(path_out=os.path.join(MPI.COMM_WORLD.bcast(str(tmp_path), root=0), "sim")),
         time_opts=Time(dt=dt, Tend=steps * dt),
         domain=domains.Cuboid(r1=2.0, r2=3.0),
         equil=equils.HomogenSlab(B0x=0.0, B0y=0.5, B0z=1.0, beta=1.0),

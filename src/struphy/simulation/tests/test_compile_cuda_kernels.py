@@ -5,6 +5,8 @@ GPU, the CuPy path is tested with the backend switched by monkeypatching and wit
 (in a subprocess); the test marked ``requires_cupy`` compiles the kernels of a small model on a GPU.
 """
 
+import os
+
 import cunumpy
 import pytest
 from cunumpy.kernels import CudaKernel, Kernel
@@ -49,7 +51,7 @@ def make_vlasov_ampere(tmp_path, bc=("periodic", "periodic", "periodic")) -> Sim
     model.kinetic_ions.var.add_background(maxwellians.Maxwellian3D(n=(1.0, None)))
     return Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim_1"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1")),
         time_opts=Time(dt=0.05, Tend=0.05),
         domain=domains.Cuboid(r1=12.56),
         grid=grids.TensorProductGrid(num_elements=(8, 1, 1)),
@@ -66,7 +68,7 @@ def make_vlasov(tmp_path) -> Simulation:
     model.kinetic_ions.var.add_background(maxwellians.Maxwellian3D(n=(1.0, None)))
     return Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim_1"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1")),
         time_opts=Time(dt=0.05, Tend=0.05),
         domain=domains.Cuboid(),
         equil=equils.HomogenSlab(),

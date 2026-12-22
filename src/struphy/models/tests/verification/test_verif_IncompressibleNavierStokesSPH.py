@@ -47,7 +47,7 @@ def test_chorin_projection_periodic_1d(mpi_out_folder: str, nx: int, do_plot: bo
 
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "IncompressibleNavierStokesSPH")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="chorin_projection_periodic_1d")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "chorin_projection_periodic_1d"))
 
     time_opts = Time(dt=0.02, Tend=0.02, split_algo="LieTrotter")
 
@@ -159,7 +159,7 @@ def test_chorin_projection_reflect_1d(mpi_out_folder: str, nx: int, do_plot: boo
 
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "IncompressibleNavierStokesSPH")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="chorin_projection_reflect_1d")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "chorin_projection_reflect_1d"))
 
     time_opts = Time(dt=0.02, Tend=0.4, split_algo="LieTrotter")
 
@@ -271,7 +271,7 @@ def test_channel_noslip_shear_relaxation(mpi_out_folder: str, nx: int, do_plot: 
 
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "IncompressibleNavierStokesSPH")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="channel_noslip_shear_relaxation")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "channel_noslip_shear_relaxation"))
 
     mu = 0.1
     H = 1.0

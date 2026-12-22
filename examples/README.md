@@ -43,8 +43,8 @@ python pproc_two_stream.py                   # figures of the run
 ```
 
 The output folder (`sim_1/` or `sim_data/`) is created beside the scripts, and the post-processing script finds it
-there. Both scripts accept `--help`; the parameter files take `--out-folder` and `--sim-folder` to change the output
-location, and most of them `--test-run` for a short, cheap run.
+there. Both scripts accept `--help`; the parameter files take `--path-out` to change the output
+folder, and most of them `--test-run` for a short, cheap run.
 The physics and the expected results are described in the docstring at the top of each parameter file.
 
 For plots and diagnostics of the output, install [plasma-plots](https://struphy-hub.github.io/plasma-plots)

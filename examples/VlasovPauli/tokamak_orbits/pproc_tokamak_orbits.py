@@ -1,7 +1,7 @@
 """Post-process and plot the guiding-center orbits of classical Pauli particles in an ad hoc tokamak.
 
-Run as ``python pproc_tokamak_orbits.py [sim_folder] [flags of params_tokamak_orbits.py] [--show]``; the flags
-must be those of the run. The figures are written into ``<sim_folder>/results`` (``--show`` shows them instead):
+Run as ``python pproc_tokamak_orbits.py [path_out] [flags of params_tokamak_orbits.py] [--show]``; the flags
+must be those of the run. The figures are written into ``<path_out>/results`` (``--show`` shows them instead):
 the orbits of the saved markers in the (R, Z) plane, their relative energy error and their mu' / mu against time.
 """
 
@@ -20,7 +20,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import params_tokamak_orbits as params  # noqa: E402
 
-DEFAULT_OUTPUT = Path(params.args.out_folder) / params.args.sim_folder
+DEFAULT_OUTPUT = Path(params.args.path_out)
 
 
 def orbit_diagnostics(orbits, equil):

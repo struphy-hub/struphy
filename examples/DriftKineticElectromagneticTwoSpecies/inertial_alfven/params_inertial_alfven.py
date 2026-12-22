@@ -10,11 +10,10 @@ from pathlib import Path
 # no -h here when imported by a pproc script, which has its own help
 parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
-    "--out-folder",
-    default=str(Path(__file__).resolve().parent),
-    help="Folder in which the output folder is created (default: beside this file).",
+    "--path-out",
+    default=None,
+    help="Output folder of the run (default: sim_kappa<kappa>, beside this file).",
 )
-parser.add_argument("--sim-folder", default=None, help="Name of the output folder (default: sim_kappa<kappa>).")
 parser.add_argument(
     "--kappa",
     type=float,
@@ -41,8 +40,8 @@ parser.add_argument(
     help="Few markers and three saved time steps, for the tests (test_examples.py).",
 )
 args, _ = parser.parse_known_args()
-if args.sim_folder is None:
-    args.sim_folder = f"sim_kappa{args.kappa:g}"
+if args.path_out is None:
+    args.path_out = str(Path(__file__).resolve().parent / f"sim_kappa{args.kappa:g}")
 if args.test_run:
     args.tend = 2 * args.dt
 
@@ -127,7 +126,7 @@ model.kinetic_electrons.var.save_data = False
 # Instance of the simulation
 # --------------------------
 
-env = EnvironmentOptions(out_folders=args.out_folder, sim_folder=args.sim_folder)
+env = EnvironmentOptions(path_out=args.path_out)
 time_opts = Time(dt=args.dt, Tend=args.tend)
 domain = domains.Cuboid(r1=LX, r2=1.0, r3=LZ)
 equil = equils.HomogenSlab(B0z=1.0)

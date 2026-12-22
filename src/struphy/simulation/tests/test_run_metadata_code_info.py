@@ -35,7 +35,7 @@ def _check_code_info(info: dict):
 def test_run_metadata_records_code_and_command_line(mpi_out_folder: str):
     sim = Simulation(
         model=Maxwell(),
-        env=EnvironmentOptions(out_folders=mpi_out_folder, sim_folder="sim_1"),
+        env=EnvironmentOptions(path_out=os.path.join(mpi_out_folder, "sim_1")),
         time_opts=Time(dt=0.1, Tend=0.1),
         domain=domains.Cuboid(),
         grid=grids.TensorProductGrid(num_elements=(1, 1, 4)),

@@ -82,7 +82,7 @@ import logging
 from pathlib import Path
 
 # Command line options
-# `--out-folder` and `--sim-folder` set the output folder; `--num-elements` the grid; `--dt` and `--tend` the time
+# `--path-out` sets the output folder; `--num-elements` the grid; `--dt` and `--tend` the time
 # stepping; `--a1` the hole around the axis (or `--polar`: polar splines without hole); `--degree` the spline degrees.
 # `--test-run` selects a small grid and a short run (three saved time steps) for the tests (test_examples.py).
 # `--setup profiling` selects the setup of the profiling runs of submit_LinearMHD_scaling.py.
@@ -90,11 +90,10 @@ from pathlib import Path
 # no -h here when imported by another script, which has its own help
 parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
-    "--out-folder",
-    default=str(Path(__file__).resolve().parent),
-    help="Folder in which the output folder is created (default: beside this file).",
+    "--path-out",
+    default=str(Path(__file__).resolve().parent / "sim_data"),
+    help="Output folder of the run (default: sim_data beside this file).",
 )
-parser.add_argument("--sim-folder", default="sim_data", help="Name of the output folder.")
 parser.add_argument("--num-elements", type=int, nargs=3, default=[24, 44, 8], help="Number of elements per direction.")
 parser.add_argument(
     "--b-space",
@@ -256,9 +255,8 @@ model.mhd.pressure.save_data = True
 
 # Environment options
 env = EnvironmentOptions(
-    out_folders=args.out_folder,
+    path_out=args.path_out,
     save_step=max(1, round(1.0 / args.dt)),
-    sim_folder=args.sim_folder,
     max_runtime=470,
     save_restart=not profiling,
 )
