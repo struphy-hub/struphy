@@ -1,3 +1,5 @@
+import cunumpy as xp
+
 from struphy.feec.kernels.kernel_3d_vec import kernel_3d_vec
 from struphy.feec.psydac_derham import Derham
 
@@ -28,9 +30,11 @@ class QuadratureIntegrator:
         assert not derham.polar_splines, "QuadratureIntegrator is not available for polar splines."
         attr = derham.spline_attributes[space_id]
         self._fem_spaces = attr.tensor_spaces
-        self._wts = attr.quad_grid_wts
-        self._spans = attr.quad_grid_spans
-        self._bases = attr.quad_grid_bases
+        # as arrays of the active backend: the Derham keeps some of them on the host
+        self._wts, self._spans, self._bases = (
+            tuple(tuple(xp.asarray(array) for array in arrays) for arrays in grid)
+            for grid in (attr.quad_grid_wts, attr.quad_grid_spans, attr.quad_grid_bases)
+        )
         self._space = derham.coeff_spaces[derham.space_to_form[space_id]]
 
     @property

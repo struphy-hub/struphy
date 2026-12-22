@@ -1,8 +1,4 @@
-"""The kernel of this folder: pyccel in ``<name>_kernels.py``, CUDA in ``<name>_cuda.cu`` once ported.
-
-No CUDA version yet: on the CuPy backend the pyccel kernel runs on host copies of the arrays (a warning is
-emitted once), as before the move into this folder.
-"""
+"""The kernel of this folder: pyccel in ``kernel_3d_eval_kernels.py``, CUDA in ``kernel_3d_eval_cuda.cu``."""
 
 from cunumpy.kernels import Kernel
 
@@ -11,6 +7,12 @@ from struphy.utils.cuda_arguments import CUDA_STRUCTS
 # the arguments the kernel writes to, by position: values
 OUTPUTS = (16,)
 
+
+def _n_threads(args):
+    """One thread per entry of values (quadrature point), see kernel_3d_eval_cuda.cu."""
+    return args[16].size
+
+
 kernel_3d_eval = Kernel.from_folder(
-    __name__, structs=CUDA_STRUCTS, missing_cuda="fallback", host_options={"outputs": OUTPUTS}
+    __name__, structs=CUDA_STRUCTS, host_options={"outputs": OUTPUTS}, n_threads_from=_n_threads
 )

@@ -1,7 +1,6 @@
 import cunumpy as xp
 from feectools.linalg.block import BlockLinearOperator, BlockVector, BlockVectorSpace
 from feectools.linalg.solvers import inverse
-from numpy import zeros
 
 import struphy.feec.utilities as util
 from struphy.feec import preconditioner
@@ -84,15 +83,15 @@ class FaradayExtended(Propagator):
         self.size2 = int(self.derham.domain_array[self.rank, int(5)])
         self.size3 = int(self.derham.domain_array[self.rank, int(8)])
 
-        self.weight_1 = zeros(
+        self.weight_1 = xp.zeros(
             (self.size1 * self._nqs[0], self.size2 * self._nqs[1], self.size3 * self._nqs[2]),
             dtype=float,
         )
-        self.weight_2 = zeros(
+        self.weight_2 = xp.zeros(
             (self.size1 * self._nqs[0], self.size2 * self._nqs[1], self.size3 * self._nqs[2]),
             dtype=float,
         )
-        self.weight_3 = zeros(
+        self.weight_3 = xp.zeros(
             (self.size1 * self._nqs[0], self.size2 * self._nqs[1], self.size3 * self._nqs[2]),
             dtype=float,
         )

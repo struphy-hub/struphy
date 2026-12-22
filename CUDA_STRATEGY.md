@@ -907,11 +907,8 @@ operators are entry kernels like the pushers, so they follow the folder rule: `f
 gone. The call sites import the kernels and pick the one for the dimension from a small dict
 (`_MAT_KERNELS[ldim]`, ...) instead of `PyccelKernel(getattr(module, name))`.
 
-None of them has a CUDA version yet. They are declared with `missing_cuda="fallback"`, which keeps the behaviour
-of the former `PyccelKernel` calls on the CuPy backend (host copies of the arrays at every call, with a warning
-once) instead of raising, so FEEC setups that worked on CuPy keep working. **They are ready for CUDA ports**: a
-port adds `<name>_cuda.cu` to the folder and its parity cases to `pic/tests/cuda_parity_cases.py`, and drops the
-fallback for that kernel. They take only arrays and scalars, no argument objects.
+All of them have CUDA versions (see [FEEC assembly kernels in CUDA](#feec-assembly-kernels-in-cuda)), so none is declared with
+`missing_cuda="fallback"` any more. They take only arrays and scalars, no argument objects.
   extraction/DOF operators, derivatives and transposes, vector arithmetic, all three projector solvers,
   transposed and boundary-condition solves, mass matrices/preconditioners, callable and sampled weights,
   and spline coefficient extraction/restart. Repeated Kronecker and preconditioner applications are checked
@@ -1096,3 +1093,25 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
   for speed; struphy's kernels are only used in tests and use one thread per row.
 - `weighted_arc_lengths_flux_surface` stays on the host in `field_line_tracing` (a SciPy root per flux surface, under
   `xp.use_backend("numpy")`). `post_process_orbit_guiding_center` works on arrays of the active backend.
+
+### FEEC assembly kernels
+
+- Integral kernels (`kernel_{1,2}d_mat`, `kernel_{1,2,3}d_vec`, `kernel_3d_diag`, `surface_kernel_3d_mat`,
+  `surface_kernel_3d_vec`): as `kernel_3d_mat`, one thread per (element, basis function (pair)), the quadrature sum in a
+  thread-local variable and one atomic addition per thread. Only the summation order over elements differs from pyccel.
+- `kernel_3d_matrixfree`: one thread per (element, codomain basis function in direction 1). Pyccel adds every quadrature
+  point to `data_out`; as atomics that would be `nq1 nq2 nq3` additions to the same entry from one element. A thread
+  evaluates the input spline at all points of its element and keeps the integrals of its `(pi2 + 1)(pi3 + 1)` functions
+  in a local array (degrees up to `MAX_SPLINE_DEGREE`), then does one atomic addition each. The input spline is evaluated
+  `pi1 + 1` times per element: more threads and 9 x 9 instead of 9 x 9 x 9 doubles of local memory.
+- `kernel_{1,2,3}d_eval`: one thread per entry of `values`; it overwrites the entry, so no zeroing step and no atomics.
+- `assemble_dofs_for_weighted_basisfuns_{1,2,3}d`: pyccel sets `mat` to zero and adds to it. Zeroing and atomic additions
+  in the same launch would race, so there is one thread per matrix entry, which gathers its contributions in pyccel's
+  order (no atomics) and overwrites the entry. The running count of split histopolation cells (`cumsub_i`) becomes a
+  search for the intervals of a DOF (`find_intervals`, needs `sub` in {0, 1}); this and the periodic correction of the
+  column index are in `feec/kernels/assemble_dofs_for_weighted_basisfuns.cuh`.
+- `hybrid_weight`: one thread per quadrature point, in place.
+- Launch sizes are declared in the folders (`n_threads_from=_n_threads`), always 1d (2d/3d launches are limited to 65535
+  blocks in y and z). `fallback` is gone, so the callers pass arrays of the active backend: converted once in `__init__`
+  (`L2Projector`, `QuadratureIntegrator`, `StencilMatrixFreeMassOperator`, `BoundaryMassOperator`), or with the cached
+  point sets of `BasisProjectionOperator` (`use_cache=True`, the operators updated in time loops).
