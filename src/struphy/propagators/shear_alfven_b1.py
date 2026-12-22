@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.io.options import LiteralOptions, OptionsBase
@@ -133,7 +132,6 @@ class ShearAlfvenB1(Propagator):
 
     @profile
     def allocate(self):
-        self._info = self.options.solver_params.info
 
         # define inverse of M1
         if self.options.precond_M1 is None:
@@ -148,7 +146,6 @@ class ShearAlfvenB1(Propagator):
             pc=pc,
             tol=self.options.solver_params_M1.tol,
             maxiter=self.options.solver_params_M1.maxiter,
-            verbose=self.options.solver_params_M1.verbose,
         )
 
         # define block matrix [[A B], [C I]] (without time step size dt in the diagonals)
@@ -206,9 +203,8 @@ class ShearAlfvenB1(Propagator):
         # write new coeffs into self.feec_vars
         max_diffs = self.update_feec_variables(u=un1, b=bn1)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for ShearAlfvenB1: {info['success']}")
-            logger.info(f"Iterations for ShearAlfvenB1: {info['niter']}")
-            logger.info(f"Maxdiff up for ShearAlfvenB1: {max_diffs['u']}")
-            logger.info(f"Maxdiff b2 for ShearAlfvenB1: {max_diffs['b']}")
-            logger.info("")
+        logger.debug(f"Status     for ShearAlfvenB1: {info['success']}")
+        logger.debug(f"Iterations for ShearAlfvenB1: {info['niter']}")
+        logger.debug(f"Maxdiff up for ShearAlfvenB1: {max_diffs['u']}")
+        logger.debug(f"Maxdiff b2 for ShearAlfvenB1: {max_diffs['b']}")
+        logger.debug("")

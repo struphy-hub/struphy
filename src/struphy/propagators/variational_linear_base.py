@@ -122,7 +122,6 @@ class VariationalLinearEvolve(Propagator):
             **self._pc_kwargs(),
             tol=solver_params.tol,
             maxiter=solver_params.maxiter,
-            verbose=solver_params.verbose,
             recycle=True,
         )
 
@@ -134,7 +133,6 @@ class VariationalLinearEvolve(Propagator):
             **self._pc_kwargs(),
             tol=solver_params.tol,
             maxiter=solver_params.maxiter,
-            verbose=solver_params.verbose,
             recycle=True,
         )
 
@@ -155,6 +153,5 @@ class VariationalLinearEvolve(Propagator):
             incr = dot_normalized(self._inv_J, self._tmp_f, self._tmp_incr)
         else:
             incr = self._inv_J.dot(self._tmp_f, out=self._tmp_incr)
-        if self._info:
-            logger.info(f"{self.__class__.__name__}, linear solver: {self._inv_J._solver._info}")
+        logger.debug(f"{self.__class__.__name__}, linear solver: {self._inv_J._solver._info}")
         return incr

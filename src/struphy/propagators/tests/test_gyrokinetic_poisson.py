@@ -153,7 +153,6 @@ def test_poisson_M1perp_1d(direction, bc_type, mapping, projected_rhs, show_plot
             solver_params = SolverParameters(
                 tol=1.0e-13,
                 maxiter=3000,
-                info=True,
                 recycle=False,
             )
 
@@ -360,7 +359,6 @@ def test_poisson_M1perp_2d(num_elements, degree, bc_type, mapping, projected_rhs
     solver_params = SolverParameters(
         tol=1.0e-13,
         maxiter=3000,
-        info=True,
         recycle=False,
     )
 
@@ -505,7 +503,6 @@ def test_poisson_M1perp_3d_compare_M1(num_elements, degree, mapping, show_plot=F
     solver_params = SolverParameters(
         tol=1.0e-13,
         maxiter=3000,
-        info=True,
         recycle=False,
     )
 
@@ -677,7 +674,6 @@ def test_poisson_M1perp_3d_compare_2p5d(num_elements, degree, mapping, show_plot
     solver_params = SolverParameters(
         tol=1.0e-13,
         maxiter=3000,
-        info=True,
         recycle=False,
     )
 

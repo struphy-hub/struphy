@@ -114,10 +114,12 @@ def test_partial_poloidal_angles_raise(domain):
 
 class FakeOutput:
     """Stands in for Output in evaluate_plane: a field that is a function of the Cartesian coordinates of
-    ``domain``, given on the requested logical grid."""
+    ``domain``, given on the requested logical grid (in every representation; the requested one is recorded in
+    ``representation``)."""
 
     def __init__(self, domain, fun, form="v"):
         self.domain, self.fun, self.form = domain, fun, form
+        self.representation = None
 
     def field_form(self, name):
         return self.form
@@ -125,6 +127,7 @@ class FakeOutput:
     def evaluate(self, name, t=None, representation=None, **etas):
         import xarray as xr
 
+        self.representation = representation
         grids = [np.atleast_1d(np.asarray(etas[e], dtype=float)) for e in ("eta1", "eta2", "eta3")]
         x, y, z = (np.asarray(c) for c in self.domain(*grids))
         coords = {e: g for e, g in zip(("eta1", "eta2", "eta3"), grids)}
@@ -184,20 +187,19 @@ def test_plane_without_exact_solution_has_one_panel():
 
 @pytest.mark.mpi_skip
 @pytest.mark.parametrize("name", ["xy", "xz", "yz", "rz"])
-def test_cartesian_components_are_rotated_with_the_torus_sector(name, monkeypatch):
+def test_cartesian_components_are_rotated_with_the_torus_sector(name):
     """Cartesian components of a field that turns with the torus (here (-y, x, z)) are rotated with the sector:
-    they equal the field at the rotated points. The push-forward is replaced by the identity, so that the fake
-    output gives the Cartesian components directly."""
+    they equal the field at the rotated points. They are requested from Output.evaluate as
+    representation="physical", which the fake output returns directly."""
 
     def fun(x, y, z):
         return (-y, x, z)
 
     domain = domains.HollowTorus(a1=0.1, a2=1.0, R0=4.0, tor_period=6)
-    monkeypatch.setattr(type(domain), "push", lambda self, values, *grids, kind: values)
     plane = physical_planes(domain, phi=2.0, all_planes=True)[name]
-    num, exact_values, coords = evaluate_plane(
-        FakeOutput(domain, fun), domain, "f", 0, None, plane, 13, kind="physical", components=True
-    )
+    out = FakeOutput(domain, fun)
+    num, exact_values, coords = evaluate_plane(out, domain, "f", 0, None, plane, 13, kind="physical", components=True)
+    assert out.representation == "physical"
     assert exact_values is None
     assert num.shape[0] == 3
     assert np.allclose(num, np.stack(fun(coords["x"], coords["y"], coords["z"])))
@@ -210,7 +212,9 @@ def test_logical_components_are_repeated_around_the_torus():
 
     domain = domains.HollowTorus(a1=0.1, a2=1.0, R0=4.0, tor_period=6)
     plane = physical_planes(domain)["xy"]
-    num, _, coords = evaluate_plane(FakeOutput(domain, fun), domain, "f", 0, None, plane, 13, kind="2", components=True)
+    out = FakeOutput(domain, fun)
+    num, _, coords = evaluate_plane(out, domain, "f", 0, None, plane, 13, kind="2", components=True)
+    assert out.representation == "2"
     # the logical components do not change with the copies of the sector
     assert num.shape == (3,) + coords["x"].shape
     n = num.shape[-1] // 6
@@ -250,6 +254,11 @@ class FakeTimeOutput:
         if name == "phi":
             return xr.DataArray((1 + times)[:, None] * x[None], dims=("t", "eta1"), coords=coords)
         comps = np.stack([x, 2 + 0 * x, 3 + 0 * x])
+        if representation == "physical":
+            # as Output.evaluate: the push-forward of the "v" components to Cartesian ones
+            grids = (e1, np.array([eta2]), np.array([eta3]))
+            pushed = self.domain.push([c[:, None, None] for c in comps], *grids, kind="v")
+            comps = np.stack([np.asarray(c).reshape(-1) for c in pushed])
         values = (1 + times)[:, None, None] * comps[None]
         return xr.DataArray(values, dims=("t", "component", "eta1"), coords=coords)
 

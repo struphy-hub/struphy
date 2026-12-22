@@ -80,6 +80,12 @@ or pass it directly when creating the simulation:
 
     sim = Simulation(model=model, logging_level=logging.INFO)
 
+At ``logging.DEBUG``, the propagators log the statistics of their linear solvers in every time step
+(e.g. ``Iterations for ShearAlfven: 14``) and the feectools solvers the residual of every iteration.
+The level of the ``feectools`` logger can be set separately, e.g.
+``set_logging_level(logging.DEBUG, feectools_level=logging.WARNING)`` keeps only the per-step statistics.
+A linear solve that does not converge logs a warning at any level.
+
 Environment configuration is done with :class:`~struphy.EnvironmentOptions`.
 This affects runtime behavior and output organization, not the physics:
 

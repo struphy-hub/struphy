@@ -65,25 +65,42 @@ config = {
             "backupCount": 3,
         },
     },
-    "loggers": {"struphy": {"level": "WARNING", "handlers": ["stdout", "stderr", "file"]}},
+    "loggers": {
+        "struphy": {"level": "WARNING", "handlers": ["stdout", "stderr", "file"]},
+        # feectools (e.g. the iterative solvers in feectools.linalg.solvers) logs to the same handlers
+        "feectools": {"level": "WARNING", "handlers": ["stdout", "stderr", "file"]},
+    },
 }
 
 
-def set_logging_level(level: int = logging.WARNING):
-    """Set logging level for struphy logger and its handlers.
+def set_logging_level(level: int = logging.WARNING, feectools_level: int | None = None):
+    """Set the logging levels of the struphy and feectools loggers.
 
     Useful levels are:
-    * logging.DEBUG: for detailed debugging information.
+    * logging.DEBUG: for detailed debugging information, e.g. the solver iterations of every time step.
     * logging.INFO: for general informational messages about the simulation setup and progress, plus key events.
-    * logging.WARNING: for warnings about potential issues that do not stop the simulation.
+    * logging.WARNING: for warnings about potential issues that do not stop the simulation (e.g. a linear solve that
+      did not converge).
     * logging.ERROR: for errors that occur during the simulation, which may affect results but do not necessarily stop the simulation.
     * logging.CRITICAL: for critical errors that likely cause the simulation to stop or produce invalid results.
 
     Which handler a record ends up in is fixed by the configuration and not changed here:
     DEBUG/INFO go to stdout, WARNING and above to stderr; records that pass the logger level are also written to the log file.
+
+    Parameters
+    ----------
+    level : int
+        Level of the "struphy" logger. At DEBUG, the propagators log the statistics of their solvers in every time step
+        (e.g. ``Iterations for ShearAlfven: 14``).
+
+    feectools_level : int, optional
+        Level of the "feectools" logger; the same as ``level`` if None. At DEBUG, the feectools solvers log the
+        residual of every iteration and a summary of every solve, which is a lot of output; e.g.
+        ``set_logging_level(logging.DEBUG, feectools_level=logging.WARNING)`` shows only the per-step statistics.
     """
     logger = logging.getLogger("struphy")
     logger.setLevel(level)
+    logging.getLogger("feectools").setLevel(level if feectools_level is None else feectools_level)
 
     logger.debug(
         f"\nNew logger level: {logger.level}, effective: {logger.getEffectiveLevel()}, propagate: {logger.propagate}"
@@ -117,9 +134,11 @@ def setup_logging(logging_level: int = logging.WARNING):
         rank = MPI.COMM_WORLD.Get_rank()
     rank_filter = RankZeroFilter(rank)
 
-    # Apply filter to struphy logger handlers
-    for handler in logger.handlers:
-        handler.addFilter(rank_filter)
+    # Apply filter to struphy and feectools logger handlers (dictConfig shares the handler objects; addFilter
+    # does not add a filter twice)
+    for name in ("struphy", "feectools"):
+        for handler in logging.getLogger(name).handlers:
+            handler.addFilter(rank_filter)
 
     # Apply filter to root logger handlers
     root_logger = logging.getLogger()

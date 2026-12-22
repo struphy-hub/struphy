@@ -10,11 +10,11 @@ set_logging_level(logging.WARNING)
 
 
 @pytest.mark.parametrize("linearize", [False, True])
-@pytest.mark.parametrize("info", [False, True])
+@pytest.mark.parametrize("debug", [False, True])
 @pytest.mark.parametrize("name", ["variat_qb", "variat_alfven", "variat_sound"])
-def test_variational_qb_evolve_step(linearize: bool, info: bool, name: str):
+def test_variational_qb_evolve_step(linearize: bool, debug: bool, name: str):
     """One step of VariationalQBEvolve (unsplit model), VariationalAlfvenEvolve or VariationalSoundEvolve (split model)
-    on a tiny grid, with and without linearization and solver info."""
+    on a tiny grid, with and without linearization and solver logging (struphy logger at DEBUG)."""
 
     from struphy import DerhamOptions, FieldsBackground, Simulation, domains, equils, grids, perturbations
     from struphy.linear_algebra.solver import NonlinearSolverParameters
@@ -38,7 +38,7 @@ def test_variational_qb_evolve_step(linearize: bool, info: bool, name: str):
         model.propagators.variat_alfven.options = model.propagators.variat_alfven.Options()
     prop = getattr(model.propagators, name)
     prop.options = prop.Options(
-        nonlin_solver=NonlinearSolverParameters(linearize=linearize, maxiter=5, info=info),
+        nonlin_solver=NonlinearSolverParameters(linearize=linearize, maxiter=5),
     )
 
     model.mhd.density.add_background(FieldsBackground())
@@ -57,7 +57,12 @@ def test_variational_qb_evolve_step(linearize: bool, info: bool, name: str):
         }
 
     before = coeffs()
-    prop(0.01)
+    if debug:
+        set_logging_level(logging.DEBUG, feectools_level=logging.WARNING)
+    try:
+        prop(0.01)
+    finally:
+        set_logging_level(logging.WARNING)
     after = coeffs()
 
     finite = all(np.all(np.isfinite(value)) for value in after.values())
@@ -72,4 +77,4 @@ def test_variational_qb_evolve_step(linearize: bool, info: bool, name: str):
 
 
 if __name__ == "__main__":
-    test_variational_qb_evolve_step(linearize=True, info=True)
+    test_variational_qb_evolve_step(linearize=True, debug=True, name="variat_qb")

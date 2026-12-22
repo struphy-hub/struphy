@@ -513,8 +513,6 @@ class DriftKineticPullbackRK4(Propagator):
                 )
             )
 
-        self._info = opts.poisson_solver_params.info or opts.ampere_solver_params.info
-
     def solve_potentials(self):
         r"""Solve the quasi-neutrality equation for :math:`\boldsymbol \phi` and the parallel Ampère law for
         :math:`\mathbf a^h` from the current markers and :math:`\mathbf a^s`, compute
@@ -616,8 +614,7 @@ class DriftKineticPullbackRK4(Propagator):
         self.solve_potentials()
         self.pullback()
 
-        if self._info and self._em:
-            # M0-norm on all ranks (collective), printed on rank 0
+        if self._em and logger.isEnabledFor(logging.DEBUG):
+            # M0-norm on all ranks (collective; the condition is the same on all ranks), logged on rank 0
             norm_h = xp.sqrt(self._a_h.inner(self.mass_ops.M0.dot(self._a_h, out=self._tmp0)))
-            if self.rank == 0:
-                logger.info(f"{self.__class__.__name__}: |a^h|_M0 before pullback = {norm_h}")
+            logger.debug(f"{self.__class__.__name__}: |a^h|_M0 before pullback = {norm_h}")

@@ -55,7 +55,6 @@ from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
-import cunumpy as xp
 import h5py
 import numpy as np
 import pyvista as pv
@@ -553,22 +552,20 @@ def _grid_values(out: Output, name, n, etas, component, basis):
     a dict of point arrays (shape of the grid; the three Cartesian components ``c1``, ``c2``, ``c3`` for the
     ``"physical"`` basis, so that copies of a torus sector can rotate them, else ``values``) and the Cartesian
     coordinates X, Y, Z of the grid."""
-    form = out.field_form(name)
-    vector = form in VECTOR_FORMS
-    physical = vector and (component is None or basis == "physical")
-    representation = form if physical else (basis or "norm") if vector else None
+    vector = out.field_form(name) in VECTOR_FORMS
+    if not vector:
+        representation = None
+    elif component is None:
+        representation = "magnitude"
+    else:
+        representation = basis or "norm"
     data = _evaluate_uncached(out, n, lambda: out.evaluate(name, t=n, representation=representation, **etas))
     xyz = tuple(data.coords[c].values for c in ("X", "Y", "Z"))
-    if not vector:
+    if representation == "physical":
+        return {f"c{k + 1}": _finite(data.isel(component=k).values) for k in range(3)}, xyz
+    if "component" not in data.dims:
         return {"values": _finite(data.values)}, xyz
-    if not physical:
-        return {"values": _finite(data.isel(component=component).values)}, xyz
-    grids = [data.coords[e].values for e in ("eta1", "eta2", "eta3")]
-    cartesian = out.domain.push([data.isel(component=k).values for k in range(3)], *grids, kind=form)
-    cartesian = [_finite(xp.to_numpy(c)) for c in cartesian]
-    if component is None:
-        return {"values": np.linalg.norm(np.stack(cartesian), axis=0)}, xyz
-    return {f"c{k + 1}": c for k, c in enumerate(cartesian)}, xyz
+    return {"values": _finite(data.isel(component=component).values)}, xyz
 
 
 def _shown(arrays, component):

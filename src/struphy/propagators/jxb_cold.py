@@ -119,7 +119,6 @@ class JxBCold(Propagator):
 
     @profile
     def allocate(self):
-        self._info = self.options.solver_params.info
 
         epsilon = self.variables.j.species.equation_params.epsilon
 
@@ -141,7 +140,6 @@ class JxBCold(Propagator):
             x0=self.variables.j.spline.vector,
             tol=self.options.solver_params.tol,
             maxiter=self.options.solver_params.maxiter,
-            verbose=self.options.solver_params.verbose,
         )
 
         # allocate dummy vectors to avoid temporary array allocations
@@ -169,8 +167,7 @@ class JxBCold(Propagator):
         # write new coeffs into Propagator.variables
         max_dj = self.update_feec_variables(j=jn1)
 
-        if self._info:
-            logger.info(f"Status     for FluidCold: {info['success']}")
-            logger.info(f"Iterations for FluidCold: {info['niter']}")
-            logger.info(f"Maxdiff j1 for FluidCold: {max_dj}")
-            logger.info("")
+        logger.debug(f"Status     for FluidCold: {info['success']}")
+        logger.debug(f"Iterations for FluidCold: {info['niter']}")
+        logger.debug(f"Maxdiff j1 for FluidCold: {max_dj}")
+        logger.debug("")

@@ -237,7 +237,6 @@ class VariationalAlfvenEvolve(Propagator):
             self._implicit_weights = self._model in ("linear", "perturbative")
         self._bt2 = None if self.bt2 is None else self.bt2.spline.vector
         self._rank = self.derham.comm.Get_rank() if self.derham.comm is not None else 0
-        self._info = self._nonlin_solver.info and (self.rank == 0)
 
         # assembly of WMMnew happens in VariationalDensityEvolve
         self._Mrho = self.mass_ops.WMMnew
@@ -290,9 +289,7 @@ class VariationalAlfvenEvolve(Propagator):
         if self._nonlin_solver.type != "Picard":
             raise ValueError("Only the Picard solver is implemented for VariationalAlfvenEvolve")
 
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalAlfvenEvolve")
+        logger.debug("Newton iteration in VariationalAlfvenEvolve")
 
         un = self.variables.u.spline.vector
         bn = self.variables.b.spline.vector
@@ -331,8 +328,7 @@ class VariationalAlfvenEvolve(Propagator):
             mn_diff += advection
 
             stop = conv.stop(self._get_error(mn_diff, bn_diff), it)
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
             if stop:
                 break
 
@@ -341,8 +337,7 @@ class VariationalAlfvenEvolve(Propagator):
             self._tmp_f[0] = mn_diff
             self._tmp_f[1] = bn_diff
             incr = dot_normalized(self._inv_Jacobian, self._tmp_f, self._tmp_incr)
-            if self._info:
-                logger.info(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
+            logger.debug(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
             un1 -= incr[0]
             bn1 -= incr[1]
             mn1 = self._Mrho.dot(un1, out=self._tmp_mn1)
@@ -397,7 +392,7 @@ class VariationalAlfvenEvolve(Propagator):
 
         # inverse mass matrix for the error norm
         self.pc_Mv = preconditioner.MassMatrixPreconditioner(self.mass_ops.Mv, dim_reduce=None)
-        self._inv_Mv = inverse(self.mass_ops.Mv, "pcg", pc=self.pc_Mv, tol=1e-10, maxiter=1000, verbose=False)
+        self._inv_Mv = inverse(self.mass_ops.Mv, "pcg", pc=self.pc_Mv, tol=1e-10, maxiter=1000)
 
         if self._model in ("linear", "perturbative"):
             self.curlPib0 = Hdiv0_transport_operator(self.derham)
@@ -431,7 +426,6 @@ class VariationalAlfvenEvolve(Propagator):
             pc=self._Mrho_pc,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 

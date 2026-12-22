@@ -50,7 +50,9 @@ out.evaluate("scalars", variables="en_tot")
 phi = out.evaluate("em_fields/phi", t=-1)      # raw FEEC field on the grid's cell centres, last snapshot
 line = out.evaluate("em_fields/phi", eta1=np.linspace(0, 1, 100), eta2=0.5, eta3=0.5, t=-1)
 plane = out.evaluate("em_fields/phi", t=-1, eta3=0)          # the (eta1, eta2) plane
-b_norm = out.evaluate("em_fields/b_field", representation="norm")
+b = out.evaluate("em_fields/b_field", t=-1)                 # vector field: components in the unit basis ("norm")
+b_xyz = out.evaluate("em_fields/b_field", t=-1, representation="physical")   # Cartesian components
+b_abs = out.evaluate("em_fields/b_field", t=-1, representation="magnitude")  # |B|, no component dimension
 
 f = out.evaluate("kinetic_ions/f")             # first binned distribution of that species
 f = out.evaluate("kinetic_ions/e1_v1_density/f")             # a specific dataset (full key from keys())
@@ -66,6 +68,11 @@ out.distributions, out.densities, out.orbits
   first/middle/last indices used for standard figures.
 - For raw FEEC fields, `eta1`/`eta2`/`eta3` evaluate the spline at those logical coordinates (omitted
   directions stay on the cell centres). For all other products they select saved coordinates.
+- `representation` (raw FEEC fields only) picks what is returned: `"0"`, `"3"` (scalars), `"1"`, `"2"`, `"v"`
+  (the logical forms), `"norm"` (default for vectors: components in the unit tangent basis, **not** the
+  magnitude), `"physical"` (Cartesian components, the push-forward; for scalars the physical value) and
+  `"magnitude"` (|vector|). The result records it in `attrs["representation"]`. The table is in the docstring
+  of `Output.evaluate`.
 - Arrays carry the physical coordinates `X, Y, Z`, so `phi.plot(x="X", y="Y")` plots in physical space.
 - Use xarray for everything else: `.isel(t=-1, component=0)`, `.sel(t=0.35, method="nearest")`,
   `.plot()`, `.plot.line(x="t")`, `.to_numpy()`.

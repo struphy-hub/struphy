@@ -160,7 +160,7 @@ class Profile:
         return out.isel(region=order)
 
 
-# the line logged (on rank 0, at level INFO) by the propagators with ``SolverParameters(info=True)``, e.g.
+# the line logged (on rank 0, at level DEBUG of the struphy logger) by the propagators in every step, e.g.
 # "Iterations for ShearAlfven: 14"; some propagators log another format or no iterations
 _ITERATIONS = re.compile(r"Iterations\s+for (\w+): (\d+)")
 
@@ -168,9 +168,9 @@ _ITERATIONS = re.compile(r"Iterations\s+for (\w+): (\d+)")
 def solver_iterations(path_out) -> dict[str, list[int]]:
     """The solver iterations logged by a run, per propagator: ``{name: [iterations of every call]}``.
 
-    The propagators log ``Iterations for <name>: N`` (on rank 0, at logging level INFO) when their solver parameters
-    have ``info=True``. They are read from the standard output of the run, ``<path_out>/struphy.out`` (written by the
-    profiling driver), else from the log file (``$STRUPHY_LOG_FILE`` or ``<path_out>/struphy.log``) and its rotated
+    The propagators log ``Iterations for <name>: N`` (on rank 0) when the struphy logger is at level DEBUG
+    (``set_logging_level(logging.DEBUG, feectools_level=logging.WARNING)``). They are read from the standard output
+    of the run, ``<path_out>/struphy.out`` (written by the profiling driver), else from the log file (``$STRUPHY_LOG_FILE`` or ``<path_out>/struphy.log``) and its rotated
     backups, oldest first; the log keeps only the last few 10 kB, so it may miss the first steps of a long run.
 
     Parameters

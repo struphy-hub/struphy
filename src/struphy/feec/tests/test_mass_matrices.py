@@ -231,7 +231,7 @@ def test_mass(num_elements, degree, bcs, map_and_equil, matrix_free, reduced_dir
             exact *= equil.n0(e1, e2, e3)
 
         result = derham.create_spline_function("result", space_id)
-        Minv = inverse(M, solver, tol=1e-8, maxiter=1000, verbose=False)
+        Minv = inverse(M, solver, tol=1e-8, maxiter=1000)
         result.vector = Minv.dot(rhs[name])
 
         result_values = xp.array(result(e1, e2, e3))
@@ -481,7 +481,7 @@ def test_rotation(case, num_elements, degree, bcs, map_and_equil, eps, matrix_fr
     # (unpreconditioned GMRES took about 50 s for the curved domains)
     M += eps * stab
     pc = MassMatrixPreconditioner(stab)
-    Minv = inverse(pc @ M, solver, tol=1e-7, maxiter=1000, verbose=False) @ pc
+    Minv = inverse(pc @ M, solver, tol=1e-7, maxiter=1000) @ pc
 
     if case == "1-form":
         result = derham.create_spline_function("result", "Hcurl")
@@ -1759,7 +1759,7 @@ def test_transpose_and_copy():
 
 
 @pytest.mark.parametrize(
-    "num_elements, degree", [((16, 1, 1), (3, 1, 1)), ((16, 2, 1), (2, 2, 1)), ((8, 6, 4), (2, 2, 2))]
+    "num_elements, degree", [((16, 1, 1), (3, 1, 1)), ((16, 3, 1), (2, 2, 1)), ((8, 6, 4), (2, 2, 2))]
 )
 @pytest.mark.parametrize("space", ["M0", "M1", "M2", "M3"])
 def test_mass_preconditioner_diagonal_scaling_periodic_exact(num_elements, degree, space):
