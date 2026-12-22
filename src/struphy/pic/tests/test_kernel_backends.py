@@ -199,7 +199,7 @@ def test_catalog_signatures():
         "pic.diagnostics.kernels": 10,
         "pic.sph.kernels": 4,
         "pic.kernels": 4,
-        "bsplines.kernels": 4,
+        "bsplines.kernels": 13,
         "geometry.kernels": 4,
         "feec.kernels": 17,
         "feec.local_projectors.kernels": 8,
