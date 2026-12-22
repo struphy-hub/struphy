@@ -125,8 +125,8 @@ class Simulation(SimulationBase):
         Description of the simulation.
     params_path : str, optional
         Path to a Python parameter file to save alongside outputs.
-    env : EnvironmentOptions
-        Runtime and output environment options.
+    env : EnvironmentOptions, optional
+        Runtime and output environment options (default: ``EnvironmentOptions()``, output in ``./sim_1``).
     time_opts : Time
         Time-stepping options (dt, Tend, split algorithm, ...).
     domain : Domain
@@ -151,7 +151,7 @@ class Simulation(SimulationBase):
         name: str = "",
         description: str = "",
         params_path: str = None,
-        env: EnvironmentOptions = EnvironmentOptions(),
+        env: EnvironmentOptions = None,
         time_opts: Time = Time(),
         domain: Domain = domains.Cuboid(),
         equil: FluidEquilibrium = None,
@@ -168,6 +168,9 @@ class Simulation(SimulationBase):
         self.name = name
         self.description = description
         self.params_path = params_path
+        if env is None:
+            # created here, not as a default argument: path_out is resolved against the current directory
+            env = EnvironmentOptions()
         self.env = env  # Set name first since it's used as a label
         self.time_opts = time_opts
         self.domain = domain
@@ -2103,9 +2106,7 @@ class Simulation(SimulationBase):
         if not os.path.exists(config_path):
             raise FileNotFoundError(f"run_metadata.json does not exist in {path_out}; is it a Struphy output folder?")
         sim = cls.from_file(config_path)
-        sim.env = dataclasses.replace(
-            sim.env, out_folders=os.path.dirname(path_out), sim_folder=os.path.basename(path_out)
-        )
+        sim.env = dataclasses.replace(sim.env, path_out=path_out)
         return sim
 
     def generate_script(
@@ -2296,11 +2297,7 @@ if __name__ == "__main__":
     @property
     def profiling_filepath(self) -> str:
         """Path to the profiling file, if profiling is enabled."""
-        return os.path.join(
-            self.env.out_folders,
-            self.env.sim_folder,
-            "profiling_data.h5",
-        )
+        return os.path.join(self.env.path_out, "profiling_data.h5")
 
     @property
     def time_opts(self):

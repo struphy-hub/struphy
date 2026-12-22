@@ -1,6 +1,7 @@
 import logging
 import os
-from dataclasses import dataclass, fields
+import warnings
+from dataclasses import InitVar, dataclass, fields
 from typing import Any, Callable, Literal
 
 from scope_profiler import ProfilingOptions
@@ -347,12 +348,10 @@ class EnvironmentOptions(OptionsBase):
 
     Parameters
     ----------
-    out_folders : str
-        Absolute path to directory for ``sim_folder``.
-
-    sim_folder : str
-        Folder in ``out_folders/`` for the current simulation (default= ``sim_1/`` ).
-        Will create the folder if it does not exist OR cleans the folder for new runs.
+    path_out : str, optional
+        Output folder of the simulation (default: ``"sim_1"``). A relative path is resolved against the
+        current working directory when the options are created, so ``path_out`` is always absolute afterwards.
+        The folder is created if it does not exist, or cleaned for a new run.
 
     sim_label: str | None, optional
         Label for the simulation (default=None)
@@ -379,10 +378,12 @@ class EnvironmentOptions(OptionsBase):
     num_clones: int, optional
         Number of domain clones (default=1)
 
+    out_folders, sim_folder : str, optional
+        Deprecated, use ``path_out``. If given, ``path_out`` is ``os.path.join(out_folders, sim_folder)``
+        (with defaults the current working directory and ``"sim_1"``).
     """
 
-    out_folders: str = os.getcwd()
-    sim_folder: str = "sim_1"
+    path_out: str | None = None
     sim_label: str | None = None
     restart: bool = False
     max_runtime: int = 300
@@ -390,9 +391,43 @@ class EnvironmentOptions(OptionsBase):
     save_restart: bool = True
     sort_step: int = 0
     num_clones: int = 1
+    # deprecated, mapped to path_out (InitVars are not fields: not stored, serialized or repr'd)
+    out_folders: InitVar[str | None] = None
+    sim_folder: InitVar[str | None] = None
 
-    def __post_init__(self):
-        self.path_out: str = os.path.join(self.out_folders, self.sim_folder)
+    def __post_init__(self, out_folders: str | None, sim_folder: str | None):
+        if out_folders is not None or sim_folder is not None:
+            if self.path_out is not None:
+                raise ValueError(
+                    "EnvironmentOptions: give either path_out or the deprecated out_folders/sim_folder, not both."
+                )
+            warnings.warn(
+                "EnvironmentOptions(out_folders=..., sim_folder=...) is deprecated, "
+                "use EnvironmentOptions(path_out=os.path.join(out_folders, sim_folder)).",
+                FutureWarning,  # shown by default, also when the params file is not __main__
+                stacklevel=3,
+            )
+            self.path_out = os.path.join(
+                os.getcwd() if out_folders is None else out_folders,
+                "sim_1" if sim_folder is None else sim_folder,
+            )
+        if self.path_out is None:
+            self.path_out = "sim_1"
+        self.path_out = os.path.abspath(os.fspath(self.path_out))
+
+    @classmethod
+    def from_dict(cls, dct) -> "EnvironmentOptions":
+        """Create the options from a dictionary; also reads the old keys ``out_folders``/``sim_folder``
+        (``run_metadata.json`` of runs made before ``path_out``), without a warning."""
+        dct = dict(dct)
+        out_folders = dct.pop("out_folders", None)
+        sim_folder = dct.pop("sim_folder", None)
+        if "path_out" not in dct and (out_folders is not None or sim_folder is not None):
+            dct["path_out"] = os.path.join(
+                os.getcwd() if out_folders is None else out_folders,
+                "sim_1" if sim_folder is None else sim_folder,
+            )
+        return super().from_dict(dct)
 
     # def __str__(self):
     #     for k, v in self.__dict__.items():
