@@ -55,7 +55,7 @@ class Species(metaclass=ABCMeta):
         Dimensionless parameter: plasma frequency / cyclotron frequency.
         If None, computed from units and charge/mass numbers.
     epsilon : float, optional
-        Normalized cyclotron period: 1 / (cyclotron frequency × time unit).
+        Normalized cyclotron period: 1 / (cyclotron frequency × time unit), with the sign of the charge.
         If None, computed from units and charge/mass numbers.
     lam : float, optional
         Cyclotron frequency × length unit / speed of light.
@@ -127,7 +127,7 @@ class Species(metaclass=ABCMeta):
             Dimensionless parameter: plasma frequency / cyclotron frequency.
             If None, computed from units and charge/mass numbers (default = None).
         epsilon : float, optional
-            Normalized cyclotron period: 1 / (cyclotron frequency × time unit).
+            Normalized cyclotron period: 1 / (cyclotron frequency × time unit), with the sign of the charge.
             If None, computed from units and charge/mass numbers (default = None).
         kappa : float, optional
             Plasma frequency × length unit / speed of light.
@@ -179,7 +179,7 @@ class Species(metaclass=ABCMeta):
 
     @property
     def epsilon(self) -> float:
-        """The normalized cyclotron period, 1/(Omega_c * time_unit), default = None."""
+        """The normalized cyclotron period, 1/(Omega_c * time_unit), with the sign of the charge (default = None)."""
         if not hasattr(self, "_epsilon"):
             self._epsilon = None
         return self._epsilon
@@ -268,10 +268,13 @@ class Species(metaclass=ABCMeta):
     def setup_equation_params(self, units: Units):
         """Set the following equation parameters:
 
-        * alpha = plasma-frequenca / cyclotron frequency
+        * alpha = plasma frequency / cyclotron frequency
         * epsilon = 1 / (cyclotron frequency * time unit)
         * lam = cyclotron frequency * length unit / speed of light
         * kappa = plasma frequency * length unit / speed of light
+
+        The cyclotron frequency is signed (charge number Z) and the units are positive, so alpha, epsilon and lam
+        carry the sign of the charge.
         """
         self._equation_params = self.EquationParameters(
             species=self,

@@ -176,5 +176,8 @@ Lists of what is available, with parameters, under https://struphy-hub.github.io
 - A periodic direction (its entry in `DerhamOptions.bcs` is `None`) with spline degree `p >= 2` needs at
   least `p + 1` elements (e.g. 4 for cubic splines): with `num_elements <= p` the projections are wrong and
   `Derham` raises a `ValueError`. An ignorable direction uses 1 element of degree 1.
+- The sign of a species' charge is carried by its equation parameters (`epsilon`, `alpha`, `lam`), never by the
+  units, which are always positive. For electrons pass `charge_number=-1` (and `mass_number=1/1836`) and let
+  `epsilon` be computed, or override `epsilon` directly (e.g. `epsilon=-1.0`); both give the same equations.
 - Keep `sim.run()` behind `if __name__ == "__main__":` to avoid starting a run on
   import. Post-processing scripts should open the saved output folder directly.

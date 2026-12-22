@@ -104,7 +104,9 @@ class Units:
         elif velocity_scale == "cyclotron":
             assert Z_bulk is not None, 'Need bulk species to choose velocity scale "cyclotron".'
             assert A_bulk is not None, 'Need bulk species to choose velocity scale "cyclotron".'
-            self._v = Z_bulk * con.e * self.B / (A_bulk * con.mH) * self.x
+            assert Z_bulk != 0, 'Velocity scale "cyclotron" needs a charged bulk species.'
+            # |Z_bulk|: the units are positive, the sign of the charge is in the equation parameters (epsilon, ...)
+            self._v = abs(Z_bulk) * con.e * self.B / (A_bulk * con.mH) * self.x
 
         elif velocity_scale == "thermal":
             assert A_bulk is not None, 'Need bulk species to choose velocity scale "thermal".'
