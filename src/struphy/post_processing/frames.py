@@ -63,6 +63,7 @@ from matplotlib import pyplot as plt
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize
 from matplotlib.image import imsave
+from matplotlib.ticker import ScalarFormatter
 from maybempi import MPI, launched_under_mpi
 from scipy.spatial import cKDTree
 
@@ -97,6 +98,11 @@ MIN_FRAMES_PARALLEL = 16
 # frames submitted to the rendering processes ahead of the rendering, per process (the next frames are evaluated
 # while the previous ones are rendered)
 _IN_FLIGHT_PER_WORKER = 2
+# a space as wide as a digit (pads the time in the titles to a fixed width)
+FIGURE_SPACE = " "
+# margins of the plane in the frames of write_slice_frames, in inches: labels, title, color bar with its tick labels
+_SLICE_LEFT, _SLICE_BOTTOM, _SLICE_TOP = 0.9, 0.65, 0.55
+_SLICE_BAR_GAP, _SLICE_BAR_WIDTH, _SLICE_BAR_LABELS = 0.15, 0.2, 1.0
 
 
 def saved_times(out: Output) -> np.ndarray:
@@ -125,10 +131,40 @@ def _steps_and_times(out: Output, steps, max_frames):
     return steps, saved_times(out)[steps]
 
 
-def _time_title(out: Output, t) -> str:
-    """``t = <t>/<end time of the run> [unit]``, for the orientation in a video."""
-    unit = out.time_unit
-    return f"t = {t:.4g}/{saved_times(out)[-1]:.4g}" + (f" {unit}" if unit else "")
+def _time_format(times) -> tuple[int, int]:
+    """Exponent and number of decimals of the times in the titles of a video: a power of ten shared by all times if
+    the end time is not between 1e-2 and 1e6 (e.g. physical times in seconds), and the fewest decimals (at most 6) that
+    represent all ``times`` exactly, else one decimal more than their smallest positive spacing needs."""
+    times = np.asarray(times, dtype=float)
+    end = float(np.max(np.abs(times))) if times.size else 0.0
+    exponent = 0 if end == 0.0 or 1e-2 <= end < 1e6 else int(np.floor(np.log10(end)))
+    scaled = times / 10.0**exponent
+    steps = np.diff(scaled)
+    steps = steps[steps > 0]
+    tol = 1e-6 * (float(steps.min()) if steps.size else max(end / 10.0**exponent, 1.0))
+    for decimals in range(7):
+        if np.all(np.abs(np.round(scaled, decimals) - scaled) <= tol):
+            return exponent, decimals
+    return exponent, int(np.clip(np.ceil(-np.log10(steps.min())) + 1, 0, 6))
+
+
+def _time_titles(out: Output, times) -> list[str]:
+    """``t = <t>/<end time of the run> [unit]`` for each of ``times``, for the orientation in a video, all of the same
+    width: the same exponent and number of decimals (see :func:`_time_format`) and the time right-aligned with figure
+    spaces (as wide as a digit), so that the title does not move from one frame to the next."""
+    all_times = saved_times(out)
+    exponent, decimals = _time_format(all_times)
+
+    def fmt(t):
+        return f"{t / 10.0**exponent:.{decimals}f}" + (f"e{exponent}" if exponent else "")
+
+    end = fmt(all_times[-1])
+    unit = f" {out.time_unit}" if out.time_unit else ""
+    titles = []
+    for t in times:
+        text = fmt(t)
+        titles.append(f"t = {FIGURE_SPACE * max(len(end) - len(text), 0)}{text}/{end}{unit}")
+    return titles
 
 
 def _finite(values):
@@ -345,8 +381,8 @@ def _run_jobs(job, context, make_item, count, workers):
 def _slice_job(ctx, k, data, title):
     """Render and save frame ``k`` of a video in a plane (see :func:`write_slice_frames`)."""
     frame_cmap, (lo, hi) = _limits(ctx["clim"], data, ctx["vmin"], ctx["vmax"], ctx["cmap"])
-    fig = _figure(ctx["width_px"], ctx["height_px"], ctx["dpi"], layout="constrained")
-    ax = fig.add_subplot()
+    fig = _figure(ctx["width_px"], ctx["height_px"], ctx["dpi"])
+    ax = fig.add_axes(ctx["ax_rect"])
     axis, h, v = ctx["axis"], ctx["h"], ctx["v"]
     for i in range(data.shape[axis]):
         pcm = ax.pcolormesh(
@@ -358,11 +394,15 @@ def _slice_job(ctx, k, data, title):
             vmin=lo,
             vmax=hi,
         )
-    fig.colorbar(pcm, ax=ax)
-    ax.set_aspect("equal")
+    # tick labels with a common power of ten (in the offset text): short labels for any color scale
+    formatter = ScalarFormatter(useMathText=True)
+    formatter.set_powerlimits((-2, 3))
+    fig.colorbar(pcm, cax=fig.add_axes(ctx["cax_rect"]), format=formatter)
+    ax.set_aspect("equal", adjustable="box", anchor="W")
     ax.set_xlabel(ctx["hlabel"])
     ax.set_ylabel(ctx["vlabel"])
-    ax.set_title(title)
+    # room between the plane and the title for the offset text (power of ten) of the color bar
+    ax.set_title(title, pad=16)
     path = ctx["folder"] / _frame_name(k, ctx["count"])
     _save_figure(fig, path, ctx["width_px"], ctx["height_px"])
     return path
@@ -458,9 +498,24 @@ def write_slice_frames(
     axis = ("eta1", "eta2", "eta3").index(plane_def.cut)
     h, v = coords[plane_def.hlabel], coords[plane_def.vlabel]
     aspect = (np.ptp(v) or 1.0) / (np.ptp(h) or 1.0)
-    # the plane, plus room for the color bar and the labels; even numbers of pixels
-    width_px = _even(int(dpi * (height / max(aspect, 0.2) + 1.6)))
-    height_px = _even(int(dpi * height))
+    # the plane, plus fixed margins for the labels, the title and the color bar; even numbers of pixels. The axes
+    # are placed at fixed positions (no layout engine), so that the plane does not move from one frame to the next
+    # when the title or the tick labels of the color bar change their width.
+    plane_h = max(height - _SLICE_BOTTOM - _SLICE_TOP, 1.0)
+    plane_w = plane_h / max(aspect, 0.2)
+    # planes flatter than 1:5 are as wide as five times the height: lower frames instead of white bands
+    plane_h = min(plane_h, plane_w * aspect)
+    right = _SLICE_BAR_GAP + _SLICE_BAR_WIDTH + _SLICE_BAR_LABELS
+    width_px = _even(int(dpi * (_SLICE_LEFT + plane_w + right)))
+    height_px = _even(int(dpi * (plane_h + _SLICE_BOTTOM + _SLICE_TOP)))
+    fig_w, fig_h = width_px / dpi, height_px / dpi
+    ax_rect = (_SLICE_LEFT / fig_w, _SLICE_BOTTOM / fig_h, plane_w / fig_w, plane_h / fig_h)
+    cax_rect = (
+        (_SLICE_LEFT + plane_w + _SLICE_BAR_GAP) / fig_w,
+        _SLICE_BOTTOM / fig_h,
+        _SLICE_BAR_WIDTH / fig_w,
+        plane_h / fig_h,
+    )
     folder = _prepare_folder(folder)
     context = dict(
         clim=clim,
@@ -469,6 +524,8 @@ def write_slice_frames(
         vmax=vmax,
         width_px=width_px,
         height_px=height_px,
+        ax_rect=ax_rect,
+        cax_rect=cax_rect,
         dpi=dpi,
         axis=axis,
         h=h,
@@ -479,7 +536,7 @@ def write_slice_frames(
         count=len(steps),
     )
     where = f"{plane_def.hlabel}-{plane_def.vlabel} plane ({plane_def.where})"
-    titles = [f"{label}, {where}, {_time_title(out, t)}" for t in times]
+    titles = [f"{label}, {where}, {time}" for time in _time_titles(out, times)]
     files = _run_jobs(
         _slice_job,
         context,
@@ -843,7 +900,7 @@ def _write_3d_views(
         # its values: those of the nearest points of the grid of the domain (the same points)
         _, surface_index = tree.query(surface_grid.points)
 
-    titles = [f"{label}, {_time_title(out, t)}" for t in times]
+    titles = [f"{label}, {time}" for time in _time_titles(out, times)]
     results = {}
     for view, folder in folders.items():
         ctx = dict(
