@@ -143,7 +143,6 @@ def test_convergence_1d(
             solver_params = SolverParameters(
                 tol=1.0e-10,
                 maxiter=3000,
-                info=True,
                 recycle=False,
             )
 
@@ -346,7 +345,6 @@ def test_convergence_2d(
             solver_params = SolverParameters(
                 tol=1.0e-10,
                 maxiter=3000,
-                info=True,
                 recycle=False,
             )
 

@@ -198,7 +198,7 @@ from struphy.linear_algebra.solver import SolverParameters
 # coefficient of the mass term; small values make the kernel of the curl (the gradients) hard to precondition
 sigma = 1e-2
 
-solver_params = SolverParameters(tol=1e-8, maxiter=10000 if precond is None else 3000, info=True, recycle=False)
+solver_params = SolverParameters(tol=1e-8, maxiter=10000 if precond is None else 3000, recycle=False)
 model.propagators.curl_curl.options = model.propagators.curl_curl.Options(
     sigma=sigma,
     solver="pcg",

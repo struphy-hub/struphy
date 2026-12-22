@@ -8,7 +8,6 @@ from feectools.linalg.basic import IdentityOperator
 from feectools.linalg.block import BlockLinearOperator, BlockVectorSpace
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.feec.preconditioner import MassMatrixPreconditioner
@@ -205,8 +204,6 @@ class VariationalEntropyEvolve(Propagator):
         self._nonlin_solver = self.options.nonlin_solver
         self._linearize = self.options.nonlin_solver.linearize
 
-        self._info = self._nonlin_solver.info and (MPI.COMM_WORLD.Get_rank() == 0)
-
         # assembly of WMMnew happens in VariationalDensityEvolve
         self._Mrho = kinetic_metric(self.derham, self.mass_ops, self.basis_ops, self.divdiv_alpha)
         self._Mrho_pc = MassMatrixPreconditioner(self.mass_ops.WMMnew, dim_reduce=None)
@@ -254,9 +251,7 @@ class VariationalEntropyEvolve(Propagator):
 
     def __call_newton(self, dt):
         """Solve the non linear system for updating the variables using Newton iteration method"""
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalEntropyEvolve")
+        logger.debug("Newton iteration in VariationalEntropyEvolve")
         sn = self.variables.s.spline.vector
         un = self.variables.u.spline.vector
 
@@ -310,8 +305,7 @@ class VariationalEntropyEvolve(Propagator):
             # Get error
             stop = conv.stop(self._get_error_newton(mn_diff, sn_diff), it)
 
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
 
             if stop:
                 break
@@ -325,8 +319,7 @@ class VariationalEntropyEvolve(Propagator):
 
             # normalized right-hand side: the tolerance of the linear solver is relative to the residual
             incr = dot_normalized(self._inv_Jacobian, self._tmp_f, self._tmp_incr)
-            if self._info:
-                logger.info(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
+            logger.debug(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
             un1 -= incr[0]
             sn1 -= incr[1]
 
@@ -359,7 +352,6 @@ class VariationalEntropyEvolve(Propagator):
             pc=self.pc_Mv,
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
         )
 
         # For Newton solve
@@ -394,7 +386,6 @@ class VariationalEntropyEvolve(Propagator):
             pc=self._Mrho_inv,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 

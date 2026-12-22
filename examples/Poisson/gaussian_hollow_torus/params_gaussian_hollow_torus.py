@@ -184,7 +184,7 @@ sim = Simulation(
 
 from struphy.linear_algebra.solver import SolverParameters
 
-solver_params = SolverParameters(tol=1e-8, maxiter=3000, info=True, recycle=False)
+solver_params = SolverParameters(tol=1e-8, maxiter=3000, recycle=False)
 model.propagators.poisson.options = model.propagators.poisson.Options(
     stab_eps=0.0,
     solver="pcg",

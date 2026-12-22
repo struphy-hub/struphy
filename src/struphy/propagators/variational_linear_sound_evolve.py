@@ -266,8 +266,6 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
         solver_params : SolverParameters, default=None
             Linear-solver controls. The system is solved for a normalized right-hand side, so ``tol`` is relative to
             its norm.
-        info : bool, default=False
-            Log the information of the linear solver in every step.
         nonlin_solver : NonlinearSolverParameters, default=None
             Controls of the Picard iteration on the weight with ``total_weight=True``: it stops when the change of the
             weight is below ``tol`` times the change of the pressure in the step (:math:`L^2` norms); at most
@@ -307,7 +305,6 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
         solver: OptsSolver = None
         precond: OptsPrecond = "MassMatrixPreconditioner"
         solver_params: SolverParameters = None
-        info: bool = False
         nonlin_solver: NonlinearSolverParameters = None
         relative_tol: bool = True
         transport_projection: OptsTransportProjection = "commuting"
@@ -382,7 +379,6 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
         self._divu = None if self.div_u is None else self.div_u.spline.vector
         self._u2 = None if self.u2 is None else self.u2.spline.vector
         self._pt3 = None if self.pt3 is None else self.pt3.spline.vector
-        self._info = self.options.info and (self.rank == 0)
 
         # assembly of WMMnew happens in VariationalDensityEvolve
         self._allocate_mass(self.options.precond)
@@ -566,8 +562,7 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
                 incr = dot_normalized(self._inv_Mrho, f_u, self._tmp_fu2)
             else:
                 incr = self._inv_Mrho.dot(f_u, out=self._tmp_fu2)
-            if self._info:
-                logger.info(f"{self.__class__.__name__}, linear solver: {self._inv_Mrho._info}")
+            logger.debug(f"{self.__class__.__name__}, linear solver: {self._inv_Mrho._info}")
             un1 = un.copy(out=self._tmp_un1)
             un1 -= incr
             un12 = un.copy(out=self._tmp_un12)
@@ -651,8 +646,7 @@ class VariationalLinearSoundEvolve(VariationalLinearEvolve):
                     f"{self.__class__.__name__}: Picard iteration on the weight not converged in {maxiter} "
                     f"iterations (relative change {err:.2e})."
                 )
-        if self._info:
-            logger.info(f"{self.__class__.__name__}: {it + 1} Picard iterations, relative change {err:.2e}")
+        logger.debug(f"{self.__class__.__name__}: {it + 1} Picard iterations, relative change {err:.2e}")
         un12 = un.copy(out=self._tmp_un12)
         un12 += un1
         un12 *= 0.5

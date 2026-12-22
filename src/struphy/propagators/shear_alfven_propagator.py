@@ -5,7 +5,6 @@ from typing import Literal
 from feectools.linalg.block import BlockVector
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.io.options import LiteralOptions, OptionsBase
@@ -284,8 +283,6 @@ class ShearAlfvenPropagator(Propagator):
             pc = pc_class(getattr(self.mass_ops, id_M))
 
         if self.options.algo == "implicit":
-            self._info = self.options.solver_params.info
-
             self._B = -1 / 2 * _T.T @ curl.T @ _M2
             self._C = 1 / 2 * curl @ _T
 
@@ -304,8 +301,6 @@ class ShearAlfvenPropagator(Propagator):
             self._byn = self._B.codomain.zeros()
 
         else:
-            self._info = False
-
             # define vector field
             A_inv = inverse(
                 _A,
@@ -313,7 +308,6 @@ class ShearAlfvenPropagator(Propagator):
                 pc=pc,
                 tol=self.options.solver_params.tol,
                 maxiter=self.options.solver_params.maxiter,
-                verbose=self.options.solver_params.verbose,
             )
             _f1 = A_inv @ _T.T @ curl.T @ _M2
             _f2 = curl @ _T
@@ -401,10 +395,9 @@ class ShearAlfvenPropagator(Propagator):
         else:
             self._ode_solver(0.0, dt)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            if self.options.algo == "implicit":
-                logger.info(f"Status     for ShearAlfven: {info['success']}")
-                logger.info(f"Iterations for ShearAlfven: {info['niter']}")
-                logger.info(f"Maxdiff up for ShearAlfven: {diffs['u']}")
-                logger.info(f"Maxdiff b2 for ShearAlfven: {diffs['b']}")
-                logger.info("")
+        if self.options.algo == "implicit":
+            logger.debug(f"Status     for ShearAlfven: {info['success']}")
+            logger.debug(f"Iterations for ShearAlfven: {info['niter']}")
+            logger.debug(f"Maxdiff up for ShearAlfven: {diffs['u']}")
+            logger.debug(f"Maxdiff b2 for ShearAlfven: {diffs['b']}")
+            logger.debug("")

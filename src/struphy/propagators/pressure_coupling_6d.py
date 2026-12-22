@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from feectools.linalg.basic import LinearOperator
 from feectools.linalg.block import BlockVector
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.io.options import LiteralOptions, OptionsBase
@@ -381,11 +380,10 @@ class PressureCoupling6D(Propagator):
         if self.variables.energetic_ions.species.weights_params.control_variate:
             self.variables.energetic_ions.particles.update_weights()
 
-        if self.options.solver_params.info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for StepPressurecoupling: {info['success']}")
-            logger.info(f"Iterations for StepPressurecoupling: {info['niter']}")
-            logger.info(f"Maxdiff u1 for StepPressurecoupling: {diffs['u']}")
-            logger.info("")
+        logger.debug(f"Status     for StepPressurecoupling: {info['success']}")
+        logger.debug(f"Iterations for StepPressurecoupling: {info['niter']}")
+        logger.debug(f"Maxdiff u1 for StepPressurecoupling: {diffs['u']}")
+        logger.debug("")
 
     class GT_MAT_G(LinearOperator):
         r"""

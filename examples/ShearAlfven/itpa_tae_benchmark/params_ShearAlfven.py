@@ -197,7 +197,9 @@ if args.polar and args.num_elements[1] % 3 != 0:
 
 from struphy import set_logging_level
 
-set_logging_level(logging.INFO)
+# with --setup profiling, the struphy logger is at DEBUG: the propagators log their solver iterations in every step
+# (read by the pproc script); the per-iteration residuals of the feectools solvers stay off
+set_logging_level(logging.DEBUG if profiling else logging.INFO, feectools_level=logging.WARNING)
 
 # ------------------
 # Import Struphy API
@@ -323,9 +325,9 @@ sim = Simulation(
 
 from struphy.linear_algebra.solver import SolverParameters
 
-# with --setup profiling, the solver iterations of each step are logged (read by the pproc script)
+# with --setup profiling, the solver iterations of each step are logged at DEBUG (read by the pproc script)
 model.propagators.shear_alf.options = model.propagators.shear_alf.Options(
-    precond=args.precond, solver_params=SolverParameters(info=profiling)
+    precond=args.precond, solver_params=SolverParameters()
 )
 
 # ------------------

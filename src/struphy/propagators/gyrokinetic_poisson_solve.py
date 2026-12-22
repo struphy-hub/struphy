@@ -167,7 +167,7 @@ class GyrokineticPoissonSolve(ImplicitDiffusion):
 
         solver_params : SolverParameters, default=None
             Iterative-solver controls (for example ``tol``, ``maxiter``,
-            ``verbose``, ``info``, ``recycle``).
+            ``recycle``).
             If ``None``, defaults to ``SolverParameters()``.
 
         filter_params : dict[PICVariable | SPHVariable, FilterParameters], default=None

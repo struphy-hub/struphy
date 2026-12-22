@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 from scope_profiler import ProfileManager
 
 from struphy.feec import preconditioner
@@ -267,7 +266,6 @@ class CurrentCoupling5DDensity(Propagator):
             pc=pc,
             tol=self.options.solver_params.tol,
             maxiter=self.options.solver_params.maxiter,
-            verbose=self.options.solver_params.verbose,
         )
 
     def _b_tilde_coeffs(self, update_ghosts: bool = False):
@@ -322,8 +320,7 @@ class CurrentCoupling5DDensity(Propagator):
 
         diffs = self.update_feec_variables(u=_u)
 
-        if self.options.solver_params.info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for CurrentCoupling5DDensity: {info['success']}")
-            logger.info(f"Iterations for CurrentCoupling5DDensity: {info['niter']}")
-            logger.info(f"Maxdiff up for CurrentCoupling5DDensity: {diffs['u']}")
-            logger.info("")
+        logger.debug(f"Status     for CurrentCoupling5DDensity: {info['success']}")
+        logger.debug(f"Iterations for CurrentCoupling5DDensity: {info['niter']}")
+        logger.debug(f"Maxdiff up for CurrentCoupling5DDensity: {diffs['u']}")
+        logger.debug("")
