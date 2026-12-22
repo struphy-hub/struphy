@@ -230,7 +230,7 @@ def main(path_out=DEFAULT_OUTPUT, save_figs=True, frames=True, max_frames=500):
             shutil.rmtree(folder, ignore_errors=True)
 
     if frames:
-        # frames of videos of the radial velocity u_r (the first component in the normalized basis, radial for the
+        # frames of videos of the radial velocity u_r (the first component in the unit basis, radial for the
         # circular flux surfaces): the poloidal plane and two 3D views, at most max_frames saved
         # time steps, in <path_out>/results/frames/u_r_rz, u_r_3d_cut and u_r_3d (frame_*.png); the 3D views show the
         # flux surface r = 0.5 of the gap (not the one through the largest value, which can be a continuum oscillation)

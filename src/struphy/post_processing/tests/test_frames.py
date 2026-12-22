@@ -98,7 +98,7 @@ def test_frames(mpi_out_folder):
     with pytest.raises(ValueError):
         frame_steps(run, max_frames=0)
 
-    # the radial component (normalized basis) in the poloidal plane, one scale over all frames
+    # the radial component (unit basis) in the poloidal plane, one scale over all frames
     files = write_slice_frames(run, "em_fields/e_field", folder / "e_r_rz", component=0, points_per_cell=2)
     if rank == 0:
         check_frames(files, N_SAVED)

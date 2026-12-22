@@ -110,7 +110,7 @@ saved spline coefficients (no `pproc` needed):
 ```python
 from struphy.post_processing.frames import frames_to_video, write_3d_frames, write_slice_frames, write_videos
 
-# radial component (normalized basis) in the poloidal plane of a torus or cylinder
+# radial component (unit basis) in the poloidal plane of a torus or cylinder
 write_slice_frames(out, "mhd/velocity", "frames/u_r_rz", component=0, label="u_r")
 # 3D with a cutaway; view="cut" (camera on the cut face) or "domain" (whole domain)
 write_3d_frames(out, "mhd/velocity", "frames/u_r_3d", component=0, view="domain", label="u_r")

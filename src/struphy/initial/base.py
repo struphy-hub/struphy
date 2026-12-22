@@ -148,6 +148,9 @@ class Perturbation(metaclass=ABCMeta):
     def given_in_basis(self, new: str):
         check_option(new, LiteralOptions.GivenInBasis)
         self._given_in_basis = unit_basis(new)
+        # the parameters (saved with the run) hold the new name too
+        if self.params.get("given_in_basis") == "norm":
+            self.params["given_in_basis"] = "unit"
 
     @property
     def comp(self) -> int:

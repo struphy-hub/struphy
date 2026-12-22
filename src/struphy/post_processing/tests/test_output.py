@@ -652,14 +652,14 @@ def test_evaluate_physical_and_magnitude_of_vector_fields(run, monkeypatch, doma
 
 @pytest.mark.mpi_skip
 def test_evaluate_representation_norm_is_deprecated(run, monkeypatch):
-    """representation="norm", the former name of "unit", gives the "unit" components with a DeprecationWarning."""
+    """representation="norm", the former name of "unit", gives the "unit" components with a FutureWarning."""
     field = _vector_field("Hcurl")
     monkeypatch.setattr(run, "domain", domains.Colella(alpha=0.2))
     monkeypatch.setattr(run, "spline_fields", lambda *, t: {"em_fields": {"e_field": field}})
     save_raw_field(run, "e_field")
     etas = dict(eta1=np.linspace(0.2, 0.8, 4), eta2=np.linspace(0.1, 0.9, 5), eta3=0.25)
 
-    with pytest.warns(DeprecationWarning, match='"norm" is deprecated, use "unit"'):
+    with pytest.warns(FutureWarning, match='"norm" is deprecated, use "unit"'):
         old = run.evaluate("em_fields/e_field", t=0, representation="norm", **etas)
     new = run.evaluate("em_fields/e_field", t=0, representation="unit", **etas)
     assert old.attrs["representation"] == new.attrs["representation"] == "unit"

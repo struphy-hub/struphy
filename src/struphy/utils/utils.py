@@ -139,7 +139,7 @@ def check_option(opt, *options):
 
 def unit_basis(basis):
     """``basis`` with the deprecated name ``"norm"`` of the unit tangent basis replaced by ``"unit"`` (with a
-    ``DeprecationWarning``); other values are returned unchanged.
+    ``FutureWarning``, shown to users by default); other values are returned unchanged.
 
     The unit basis vectors are the normalized tangent vectors :math:`\\hat{\\mathbf e}_i / |\\hat{\\mathbf e}_i|` with
     :math:`\\hat{\\mathbf e}_i = \\partial F / \\partial \\eta_i`, see the section "Geometric finite elements" of the
@@ -147,7 +147,7 @@ def unit_basis(basis):
     if basis == "norm":
         warnings.warn(
             'The basis "norm" is deprecated, use "unit" (components with respect to the unit tangent vectors).',
-            DeprecationWarning,
+            FutureWarning,
             stacklevel=3,
         )
         return "unit"

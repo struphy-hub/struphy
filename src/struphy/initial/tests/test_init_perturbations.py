@@ -389,14 +389,14 @@ def test_modes_pfuns_per_mode_params():
 
 @pytest.mark.mpi_skip
 def test_given_in_basis_norm_is_deprecated():
-    """The former name "norm" of the unit tangent basis is accepted with a DeprecationWarning and stored as "unit"."""
+    """The former name "norm" of the unit tangent basis is accepted with a FutureWarning and stored as "unit"."""
     import warnings
 
     from struphy.initial.perturbations import CoaxialWaveguideElectric_r, ModesSin
 
-    with pytest.warns(DeprecationWarning, match='"norm" is deprecated, use "unit"'):
+    with pytest.warns(FutureWarning, match='"norm" is deprecated, use "unit"'):
         pert = ModesSin(ls=(1,), amps=(0.1,), given_in_basis="norm", comp=1)
-    assert pert.given_in_basis == "unit"
+    assert pert.given_in_basis == pert.params["given_in_basis"] == "unit"
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
