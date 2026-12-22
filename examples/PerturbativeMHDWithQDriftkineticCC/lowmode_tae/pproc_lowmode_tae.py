@@ -256,7 +256,7 @@ def main(path_out=DEFAULT_OUTPUT, save_figs=True, frames=True, max_frames=500):
                 print(f"No 3D view of {species}/{variable}: its basis {basis!r} is not in the VTK files.")
 
     if frames:
-        # frames of videos of the radial velocity u_r (the first component in the normalized basis, radial for the
+        # frames of videos of the radial velocity u_r (the first component in the unit basis, radial for the
         # circular flux surfaces of the HollowTorus): the poloidal plane and two 3D views, at most max_frames saved
         # time steps, in <path_out>/results/frames/u_r_rz, u_r_3d_cut and u_r_3d (frame_*.png)
         videos = write_videos(
@@ -264,7 +264,7 @@ def main(path_out=DEFAULT_OUTPUT, save_figs=True, frames=True, max_frames=500):
             "mhd/velocity",
             os.path.join(results_dir, "frames"),
             component=0,
-            basis="norm",
+            basis="unit",
             prefix="u_r",
             label="radial velocity u_r",
             max_frames=max_frames,

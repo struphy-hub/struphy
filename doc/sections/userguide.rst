@@ -693,7 +693,7 @@ structure of the poloidal harmonics of a field component:
 
     from struphy.post_processing import mode_analysis as ma
 
-    # Fourier coefficients c_m(r, t) of the radial velocity (normalized basis) for m = 0..3, n = -1 along eta3
+    # Fourier coefficients c_m(r, t) of the radial velocity (unit basis) for m = 0..3, n = -1 along eta3
     coeffs = ma.mode_coefficients(out, "mhd/velocity", ms=(0, 1, 2, 3), n=-1, component=0)
     spectrum = ma.time_spectrum(coeffs)                   # amplitudes A_m(r, omega), omega >= 0
     omega = ma.peak_frequency(spectrum, m=1, r=0.5)       # frequency of the largest peak at r = 0.5

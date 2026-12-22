@@ -171,12 +171,12 @@ over volumes (a density). Vector fields, e.g. a fluid velocity :math:`\hat{\math
 For plotting, Struphy also uses the components with respect to the **unit tangent vectors**
 :math:`\hat{\mathbf e}_i / |\hat{\mathbf e}_i|`, where :math:`\hat{\mathbf e}_i = \partial F / \partial \eta_i` are
 the columns of :math:`DF`: :math:`\hat E^*_i = |\hat{\mathbf e}_i|\, \hat E_i`, so that
-:math:`\mathbf E = \sum_i \hat E^*_i\, \hat{\mathbf e}_i / |\hat{\mathbf e}_i|` (``"norm"`` in Struphy). They have
+:math:`\mathbf E = \sum_i \hat E^*_i\, \hat{\mathbf e}_i / |\hat{\mathbf e}_i|` (``"unit"`` in Struphy, formerly ``"norm"``). They have
 the physical units of :math:`\mathbf E`; for a circular cross-section, :math:`\hat E^*_1` is the radial component.
 They are not the magnitude :math:`|\mathbf E|`, and on a non-orthogonal mapping they are not the projections
 :math:`\mathbf E \cdot \hat{\mathbf e}_i / |\hat{\mathbf e}_i|` either. In post-processing,
 :meth:`~struphy.Output.evaluate` returns a raw field in any of these representations (``representation="0"``,
-``"1"``, ``"2"``, ``"3"``, ``"v"``, ``"norm"``), as Cartesian components (``"physical"``, the push-forward) or as
+``"1"``, ``"2"``, ``"3"``, ``"v"``, ``"unit"``), as Cartesian components (``"physical"``, the push-forward) or as
 the magnitude of a vector field (``"magnitude"``).
 
 The derivatives commute with the pullbacks:

@@ -566,7 +566,7 @@ def test_evaluate_transforms_hcurl_fields_on_mapped_domains(run, monkeypatch, do
     save_raw_field(run, "e_field")
 
     source = field(eta1, eta2, eta3)
-    for target in ("1", "2", "v", "norm"):
+    for target in ("1", "2", "v", "unit"):
         result = run.evaluate(
             "em_fields/e_field",
             eta1=eta1,
@@ -639,15 +639,31 @@ def test_evaluate_physical_and_magnitude_of_vector_fields(run, monkeypatch, doma
     assert magnitude.attrs["representation"] == "magnitude"
     np.testing.assert_allclose(magnitude, np.linalg.norm(expected, axis=0))
 
-    # "norm" holds the components in the unit tangent basis, not the magnitude: on a non-orthogonal mapping,
+    # "unit" holds the components in the unit tangent basis, not the magnitude: on a non-orthogonal mapping,
     # their Euclidean norm differs from the magnitude of the field
     unit_basis = evaluate(None)
-    assert unit_basis.attrs["representation"] == "norm"
+    assert unit_basis.attrs["representation"] == "unit"
     norm_of_components = np.linalg.norm(unit_basis.values, axis=0)
     if isinstance(domain, domains.Colella):
         assert not np.allclose(norm_of_components, magnitude.values, rtol=1e-3)
     else:
         np.testing.assert_allclose(norm_of_components, magnitude.values)
+
+
+@pytest.mark.mpi_skip
+def test_evaluate_representation_norm_is_deprecated(run, monkeypatch):
+    """representation="norm", the former name of "unit", gives the "unit" components with a FutureWarning."""
+    field = _vector_field("Hcurl")
+    monkeypatch.setattr(run, "domain", domains.Colella(alpha=0.2))
+    monkeypatch.setattr(run, "spline_fields", lambda *, t: {"em_fields": {"e_field": field}})
+    save_raw_field(run, "e_field")
+    etas = dict(eta1=np.linspace(0.2, 0.8, 4), eta2=np.linspace(0.1, 0.9, 5), eta3=0.25)
+
+    with pytest.warns(FutureWarning, match='"norm" is deprecated, use "unit"'):
+        old = run.evaluate("em_fields/e_field", t=0, representation="norm", **etas)
+    new = run.evaluate("em_fields/e_field", t=0, representation="unit", **etas)
+    assert old.attrs["representation"] == new.attrs["representation"] == "unit"
+    xr.testing.assert_identical(old, new)
 
 
 @pytest.mark.mpi_skip
