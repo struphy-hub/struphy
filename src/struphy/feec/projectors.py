@@ -888,6 +888,26 @@ class CommutingProjectorLocal:
     ):
         assert space_id in ("H1", "Hcurl", "Hdiv", "L2", "H1vec")
 
+        # The setup loops over points, splines and rows one by one: it runs on host arrays with the pyccel kernels,
+        # also on the CuPy backend. Then the arrays the kernels take are converted to the active backend.
+        with xp.use_backend("numpy"):
+            self._setup(space_id, space_key, fem_space, pts, wts, wij, whij, fem_space_B, fem_space_D)
+        self._create_kernel_arguments()
+
+    def _setup(
+        self,
+        space_id: str,
+        space_key: str,
+        fem_space: FemSpace,
+        pts: tuple,
+        wts: tuple,
+        wij: list,
+        whij: list,
+        fem_space_B: TensorFemSpace,
+        fem_space_D: TensorFemSpace,
+    ):
+        """Compute everything the projector needs, as host arrays (see the class docstring for the parameters)."""
+
         self._space_id = space_id
         self._space_key = space_key
 
@@ -1011,9 +1031,6 @@ class CommutingProjectorLocal:
             # self._Basis_function_indices_agreggated_B[i][j] = -1 if the jth B-spline is not necessary for any of the three block entries in the ith spatial direction, otherwise it is 0
             self._Basis_function_indices_agreggated_B = [-1 * xp.ones(nbasis, dtype=int) for nbasis in self._B_nbasis]
             self._Basis_function_indices_agreggated_D = [-1 * xp.ones(nbasis, dtype=int) for nbasis in D_nbasis]
-
-            # List that will contain the LocalProjectorsArguments for each value of h = 0,1,2.
-            self._solve_args = []
         else:
             raise TypeError(f"{fem_space =} is not of type FemSpace.")
 
@@ -1060,33 +1077,6 @@ class CommutingProjectorLocal:
             self._meshgrid = xp.meshgrid(
                 *[pt for pt in self._localpts],
                 indexing="ij",
-            )
-
-            # We intialize the arguments for the solve method (pyccel class on NumPy, CUDA class on CuPy)
-            args_class = CudaLocalProjectorsArguments if xp.get_backend() == "cupy" else LocalProjectorsArguments
-            self._solve_args = args_class(
-                self._space_key_int,
-                self._IoH,
-                self._shift,
-                self._original_pts_size,
-                self._index_translation[0],
-                self._index_translation[1],
-                self._index_translation[2],
-                self._starts,
-                self._ends,
-                self._pds,
-                self._B_nbasis,
-                self._periodic,
-                self._degree,
-                self._geo_weights[0],
-                self._geo_weights[1],
-                self._geo_weights[2],
-                self._wts[0][0],
-                self._wts[0][1],
-                self._wts[0][2],
-                self._inv_index_translation[0],
-                self._inv_index_translation[1],
-                self._inv_index_translation[2],
             )
 
             #####
@@ -1286,35 +1276,6 @@ class CommutingProjectorLocal:
                     ),
                 )
 
-                # We intialize the arguments for the solve method (pyccel class on NumPy, CUDA class on CuPy)
-                args_class = CudaLocalProjectorsArguments if xp.get_backend() == "cupy" else LocalProjectorsArguments
-                self._solve_args.append(
-                    args_class(
-                        self._space_key_int,
-                        self._IoH[h],
-                        self._shift[h],
-                        self._original_pts_size[h],
-                        self._index_translation[h][0],
-                        self._index_translation[h][1],
-                        self._index_translation[h][2],
-                        self._starts[h],
-                        self._ends[h],
-                        self._pds[h],
-                        self._B_nbasis,
-                        self._periodic[0],
-                        self._degree,
-                        self._geo_weights[h][0],
-                        self._geo_weights[h][1],
-                        self._geo_weights[h][2],
-                        self._wts[h][0],
-                        self._wts[h][1],
-                        self._wts[h][2],
-                        self._inv_index_translation[h][0],
-                        self._inv_index_translation[h][1],
-                        self._inv_index_translation[h][2],
-                    ),
-                )
-
                 #####
                 # The following is only necesary for building BasisProjectionOperators
                 #####
@@ -1495,6 +1456,105 @@ class CommutingProjectorLocal:
                     self._are_zero_block_B_or_D_splines[2].append(
                         self._are_zero_B_or_D_splines_2,
                     )
+
+    def _create_kernel_arguments(self):
+        """Convert the arrays that kernels take from host arrays to arrays of the active backend (on NumPy these are the
+        same arrays), and create the arguments for the solve and get_dofs kernels.
+
+        The index ranges, translation lists and local points stay on the host, where Python code reads them.
+        """
+
+        def to_backend(array):
+            return xp.asarray(array, order="C")
+
+        def splines_to_backend(splines):
+            # dictionary with one list of arrays for the B-splines and one for the D-splines
+            for kind, arrays in splines.items():
+                splines[kind] = [to_backend(array) for array in arrays]
+
+        # pyccel class on NumPy, CUDA class on CuPy
+        args_class = CudaLocalProjectorsArguments if xp.get_backend() == "cupy" else LocalProjectorsArguments
+
+        def solve_args(
+            IoH,
+            shift,
+            original_pts_size,
+            index_translation,
+            starts,
+            ends,
+            pds,
+            periodic,
+            geo_weights,
+            wts,
+            inv_index_translation,
+        ):
+            return args_class(
+                self._space_key_int,
+                to_backend(IoH),
+                to_backend(shift),
+                to_backend(original_pts_size),
+                *(to_backend(index_translation[i]) for i in range(3)),
+                to_backend(starts),
+                to_backend(ends),
+                to_backend(pds),
+                to_backend(self._B_nbasis),
+                to_backend(periodic),
+                to_backend(self._degree),
+                *(to_backend(geo_weights[i]) for i in range(3)),
+                *(to_backend(wts[i]) for i in range(3)),
+                *(to_backend(inv_index_translation[i]) for i in range(3)),
+            )
+
+        if isinstance(self._fem_space, TensorFemSpace):
+            self._meshgrid = [to_backend(points) for points in self._meshgrid]
+            self._solve_args = solve_args(
+                self._IoH,
+                self._shift,
+                self._original_pts_size,
+                self._index_translation,
+                self._starts,
+                self._ends,
+                self._pds,
+                self._periodic,
+                self._geo_weights,
+                self._wts[0],
+                self._inv_index_translation,
+            )
+            for i in range(3):
+                splines_to_backend(getattr(self, f"_values_B_or_D_splines_{i}"))
+                splines_to_backend(getattr(self, f"_rows_B_or_D_splines_{i}"))
+                splines_to_backend(getattr(self, f"_rowe_B_or_D_splines_{i}"))
+                if self._space_id == "L2":
+                    splines_to_backend(getattr(self, f"_are_zero_B_or_D_splines_{i}"))
+        else:
+            self._meshgrid = [[to_backend(points) for points in meshgrid] for meshgrid in self._meshgrid]
+            # List with the LocalProjectorsArguments for each value of h = 0,1,2.
+            self._solve_args = [
+                solve_args(
+                    self._IoH[h],
+                    self._shift[h],
+                    self._original_pts_size[h],
+                    self._index_translation[h],
+                    self._starts[h],
+                    self._ends[h],
+                    self._pds[h],
+                    self._periodic[0],
+                    self._geo_weights[h],
+                    self._wts[h],
+                    self._inv_index_translation[h],
+                )
+                for h in range(self._nsp)
+            ]
+            for block_splines in (
+                self._values_block_B_or_D_splines,
+                self._rows_block_B_or_D_splines,
+                self._rowe_block_B_or_D_splines,
+                self._are_zero_block_B_or_D_splines,
+            ):
+                # one dictionary per spatial direction and block entry
+                for direction in block_splines:
+                    for splines in direction:
+                        splines_to_backend(splines)
 
     @property
     def space_id(self):
@@ -1701,7 +1761,7 @@ class CommutingProjectorLocal:
                     fh = fun[h](*self._meshgrid[h])
 
                 # Array into which we will write the Dofs.
-                f_eval_aux = xp.zeros(tuple(xp.shape(dim)[0] for dim in self._localpts[h]))
+                f_eval_aux = xp.zeros(tuple(dim.shape[0] for dim in self._localpts[h]))
 
                 # For 1-forms
                 if self._space_key == "1":
@@ -1713,7 +1773,7 @@ class CommutingProjectorLocal:
                 f_eval.append(f_eval_aux)
 
         elif self._space_key == "3":
-            f_eval = xp.zeros(tuple(xp.shape(dim)[0] for dim in self._localpts))
+            f_eval = xp.zeros(tuple(dim.shape[0] for dim in self._localpts))
             # Evaluation of the function at all Gauss-Legendre quadrature points
             faux = fun(*self._meshgrid)
             get_dofs_local_3_form(self._solve_args, faux, f_eval)
@@ -1754,7 +1814,7 @@ class CommutingProjectorLocal:
         elif self._space_key == "1" or self._space_key == "2":
             assert len(fun) == 3, f"List input only for vector-valued spaces of size 3, but {len(fun) =}."
 
-            self._do_nothing = xp.zeros(3, dtype=int)
+            self._do_nothing = [0, 0, 0]
             f_eval = []
 
             # If this is the first time this rank has to evaluate the weights degrees of freedom we declare the list where to store them.
@@ -1767,7 +1827,7 @@ class CommutingProjectorLocal:
                     pre_computed_dofs.append(fun[h](*self._meshgrid[h]))
 
                 # Array into which we will write the Dofs.
-                f_eval_aux = xp.zeros(tuple(xp.shape(dim)[0] for dim in self._localpts[h]))
+                f_eval_aux = xp.zeros(tuple(dim.shape[0] for dim in self._localpts[h]))
 
                 # We check if the current set of basis functions is not one of those we have to compute in the current MPI rank.
                 if (
@@ -1812,7 +1872,7 @@ class CommutingProjectorLocal:
                 f_eval.append(f_eval_aux)
 
         elif self._space_key == "3":
-            f_eval = xp.zeros(tuple(xp.shape(dim)[0] for dim in self._localpts))
+            f_eval = xp.zeros(tuple(dim.shape[0] for dim in self._localpts))
             # Evaluation of the function at all Gauss-Legendre quadrature points
             if first_go:
                 pre_computed_dofs = [fun(*self._meshgrid)]
@@ -1834,7 +1894,7 @@ class CommutingProjectorLocal:
         elif self._space_key == "v":
             assert len(fun) == 3, f"List input only for vector-valued spaces of size 3, but {len(fun) =}."
 
-            self._do_nothing = xp.zeros(3, dtype=int)
+            self._do_nothing = [0, 0, 0]
             for h in range(3):
                 # We check if the current set of basis functions is not one of those we have to compute in the current MPI rank.
                 if (

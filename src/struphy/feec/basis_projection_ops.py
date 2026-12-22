@@ -14,7 +14,9 @@ from struphy.feec.kernels.assemble_dofs_for_weighted_basisfuns_1d import assembl
 from struphy.feec.kernels.assemble_dofs_for_weighted_basisfuns_2d import assemble_dofs_for_weighted_basisfuns_2d
 from struphy.feec.kernels.assemble_dofs_for_weighted_basisfuns_3d import assemble_dofs_for_weighted_basisfuns_3d
 from struphy.feec.linear_operators import BoundaryOperator
-from struphy.feec.local_projectors_kernels import assemble_basis_projection_operator_local
+from struphy.feec.local_projectors.kernels.assemble_basis_projection_operator_local import (
+    assemble_basis_projection_operator_local,
+)
 from struphy.feec.projectors import CommutingProjector, CommutingProjectorLocal
 from struphy.feec.psydac_derham import Derham, get_pts_and_wts, get_span_and_basis
 from struphy.feec.utilities import LocalRotationMatrix
@@ -1275,12 +1277,14 @@ class BasisProjectionOperatorLocal(LinearOperator):
             self._periodic = P._periodic[0]
 
         # We get the starts and ends of the Projector. They are the same as the starts and end for the rows of the StencilMatrix or BlockLinearOperator
-
-        self._starts = self._P._starts
-        self._ends = self._P._ends
-        self._pds = self._P._pds
+        # (the projector keeps them on the host; the assembly kernel takes arrays of the active backend)
+        self._starts = xp.asarray(self._P._starts)
+        self._ends = xp.asarray(self._P._ends)
+        self._pds = xp.asarray(self._P._pds)
         # Degree of the B-splines
-        self._degree = self._P._degree
+        self._degree = xp.asarray(self._P._degree)
+        self._periodic = xp.asarray(self._periodic)
+        self._VNbasis = xp.asarray(self._VNbasis)
 
         # ============= create and assemble the Basis Projection Operator matrix =======
         if self._is_scalar:

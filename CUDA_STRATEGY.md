@@ -1115,3 +1115,28 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
   blocks in y and z). `fallback` is gone, so the callers pass arrays of the active backend: converted once in `__init__`
   (`L2Projector`, `QuadratureIntegrator`, `StencilMatrixFreeMassOperator`, `BoundaryMassOperator`), or with the cached
   point sets of `BasisProjectionOperator` (`use_cache=True`, the operators updated in time loops).
+
+### Local projectors
+
+- All 12 kernels of `feec/local_projectors/kernels` have CUDA versions. Four of them
+  (`assemble_basis_projection_operator_local`, `fill_matrix_column`, `are_quadrature_points_zero`, `get_rows`) moved
+  there from `feec/local_projectors_kernels.py`.
+- `compute_shifts`, `get_local_problem_size`, `select_quasi_points`, `find_relative_col` and `get_rows_periodic` stay
+  in the shared module: other kernels or the host setup call them on a few numbers. Device versions:
+  `feec/local_projectors_kernels.cuh`.
+- Launch size: one thread per output entry, so no atomics. The degrees-of-freedom kernels and
+  `solve_local_main_loop_weighted` use the size of their output, the assembly kernel that of `coeff`.
+  `solve_local_main_loop` and `fill_matrix_column` launch over the array *with* ghost regions and return there,
+  because `starts`/`ends` are device arrays (no read-back for the launch size).
+- Sums run in the order of the pyccel loops. The `/ 2` in `select_quasi_points` are exact, so the device version is
+  integer-only.
+- `CudaLocalProjectorsArguments` needed no new field; the generated header is unchanged.
+- `CommutingProjectorLocal.__init__` runs its setup (`_setup`) on the NumPy backend, also on CuPy: it loops over
+  points, splines and rows. `_create_kernel_arguments` then converts what kernels take (meshgrid, spline values, row
+  regions, flags, weights). Index ranges, translation lists and local points stay on the host, where Python reads
+  them.
+- `Derham` no longer rejects local projectors on CuPy. Not run on a GPU yet;
+  `test_derham_gpu.test_local_projectors_on_cupy` compares all five projectors and two `BasisProjectionOperatorLocal`
+  with NumPy.
+- Performance: `BasisProjectionOperatorLocal.assemble` launches several kernels per tensor-product basis function. A
+  device version worth using would assemble all columns in one launch.

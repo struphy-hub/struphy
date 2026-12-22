@@ -204,7 +204,7 @@ def test_catalog_signatures():
         "bsplines.kernels": 13,
         "geometry.kernels": 5,
         "feec.kernels": 21,
-        "feec.local_projectors.kernels": 8,
+        "feec.local_projectors.kernels": 12,
     }
 
 
