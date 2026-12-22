@@ -1286,6 +1286,26 @@ def test_domain_subpackages_visible_to_type_checkers():
         assert exported <= checked, f"{name}/__init__.py: {exported - checked} not imported under TYPE_CHECKING"
 
 
+@pytest.mark.mpi_skip
+def test_transform_norm_kinds_are_deprecated():
+    """The transformation kinds with the former name "norm" of the unit basis ("1_to_norm", "norm_to_v", ...) give
+    those of "unit", with a DeprecationWarning."""
+    import numpy as np
+
+    from struphy.geometry import domains
+
+    domain = domains.Colella(alpha=0.2)
+    etas = (np.linspace(0.1, 0.9, 4), np.linspace(0.2, 0.8, 3), 0.5)
+
+    def fun(e1, e2, e3):
+        return [1.0 + e1, 2.0 - e2, 0.5 + e1 * e3]
+
+    for old, new in (("1_to_norm", "1_to_unit"), ("norm_to_v", "unit_to_v")):
+        with pytest.warns(DeprecationWarning, match='"norm" is deprecated, use "unit"'):
+            values = domain.transform(fun, *etas, kind=old)
+        np.testing.assert_allclose(values, domain.transform(fun, *etas, kind=new))
+
+
 if __name__ == "__main__":
     # test_prepare_arg()
     test_evaluation_mappings("DESCunit")

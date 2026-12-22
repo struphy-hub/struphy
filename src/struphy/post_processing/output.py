@@ -46,12 +46,14 @@ from struphy.post_processing.orbits import orbits_tools
 from struphy.post_processing.profiling import Profile
 from struphy.post_processing.si import to_si
 from struphy.utils.progress import tqdm
+from struphy.utils.utils import unit_basis
 
 logger = logging.getLogger("struphy")
 
 # Push-forward of each de Rham space to Cartesian components, see Domain.push.
 PUSH_KINDS = {"H1": "0", "Hcurl": "1", "Hdiv": "2", "L2": "3", "H1vec": "v"}
-Representation = Literal["0", "1", "2", "3", "v", "norm", "physical", "magnitude"]
+# "norm" is the deprecated name of "unit"
+Representation = Literal["0", "1", "2", "3", "v", "unit", "norm", "physical", "magnitude"]
 
 
 def mpi_comm_world():
@@ -382,7 +384,7 @@ class Output:
         snapshot at a time and does not materialize a spatial post-processing product.
         Use a raw field name such as ``"em_fields/e_field"``. ``representation`` selects the output representation
         after spline evaluation, see the table below. The input representation is inferred from the field's FEEC
-        space. Scalars default to ``"0"`` and vectors to ``"norm"``. The returned array records the
+        space. Scalars default to ``"0"`` and vectors to ``"unit"``. The returned array records the
         representation in ``attrs["representation"]``.
 
         Raises
@@ -405,12 +407,13 @@ class Output:
         ``"1"``               :math:`\hat{\mathbf a}^1 = DF^\top (\mathbf a \circ F)` (1-form, covariant)
         ``"2"``               :math:`\hat{\mathbf a}^2 = \sqrt g \, DF^{-1} (\mathbf a \circ F)` (2-form)
         ``"v"``               :math:`\hat{\mathbf a}^v = DF^{-1} (\mathbf a \circ F)` (contravariant)
-        ``"norm"``            :math:`\hat a^*_i = |\hat{\mathbf e}_i| \, \hat a^v_i`, the components with
+        ``"unit"``            :math:`\hat a^*_i = |\hat{\mathbf e}_i| \, \hat a^v_i`, the components with
                               respect to the unit tangent vectors, i.e.
                               :math:`\mathbf a = \sum_i \hat a^*_i \, \hat{\mathbf e}_i / |\hat{\mathbf e}_i|`.
                               Not the magnitude of the field, and on a non-orthogonal mapping not the
                               projections :math:`\mathbf a \cdot \hat{\mathbf e}_i / |\hat{\mathbf e}_i|`
                               either. For a circular cross-section, component 0 is the radial component.
+                              The former name ``"norm"`` is deprecated.
         ``"physical"``        :math:`\mathbf a \circ F`, the Cartesian components :math:`(a_x, a_y, a_z)`
                               (push-forward); for scalar fields :math:`p \circ F`
         ``"magnitude"``       :math:`|\mathbf a \circ F|`, the Euclidean norm of the Cartesian vector,
@@ -418,7 +421,7 @@ class Output:
         ====================  ==============================================================================
 
         Scalar fields (H1, L2) accept ``"0"``, ``"3"`` and ``"physical"``, vector fields (Hcurl, Hdiv, H1vec)
-        ``"1"``, ``"2"``, ``"v"``, ``"norm"``, ``"physical"`` and ``"magnitude"``. The background is in the
+        ``"1"``, ``"2"``, ``"v"``, ``"unit"``, ``"physical"`` and ``"magnitude"``. The background is in the
         Struphy documentation, section "Geometric finite elements".
         """
         # --- Raw output must exist, whatever is requested ---
@@ -428,6 +431,7 @@ class Output:
         # --- Validate arguments and normalize the product name ---
         # Remaining keyword arguments are coordinate selectors, applied with .sel() at the end.
         selectors = dict(coordinates)
+        representation = unit_basis(representation)
         if "physical" in selectors:
             raise TypeError("physical is no longer supported; use eta1, eta2, eta3 and representation")
         if "as_numpy" in selectors:
@@ -659,8 +663,8 @@ class Output:
     @staticmethod
     def _target_representation(source: str, representation: Representation | None) -> str:
         """The representation :meth:`evaluate` returns for a field of form ``source``: ``representation``, or the
-        default (``"norm"`` for vector fields, ``"0"`` for scalar fields)."""
-        return representation or ("norm" if source in {"1", "2", "v"} else "0")
+        default (``"unit"`` for vector fields, ``"0"`` for scalar fields)."""
+        return representation or ("unit" if source in {"1", "2", "v"} else "0")
 
     @staticmethod
     def _logical_grid(*etas: Any) -> tuple[tuple[Any, Any, Any], tuple[str, ...], dict[str, np.ndarray]]:

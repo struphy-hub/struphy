@@ -8,13 +8,13 @@ import cunumpy as xp
 from struphy.io.options import LiteralOptions
 from struphy.utils.docstring_converter import rst_to_html, rst_to_latex, rst_to_markdown
 from struphy.utils.ipython_compat import HTML, display
-from struphy.utils.utils import __class_with_params_repr_no_defaults__, check_option
+from struphy.utils.utils import __class_with_params_repr_no_defaults__, check_option, unit_basis
 
 logger = logging.getLogger("struphy")
 
 
 class Perturbation(metaclass=ABCMeta):
-    """Abstract base class for perturbation functions used as initial conditions in simulations.
+    r"""Abstract base class for perturbation functions used as initial conditions in simulations.
 
     This class provides the interface and common functionality for defining perturbation fields
     in logical (eta) or physical coordinate spaces. Subclasses must implement the ``__call__``
@@ -32,7 +32,8 @@ class Perturbation(metaclass=ABCMeta):
         - 'v' : Vector field basis
         - 'physical' : Physical (mapped) domain coordinates
         - 'physical_at_eta' : Physical components evaluated in logical (eta) domain, u(F(eta))
-        - 'norm' : Normalized co-variant basis (:math:`delta_i / |delta_i|`)
+        - 'unit' : Unit tangent vectors (:math:`\delta_i / |\delta_i|` with
+          :math:`\delta_i = \partial F / \partial \eta_i`); the former name 'norm' is deprecated
 
     comp : int
         Component index for vector-valued perturbations (0-2 for vector components,
@@ -138,14 +139,15 @@ class Perturbation(metaclass=ABCMeta):
             * 'v' for a vector-field basis
             * 'physical' when defined on the physical (mapped) domain
             * 'physical_at_eta' when given the physical components evaluated on the logical domain, u(F(eta))
-            * 'norm' when given in the normalized co-variant basis (:math:`\delta_i / |\delta_i|`)
+            * 'unit' when given in the basis of unit tangent vectors (:math:`\delta_i / |\delta_i|` with
+              :math:`\delta_i = \partial F / \partial \eta_i`); the former name 'norm' is deprecated
         """
         return self._given_in_basis
 
     @given_in_basis.setter
     def given_in_basis(self, new: str):
         check_option(new, LiteralOptions.GivenInBasis)
-        self._given_in_basis = new
+        self._given_in_basis = unit_basis(new)
 
     @property
     def comp(self) -> int:

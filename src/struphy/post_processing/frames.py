@@ -13,8 +13,8 @@ other domains; domains covering only part of the poloidal angle have none (:func
 views only). The 3D cutaway works for any domain: it removes a wedge around the vertical axis through the center of
 the domain (the axis of a torus).
 
-What is shown is the same for both: a scalar field, one ``component`` of a vector field in a ``basis`` (``"norm"``
-by default: the components along the normalized logical basis vectors, e.g. the radial and poloidal components in a
+What is shown is the same for both: a scalar field, one ``component`` of a vector field in a ``basis`` (``"unit"``
+by default: the components along the unit tangent vectors, e.g. the radial and poloidal components in a
 torus with orthogonal coordinates; ``"1"``, ``"2"``, ``"v"`` or ``"physical"`` for the Cartesian components), or the
 magnitude of a vector field. The fields are evaluated from the saved spline coefficients (no post-processing of the
 run is needed). All frames of a video share the colors (one color scale, fixed over the video by default), the view
@@ -191,14 +191,14 @@ def _evaluate_uncached(out: Output, n, evaluate):
 
 
 def field_label(out: Output, name, component=None, basis=None) -> str:
-    """Default label of what is shown of the field ``name``: e.g. ``velocity_1 (normalized basis)`` or
+    """Default label of what is shown of the field ``name``: e.g. ``velocity_1 (unit basis)`` or
     ``|velocity|``."""
     variable = name.split("/")[-1]
     if out.field_form(name) not in VECTOR_FORMS:
         return variable
     if component is None:
         return f"|{variable}|"
-    basis = basis or "norm"
+    basis = basis or "unit"
     return f"{variable}_{component + 1} ({BASES.get(basis, basis)})"
 
 
@@ -209,7 +209,7 @@ def _kind(out: Output, name, component, basis):
         return None, False
     if component is None:
         return form, False
-    return basis or "norm", True
+    return basis or "unit", True
 
 
 def _limits(clim, values, vmin, vmax, cmap):
@@ -440,7 +440,7 @@ def write_slice_frames(
         Component (0, 1 or 2) of a vector field in ``basis``; None for the magnitude of a vector field (and for
         scalar fields).
     basis : str | None
-        Basis of ``component``: ``"norm"`` (default), ``"1"``, ``"2"``, ``"v"`` or ``"physical"`` (Cartesian).
+        Basis of ``component``: ``"unit"`` (default), ``"1"``, ``"2"``, ``"v"`` or ``"physical"`` (Cartesian).
     plane : str
         The plane, one of :func:`struphy.post_processing.slices.physical_planes` (``"eta1"``, ``"eta2"``, ``"eta3"``
         for the domains without physical planes; else ``"xy"``, ``"xz"``, ``"yz"``, or
@@ -558,7 +558,7 @@ def _grid_values(out: Output, name, n, etas, component, basis):
     elif component is None:
         representation = "magnitude"
     else:
-        representation = basis or "norm"
+        representation = basis or "unit"
     data = _evaluate_uncached(out, n, lambda: out.evaluate(name, t=n, representation=representation, **etas))
     xyz = tuple(data.coords[c].values for c in ("X", "Y", "Z"))
     if representation == "physical":
@@ -676,7 +676,7 @@ def write_3d_frames(
         Component (0, 1 or 2) of a vector field in ``basis``; None for the magnitude of a vector field (and for
         scalar fields).
     basis : str | None
-        Basis of ``component``: ``"norm"`` (default), ``"1"``, ``"2"``, ``"v"`` or ``"physical"`` (Cartesian).
+        Basis of ``component``: ``"unit"`` (default), ``"1"``, ``"2"``, ``"v"`` or ``"physical"`` (Cartesian).
     steps : list[int] | None
         Positions of the saved time steps; by default :func:`frame_steps` with ``max_frames``.
     max_frames : int

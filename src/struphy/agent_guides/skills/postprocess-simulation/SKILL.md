@@ -50,7 +50,7 @@ out.evaluate("scalars", variables="en_tot")
 phi = out.evaluate("em_fields/phi", t=-1)      # raw FEEC field on the grid's cell centres, last snapshot
 line = out.evaluate("em_fields/phi", eta1=np.linspace(0, 1, 100), eta2=0.5, eta3=0.5, t=-1)
 plane = out.evaluate("em_fields/phi", t=-1, eta3=0)          # the (eta1, eta2) plane
-b = out.evaluate("em_fields/b_field", t=-1)                 # vector field: components in the unit basis ("norm")
+b = out.evaluate("em_fields/b_field", t=-1)                 # vector field: components in the unit basis ("unit")
 b_xyz = out.evaluate("em_fields/b_field", t=-1, representation="physical")   # Cartesian components
 b_abs = out.evaluate("em_fields/b_field", t=-1, representation="magnitude")  # |B|, no component dimension
 
@@ -69,7 +69,7 @@ out.distributions, out.densities, out.orbits
 - For raw FEEC fields, `eta1`/`eta2`/`eta3` evaluate the spline at those logical coordinates (omitted
   directions stay on the cell centres). For all other products they select saved coordinates.
 - `representation` (raw FEEC fields only) picks what is returned: `"0"`, `"3"` (scalars), `"1"`, `"2"`, `"v"`
-  (the logical forms), `"norm"` (default for vectors: components in the unit tangent basis, **not** the
+  (the logical forms), `"unit"` (default for vectors: components in the unit tangent basis, **not** the
   magnitude), `"physical"` (Cartesian components, the push-forward; for scalars the physical value) and
   `"magnitude"` (|vector|). The result records it in `attrs["representation"]`. The table is in the docstring
   of `Output.evaluate`.
@@ -119,7 +119,7 @@ frames_to_video("frames/u_r_rz")  # frames/u_r_rz.mp4, needs ffmpeg
 write_videos(out, "mhd/velocity", "frames", component=0, prefix="u_r", label="u_r")
 ```
 
-Options: `component=None` for the magnitude of a vector field, `basis` (`"norm"` default, `"1"`, `"2"`, `"v"`,
+Options: `component=None` for the magnitude of a vector field, `basis` (`"unit"` default, `"1"`, `"2"`, `"v"`,
 `"physical"`), `plane` (`"rz"` for tori and cylinders, `"xy"`, `"xz"`, `"yz"`; for other domains than Cuboid,
 Colella, Orthogonal, cylinders and tori the logical mid-surfaces `"eta3"`, `"eta2"`; `"rz"` for other tori such
 as Tokamak), `clim` (None: one
@@ -149,7 +149,7 @@ ma.plot_omega_r(spectrum, out=out, expected=0.067).fig.savefig("omega_r.png")  #
 ```
 
 `n` is the logical mode number along eta3 (physical n = n * tor_period). For vector fields the default
-representation is `"norm"`, whose component 0 is the physical radial component for circular cross-sections; pass
+representation is `"unit"`, whose component 0 is the physical radial component for circular cross-sections; pass
 `component=None` for scalar fields. Frequencies are in the time units of the output (normalized by default). Compare the mode structure of runs with
 different resolution with `filtered_profile`, not with snapshots: snapshots also contain continuum oscillations
 whose radial scale shrinks in time. The continua need an equilibrium with `q_r` (e.g. AdhocTorus, ScrewPinch).

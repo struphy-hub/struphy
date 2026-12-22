@@ -195,7 +195,7 @@ def test_frames_polar_axis(mpi_out_folder):
     next ring, so that the color scale stays finite."""
     run = short_torus_run(mpi_out_folder, polar=True)
     etas = {"eta1": np.linspace(0, 1, 5), "eta2": np.linspace(0, 1, 9), "eta3": np.linspace(0, 1, 5)}
-    for component, basis in ((0, "norm"), (None, None), (0, "physical")):
+    for component, basis in ((0, "unit"), (None, None), (0, "physical")):
         arrays, _ = _grid_values(run, "em_fields/e_field", N_SAVED - 1, etas, component, basis)
         assert all(np.all(np.isfinite(values)) for values in arrays.values())
     files = write_slice_frames(run, "em_fields/e_field", run.path_out / "frames" / "rz", component=0, max_frames=2)

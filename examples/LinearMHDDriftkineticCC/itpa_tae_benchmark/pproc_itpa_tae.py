@@ -382,7 +382,7 @@ def main(path_out=None, save_figs=True, compare=None, fit_window=FIT_WINDOW, fra
             "mhd/velocity",
             os.path.join(results_dir, "frames"),
             component=0,
-            basis="norm",
+            basis="unit",
             prefix="u_r",
             label="radial velocity u_r",
             max_frames=max_frames,

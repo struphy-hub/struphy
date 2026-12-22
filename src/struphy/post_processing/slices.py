@@ -32,7 +32,8 @@ BASES = {
     "1": "1-form",
     "2": "2-form",
     "v": "vector field",
-    "norm": "normalized basis",
+    "unit": "unit basis",
+    "norm": "unit basis",  # deprecated name of "unit"
     "physical": "Cartesian",
 }
 
@@ -134,7 +135,7 @@ def evaluate_plane(out: Output, domain, name, t, exact, plane: Plane, n_pts, kin
     A scalar field (``kind`` None) is plotted as it is. Without ``components``, a vector field is given by the
     ``kind`` of its push-forward ("1", "2" or "v"): it is pushed forward to its Cartesian components and its
     magnitude is plotted. With ``components``, ``kind`` is the basis of its three components ("1", "2", "v",
-    "norm", or "physical" for the Cartesian ones, see :meth:`Output.field_basis`), which are returned along a first
+    "unit", or "physical" for the Cartesian ones, see :meth:`Output.field_basis`), which are returned along a first
     axis of length 3 (the exact values too).
     ``exact(eta1, eta2, eta3, x, y, z)`` returns the exact values of what is plotted, or None without an exact
     solution. All arrays have the axis ``cut`` of length ``len(plane.values)``; the copies of ``plane.tiles`` are
@@ -250,7 +251,7 @@ def plot_physical_slices(
         Evaluation points per cell of the simulation grid.
     components : bool
         Show the three components of each vector field, one figure each (``<key><1|2|3>_slices_<plane>``), in the
-        basis ``kind`` ("1", "2", "v", "norm" or "physical", see :meth:`Output.field_basis`), instead of the
+        basis ``kind`` ("1", "2", "v", "unit" or "physical", see :meth:`Output.field_basis`), instead of the
         magnitude of its push-forward. ``exact`` then returns the three components along a first axis.
     all_planes : bool
         For tori, also the planes ``xz`` and ``yz`` (see :func:`physical_planes`).
@@ -297,7 +298,7 @@ def plot_line_profiles(out: Output, domain, name, label, snapshots, kind=None, n
     snapshots : list[int]
         Positions of the saved time steps, e.g. ``out.standard_snapshots()``.
     kind : str | None
-        None for a scalar field, else the basis of the components of a vector field ("1", "2", "v", "norm", or
+        None for a scalar field, else the basis of the components of a vector field ("1", "2", "v", "unit", or
         "physical" for the Cartesian ones, see :meth:`Output.field_basis`).
     n_pts : int
         Number of points along eta1.

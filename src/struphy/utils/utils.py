@@ -7,6 +7,7 @@ import os
 import pathlib
 import subprocess
 import tempfile
+import warnings
 from typing import Literal, get_args
 
 import numpy as np
@@ -134,6 +135,23 @@ def check_option(opt, *options):
         opt = [opt]
     for o in opt:
         assert o in opts, f"Option '{o}' is not in {opts}."
+
+
+def unit_basis(basis):
+    """``basis`` with the deprecated name ``"norm"`` of the unit tangent basis replaced by ``"unit"`` (with a
+    ``DeprecationWarning``); other values are returned unchanged.
+
+    The unit basis vectors are the normalized tangent vectors :math:`\\hat{\\mathbf e}_i / |\\hat{\\mathbf e}_i|` with
+    :math:`\\hat{\\mathbf e}_i = \\partial F / \\partial \\eta_i`, see the section "Geometric finite elements" of the
+    documentation."""
+    if basis == "norm":
+        warnings.warn(
+            'The basis "norm" is deprecated, use "unit" (components with respect to the unit tangent vectors).',
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        return "unit"
+    return basis
 
 
 class MyDumper(yaml.SafeDumper):
