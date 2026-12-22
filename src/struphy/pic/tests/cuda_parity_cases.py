@@ -1526,6 +1526,88 @@ def cc_lin_mhd_5d_gradB_dg_args(fields):
     return build
 
 
+# ---------------------------------------------------------------- accum_other
+
+
+def div_u_weak_1form_args(bc):
+    """The density at the markers (column first_free_idx) is positive; marker 1 is not a hole, but not valid either."""
+    args_markers, args_domain = marker_arguments(bc)
+    density = np.random.default_rng(71).uniform(0.5, 2.0, N_MARKERS)
+    args_markers.markers[args_markers.first_free_idx] = xp.asarray(density)
+    return (args_markers, derham_arguments(), args_domain, *accumulation_vectors(3))
+
+
+# (index into geometry_domain(), first of the four marker columns of the filling)
+LINEAR_VLASOV_AMPERE_MF_CASES = ((0, 18), (2, 20), (5, 18), (9, 20), (12, 18))
+
+
+def linear_vlasov_ampere_mf_args(case):
+    """As :func:`linear_vlasov_ampere_args`; the boundary particle (marker 1) gets a zero factor of the filling."""
+    domain, column = case
+    f0_values = xp.asarray(np.random.default_rng(14).random(N_MARKERS))
+    args_markers, args_domain = hybrid_6d_markers(domain)
+    return (args_markers, derham_arguments(), args_domain, *accumulation_vectors(3), f0_values, column)
+
+
+# (index into geometry_domain(), first of the six marker columns of the filling)
+VLASOV_MAXWELL_MF_CASES = ((0, 18), (2, 19), (5, 18), (9, 19), (12, 18))
+
+
+def vlasov_maxwell_mf_args(case):
+    domain, column = case
+    args_markers, args_domain = hybrid_6d_markers(domain)
+    return (args_markers, derham_arguments(), args_domain, *accumulation_vectors(3), column)
+
+
+def dk_maxwell_fields():
+    """B (2-form), curl b_0 (2-form), b_0 (1-form), B . b_0 and curl b_0 . b_0 (0-forms); B, b_0 and B . b_0 are offset
+    so that B*_parallel stays away from zero."""
+    return (
+        *offset_coefficients(3, 72, 3.0),
+        *spline_coefficients(n=3, seed=73),
+        *offset_coefficients(3, 74, 1.0),
+        *offset_coefficients(1, 75, 6.0),
+        *spline_coefficients(n=1, seed=76),
+    )
+
+
+# (index into geometry_domain(), factor of the antisymmetric E x B part)
+DK_MAXWELL_CASES = tuple((domain, 1.3 if n % 2 == 0 else 0.0) for n, domain in enumerate(GC_DOMAINS)) + ((2, -0.7),)
+
+
+def dk_maxwell_args(case):
+    domain, skew = case
+    args_markers, args_domain = gc_marker_arguments((0, 0, 0), domain)
+    return (
+        args_markers,
+        derham_arguments(),
+        args_domain,
+        *accumulation_blocks(9),
+        *accumulation_vectors(3),
+        0.37,
+        skew,
+        *dk_maxwell_fields(),
+    )
+
+
+# (index into geometry_domain(), first of the seven marker columns of the fillings)
+DK_MAXWELL_MF_CASES = tuple((domain, 18 if n % 2 == 0 else 17) for n, domain in enumerate(GC_DOMAINS))
+
+
+def dk_maxwell_mf_args(case):
+    domain, column = case
+    args_markers, args_domain = gc_marker_arguments((0, 0, 0), domain)
+    return (
+        args_markers,
+        derham_arguments(),
+        args_domain,
+        *accumulation_vectors(3),
+        0.37,
+        *dk_maxwell_fields(),
+        column,
+    )
+
+
 PARITY_CASES = {
     # atomic additions: the summation order over elements differs from pyccel
     "kernel_3d_mat": ParityCases((0, 1), kernel_3d_mat_args, rtol=1e-12, atol=1e-13, n_threads=kernel_3d_mat_threads),
@@ -1884,5 +1966,37 @@ PARITY_CASES = {
         cc_lin_mhd_5d_gradB_dg_args(gc_coupling_fields_1form),
         n_threads=markers_of(0),
         **GEOMETRY_TOLERANCES,
+    ),
+    # accum_other
+    # magnetic field as a 1-form: the arguments of the 2-form kernels
+    "cc_lin_mhd_6d_1_1form": ParityCases(
+        CC_6D_CASES, cc_lin_mhd_6d_1_args, n_threads=markers_of(0), rtol=1e-10, atol=1e-10
+    ),
+    "cc_lin_mhd_6d_2_1form": ParityCases(
+        CC_6D_CASES, cc_lin_mhd_6d_2_args, n_threads=markers_of(0), rtol=1e-10, atol=1e-10
+    ),
+    "cc_lin_mhd_6d_1_mf_1form": ParityCases(
+        CC_6D_CASES, cc_lin_mhd_6d_1_mf_args, n_threads=markers_of(0), **GEOMETRY_TOLERANCES
+    ),
+    "cc_lin_mhd_6d_2_mf_1form": ParityCases(
+        CC_6D_CASES, cc_lin_mhd_6d_2_mf_args, n_threads=markers_of(0), rtol=1e-10, atol=1e-10
+    ),
+    # atomics add in another order than the serial loop
+    "gc_density_0form": ParityCases(
+        ((0, 0, 0), (2, 0, 1)), charge_density_0form_args, n_threads=markers_of(0), rtol=1e-12, atol=1e-13
+    ),
+    "div_u_weak_1form": ParityCases(
+        ((0, 0, 0), (2, 0, 1)), div_u_weak_1form_args, n_threads=markers_of(0), rtol=1e-12, atol=1e-12
+    ),
+    # matrix-free: the fillings go to marker columns (no atomics), the vectors are accumulated atomically
+    "linear_vlasov_ampere_mf": ParityCases(
+        LINEAR_VLASOV_AMPERE_MF_CASES, linear_vlasov_ampere_mf_args, n_threads=markers_of(0), rtol=1e-10, atol=1e-10
+    ),
+    "vlasov_maxwell_mf": ParityCases(
+        VLASOV_MAXWELL_MF_CASES, vlasov_maxwell_mf_args, n_threads=markers_of(0), rtol=1e-10, atol=1e-8
+    ),
+    "dk_maxwell": ParityCases(DK_MAXWELL_CASES, dk_maxwell_args, n_threads=markers_of(0), rtol=1e-10, atol=1e-10),
+    "dk_maxwell_mf": ParityCases(
+        DK_MAXWELL_MF_CASES, dk_maxwell_mf_args, n_threads=markers_of(0), rtol=1e-10, atol=1e-10
     ),
 }

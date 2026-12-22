@@ -142,7 +142,7 @@ class VlasovAmpereCoupling(Propagator):
             Apply the particle matrix matrix-free, with the filling :math:`w_p G^{-1}(\boldsymbol \eta_p)` stored per
             marker (:class:`~struphy.pic.accumulation.particles_to_grid.MarkerOperator`), instead of assembling it:
             one spline evaluation and one deposition per marker and solver iteration instead of the products of all
-            pairs of basis functions per marker. Needs 6 auxiliary marker columns. Ignored on the CuPy backend.
+            pairs of basis functions per marker. Needs 6 auxiliary marker columns.
         """
 
         solver: LiteralOptions.OptsSymmSolver = "pcg"
@@ -178,16 +178,16 @@ class VlasovAmpereCoupling(Propagator):
         alpha = self.variables.ions.species.equation_params.alpha
         epsilon = self.variables.ions.species.equation_params.epsilon
 
-        self._c1 = alpha**2 / epsilon
-        self._c2 = 1.0 / epsilon
+        # Python floats (epsilon is a 0-d array on CuPy; CUDA kernels take scalars)
+        self._c1 = float(alpha**2 / epsilon)
+        self._c2 = float(1.0 / epsilon)
 
         self._info = self.options.solver_params.info
 
         # Initialize Accumulator object
         particles = self.variables.ions.particles
 
-        # the matrix-free kernels have no CUDA version
-        self._matrix_free = self.options.matrix_free and xp.get_backend() != "cupy"
+        self._matrix_free = self.options.matrix_free
         if self._matrix_free:
             # the vector, and the filling of the matrix per marker (in the first free columns of the marker array)
             column = particles.args_markers.first_free_idx

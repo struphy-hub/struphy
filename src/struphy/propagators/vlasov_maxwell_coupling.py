@@ -248,7 +248,7 @@ class VlasovMaxwellCoupling(Propagator):
             :math:`w_p G^{-1}(\boldsymbol \eta_p)` stored per marker
             (:class:`~struphy.pic.accumulation.particles_to_grid.MarkerOperator`), instead of assembling it: one spline
             evaluation and one deposition per marker and solver iteration instead of the products of all pairs of
-            basis functions per marker. Needs 6 auxiliary marker columns. Ignored on the CuPy backend.
+            basis functions per marker. Needs 6 auxiliary marker columns.
 
         initial_projection : bool, default=True
             Only for ``lam=0``: in the setup (first :meth:`prepare_time_step`), replace :math:`(\mathbf b, \mathbf V)`
@@ -310,7 +310,8 @@ class VlasovMaxwellCoupling(Propagator):
         self._lam2 = (epsilon * equation_params.lam) ** 2 if self.options.lam is None else self.options.lam**2
         self._c1 = self.options.c1
         self._c2 = equation_params.kappa**2 * epsilon if self.options.c2 is None else self.options.c2
-        self._c3 = 1.0 / epsilon if self.options.c3 is None else self.options.c3
+        # a Python float (epsilon is a 0-d array on CuPy; CUDA kernels take scalars)
+        self._c3 = float(1.0 / epsilon if self.options.c3 is None else self.options.c3)
         assert self._c2 * self._c3 > 0.0, f"c2 * c3 must be > 0, got c2={self._c2}, c3={self._c3}."
 
         particles = self.variables.ions.particles
@@ -325,9 +326,8 @@ class VlasovMaxwellCoupling(Propagator):
 
         self._info = self.options.solver_params.info
 
-        # accumulation of the matrix A (assembled, or matrix-free) and the vector j;
-        # the matrix-free kernels have no CUDA version
-        self._matrix_free = self.options.matrix_free and xp.get_backend() != "cupy"
+        # accumulation of the matrix A (assembled, or matrix-free) and the vector j
+        self._matrix_free = self.options.matrix_free
         if self._matrix_free:
             # the vector, and the filling of the matrix per marker (in the first free columns of the marker array)
             column = particles.args_markers.first_free_idx

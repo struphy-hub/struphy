@@ -346,7 +346,8 @@ class DriftKineticMaxwellCoupling(Propagator):
     def allocate(self):
         # coefficients
         equation_params = self.variables.ions.species.equation_params
-        epsilon = equation_params.epsilon
+        # a Python float (a 0-d array on CuPy; CUDA kernels take scalars)
+        epsilon = float(equation_params.epsilon)
         self._epsilon = epsilon
         # lam^2 = (epsilon lam_s)^2, chi = (epsilon kappa_s)^2, c2 = kappa_s^2 epsilon, c3 = 1 / epsilon
         # (see the equation parameters)
@@ -354,7 +355,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._chi = (epsilon * equation_params.kappa) ** 2 if self.options.chi is None else self.options.chi
         self._c1 = self.options.c1
         self._c2 = equation_params.kappa**2 * epsilon if self.options.c2 is None else self.options.c2
-        self._c3 = 1.0 / epsilon if self.options.c3 is None else self.options.c3
+        self._c3 = float(1.0 / epsilon if self.options.c3 is None else self.options.c3)
         self._exb = self.options.exb_current
         assert self._c2 * self._c3 > 0.0, f"c2 * c3 must be > 0, got c2={self._c2}, c3={self._c3}."
         assert self._lam2 + self._chi > 0.0, f"lam**2 + chi must be > 0, got lam**2={self._lam2}, chi={self._chi}."
@@ -407,7 +408,6 @@ class DriftKineticMaxwellCoupling(Propagator):
         )
 
         # accumulation of A_par and S (assembled, or matrix-free) and the vector j
-        assert xp.get_backend() != "cupy", "DriftKineticMaxwellCoupling has no CUDA kernels yet."
         self._matrix_free = self.options.matrix_free
         if self._matrix_free:
             # the vector, and the fillings of the matrices per marker (in the first free columns of the marker array)
@@ -576,7 +576,7 @@ class DriftKineticMaxwellCoupling(Propagator):
                 schur = schur + (dt * self._c2 / 2) * self._S
         else:
             # A_lam = A_par + skew S with skew = 2 / (dt c3): dt^2 c2 c3 / 4 A_lam = dt^2 c2 c3 / 4 A_par + dt c2 / 2 S
-            self._skew = 2.0 / (dt * self._c3) if self._exb else 0.0
+            self._skew = float(2.0 / (dt * self._c3)) if self._exb else 0.0
             schur = schur + (dt**2 * self._c2 * self._c3 / 4) * self._A_lam
 
         if self._precond == "StiffnessPreconditioner":
