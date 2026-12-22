@@ -1,4 +1,5 @@
-"""The kernel of this folder: pyccel in ``<name>_kernels.py``, CUDA in ``<name>_cuda.cu`` once ported."""
+"""The kernel of this folder: pyccel in ``push_v_sph_pressure_ideal_gas_kernels.py``,
+CUDA in ``push_v_sph_pressure_ideal_gas_cuda.cu``."""
 
 from cunumpy.kernels import Kernel
 

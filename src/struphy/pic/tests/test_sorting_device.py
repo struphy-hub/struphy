@@ -19,11 +19,12 @@ from contextlib import contextmanager
 import cunumpy as xp
 import numpy as np
 import pytest
-from cunumpy.kernel_testing import requires_cupy
+from cunumpy.kernel_testing import emulation_compiler, requires_cupy
 from maybempi import MPI
 
 from struphy import BoundaryParameters, LoadingParameters, SortingParameters
 from struphy.pic.particles import Particles6D, ParticlesSPH
+from struphy.pic.tests.cuda_emulation import emulated_launches
 from struphy.pic.tests.test_sorting import assert_boxes_match_markers
 
 
@@ -104,13 +105,9 @@ def check_mpi_sort_markers_device(
     if device_sort:
         import os
 
-        from cunumpy.kernel_testing import emulated_launches
-
-        from struphy.pic.tests.cuda_emulation import EMULATION_OPTIONS
-
         os.environ["STRUPHY_DEVICE_SORT"] = "1"
         try:
-            with emulated_launches(options=EMULATION_OPTIONS):
+            with emulated_launches():
                 check_mpi_sort_markers_device(cuda_aware, bc, count_reads=False)
         finally:
             del os.environ["STRUPHY_DEVICE_SORT"]
@@ -231,8 +228,8 @@ BOXES_PER_DIM = (12, 12, 12)
 def check_sorting_boxes_device():
     """Sorting boxes on NumPy and CuPy across all ranks: the same setup, and one :meth:`do_sort` of the same markers.
 
-    On a rank > 0 the box kernels and the setup read the row of that rank from the host copy of ``domain_array``, and
-    SPH particles find their neighbouring processes with a real domain decomposition (for more than one rank).
+    On a rank > 0 the box kernels read the row of that rank from ``domain_array`` and the setup reads it from the host
+    copy; SPH particles find their neighbouring processes with a real domain decomposition (for more than one rank).
     """
     comm = MPI.COMM_WORLD
     rank, size = comm.Get_rank(), comm.Get_size()
@@ -271,10 +268,9 @@ def check_sorting_boxes_device():
             assert np.array_equal(xp.to_numpy(getattr(dev.sorting_boxes, name)), getattr(ref.sorting_boxes, name))
         assert_boxes_match_markers(dev)
 
-    # the markers cross between device and host once in each direction (#694: no CUDA box kernels yet)
-    markers_bytes = ref.markers.nbytes
-    assert sum(e.kind == "to_host" and e.nbytes == markers_bytes for e in transfers.events) == 1, transfers.report()
-    assert sum(e.kind == "to_device" and e.nbytes == markers_bytes for e in transfers.events) == 1, transfers.report()
+    # the kernels run on the device: no copy of the markers, not even of one row of them
+    copies = [e.nbytes for e in transfers.events if e.kind in ("to_host", "to_device")]
+    assert all(nbytes < ref.markers[0].nbytes for nbytes in copies), transfers.report()
 
     def make_sph():
         return ParticlesSPH(
@@ -309,10 +305,12 @@ def check_sorting_boxes_device():
 
 
 @requires_fake_cupy
+@pytest.mark.skipif(emulation_compiler() is None, reason="no C++ compiler")
 @pytest.mark.mpi
 def test_sorting_boxes_fake_cupy():
-    """On the fake CuPy, on every rank: sorting boxes and :meth:`do_sort` give the NumPy result."""
-    check_sorting_boxes_device()
+    """On the fake CuPy, on every rank, launches emulated: sorting boxes and :meth:`do_sort` give the NumPy result."""
+    with emulated_launches():
+        check_sorting_boxes_device()
 
 
 @requires_cupy

@@ -10,25 +10,35 @@ def sort_and_fill_boxes(
     boxes: "int[:,:]",
     next_index: "int[:]",
     cumul_next_index: "int[:]",
-    swap_line_1: "float[:]",
-    swap_line_2: "float[:]",
-    box_index: "int" = -2,
+    sources: "int[:]",
+    sorted_row: "float[:]",
+    box_index: "int",
+    step: "int",
 ):
     """Reorder the markers (columns) by box, then update ``holes`` and rebuild ``boxes`` for the new order, so that the box
     array stays valid after the sort.
 
-    ``next_index`` must hold the number of particles per box, as left by ``box_particles`` or ``fill_boxes``. The
-    swap lines are scratch buffers.
+    One call does one step (one launch on the GPU); call it with ``step = 0, ..., n_cols + 4``, where
+    ``n_cols = markers.shape[0]``:
+
+    * 0: initialize ``sources``
+    * 1: find the sorted order (:func:`~struphy.pic.sorting_kernels.find_sources`)
+    * 2 to n_cols + 2: reorder the markers row by row (:func:`~struphy.pic.sorting_kernels.reorder_row`)
+    * n_cols + 3: find the holes, empty the box array and zero the counts
+    * n_cols + 4: fill the box array and count again
+
+    ``next_index`` must hold the number of particles per box, as left by ``box_particles`` or ``fill_boxes``.
+    ``sources`` and ``sorted_row`` are scratch buffers with one entry per marker (column); after the sort, column ``p``
+    of the markers is the former column ``sources[p]``.
     """
-    sorting_kernels.sort_boxed_particles(
+    sorting_kernels.sort_and_fill_boxes_step(
         markers,
-        swap_line_1,
-        swap_line_2,
-        next_index.shape[0],
+        holes,
+        boxes,
         next_index,
         cumul_next_index,
+        sources,
+        sorted_row,
         box_index,
+        step,
     )
-    sorting_kernels.find_holes(markers, holes)
-    # the number of particles per box is unchanged, so they still fit into the box array
-    sorting_kernels.assign_particles_to_boxes(markers, holes, boxes, next_index, box_index)

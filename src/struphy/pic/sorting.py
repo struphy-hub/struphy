@@ -3,9 +3,13 @@ import math
 from typing import TYPE_CHECKING
 
 import cunumpy as xp
-import numpy as np
 
-from struphy.pic.sorting_kernels import flatten_index, initialize_neighbours
+from struphy.pic.kernels import box_and_sort_particles as _box_and_sort_particles
+from struphy.pic.kernels import box_particles as _box_particles
+from struphy.pic.kernels import fill_boxes as _fill_boxes
+from struphy.pic.kernels import sort_and_fill_boxes as _sort_and_fill_boxes
+from struphy.pic.kernels.initialize_neighbours import initialize_neighbours
+from struphy.pic.sorting_kernels import flatten_index
 
 if TYPE_CHECKING:  # importing mpi4py.MPI initializes MPI, which is slow; only needed for annotations
     from mpi4py.MPI import Intracomm
@@ -220,7 +224,8 @@ class SortingBoxes:
     def _set_boxes(self):
         """(Re)allocate the box structure: the :attr:`boxes` array (sized to hold an
         estimated maximum number of particles per box, plus a buffer), the bookkeeping
-        arrays used while sorting (``_next_index``, ``_cumul_next_index``, swap lines),
+        arrays used while sorting (``_next_index``, ``_cumul_next_index``, ``_max_in_box`` and the
+        scratch buffers ``_sources`` and ``_sorted_row`` with one entry per marker),
         and the :attr:`neighbours` array."""
         self._n_boxes = (self._nx + 2) * (self._ny + 2) * (self._nz + 2)
         n_box_in = self._nx * self._ny * self._nz
@@ -236,15 +241,111 @@ class SortingBoxes:
         self._next_index = xp.zeros((self._n_boxes + 1), dtype=int)
         self._cumul_next_index = xp.zeros((self._n_boxes + 2), dtype=int)
 
-        # A particle on box i only sees particles in boxes that belong to neighbours[i].
-        # Setup data: built once on the host with the pyccel kernel, then moved to the
-        # active backend (one host-to-device copy on CuPy).
-        neighbours = np.zeros((self._n_boxes, 27), dtype=int)
-        initialize_neighbours(neighbours, self.nx, self.ny, self.nz)
-        self._neighbours = xp.to_cunumpy(neighbours)
+        self._max_in_box = xp.zeros(1, dtype=int)
 
-        self._swap_line_1 = xp.zeros(self._markers_shape[0])
-        self._swap_line_2 = xp.zeros(self._markers_shape[0])
+        # A particle on box i only sees particles in boxes that belong to neighbours[i].
+        self._neighbours = xp.zeros((self._n_boxes, 27), dtype=int)
+        initialize_neighbours(self._neighbours, self.nx, self.ny, self.nz)
+
+        self._sources = xp.zeros(n_particles, dtype=int)
+        self._sorted_row = xp.zeros(n_particles, dtype=float)
+
+    def box_particles(self, markers, holes, domain_array) -> int:
+        """Assign the box to each particle and fill the box array
+        (kernel :func:`~struphy.pic.kernels.box_particles.box_particles`).
+
+        Parameters
+        ----------
+        markers : xp.ndarray
+            Marker array, one column per marker; the box numbers are written into row :attr:`box_index`.
+
+        holes : xp.ndarray
+            Hole mask, one entry per marker.
+
+        domain_array : xp.ndarray
+            Row of the current MPI process in :attr:`~struphy.pic.base.Particles.domain_array`.
+
+        Returns
+        -------
+        max_in_box : int
+            Largest number of particles in a box. If it is not smaller than ``boxes.shape[1]``, the
+            box array is untouched and the caller must raise.
+        """
+        for step in range(_box_particles.N_STEPS):
+            _box_particles.box_particles(
+                markers,
+                holes,
+                self.nx,
+                self.ny,
+                self.nz,
+                domain_array,
+                self._boxes,
+                self._next_index,
+                self._max_in_box,
+                self.box_index,
+                step,
+            )
+        return self._read_max_in_box()
+
+    def fill_boxes(self, markers, holes) -> int:
+        """Fill the box array from the box numbers in row :attr:`box_index` of the markers
+        (kernel :func:`~struphy.pic.kernels.fill_boxes.fill_boxes`). Parameters and return value as
+        :meth:`box_particles`."""
+        for step in range(_fill_boxes.N_STEPS):
+            _fill_boxes.fill_boxes(
+                markers,
+                holes,
+                self._boxes,
+                self._next_index,
+                self._max_in_box,
+                self.box_index,
+                step,
+            )
+        return self._read_max_in_box()
+
+    def sort_and_fill_boxes(self, markers, holes):
+        """Reorder the markers by box, then update the holes and rebuild the box array for the new order
+        (kernel :func:`~struphy.pic.kernels.sort_and_fill_boxes.sort_and_fill_boxes`). Call it after
+        :meth:`box_particles` or :meth:`fill_boxes`; parameters as there."""
+        for step in range(_sort_and_fill_boxes.n_steps(markers.shape[0])):
+            _sort_and_fill_boxes.sort_and_fill_boxes(
+                markers,
+                holes,
+                self._boxes,
+                self._next_index,
+                self._cumul_next_index,
+                self._sources,
+                self._sorted_row,
+                self.box_index,
+                step,
+            )
+
+    def box_and_sort_particles(self, markers, holes, domain_array) -> int:
+        """Assign the box to each particle, reorder the markers by box and fill the box array for the new order
+        (kernel :func:`~struphy.pic.kernels.box_and_sort_particles.box_and_sort_particles`).
+        Parameters and return value as :meth:`box_particles`; nothing is sorted if the boxes do not fit."""
+        for step in range(_box_and_sort_particles.n_steps(markers.shape[0])):
+            _box_and_sort_particles.box_and_sort_particles(
+                markers,
+                holes,
+                self.nx,
+                self.ny,
+                self.nz,
+                domain_array,
+                self._boxes,
+                self._next_index,
+                self._cumul_next_index,
+                self._sources,
+                self._sorted_row,
+                self._max_in_box,
+                self.box_index,
+                step,
+            )
+        return self._read_max_in_box()
+
+    def _read_max_in_box(self) -> int:
+        """The largest number of particles in a box as a Python int (on CuPy one copy of 8 bytes to the host)."""
+        return int(xp.to_numpy(self._max_in_box)[0])
 
     def _set_boundary_boxes(self):
         """Collect the (flat) indices of all non-ghost boxes that lie on the outer surface

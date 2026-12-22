@@ -65,30 +65,6 @@ def unflatten_index(
     return n1, n2, n3
 
 
-def initialize_neighbours(
-    neighbour: "int[:,:]",
-    nx: "int",
-    ny: "int",
-    nz: "int",
-):
-    """Initialize the list of neighbours of boxes (find the index of the
-    neighbours and put the in the right line of the neighbouring array)."""
-    for k in range(nz + 2):
-        for j in range(ny + 2):
-            for i in range(nx + 2):
-                counter = 0
-                loc_box = flatten_index(i, j, k, nx, ny, nz)
-                for kk in range(k - 1, k + 2):
-                    k_box = kk % (nz + 2)
-                    for jj in range(j - 1, j + 2):
-                        j_box = jj % (ny + 2)
-                        for ii in range(i - 1, i + 2):
-                            i_box = ii % (nx + 2)
-                            neig_box = flatten_index(i_box, j_box, k_box, nx, ny, nz)
-                            neighbour[loc_box, counter] = neig_box
-                            counter += 1
-
-
 def find_box(
     eta1: float,
     eta2: float,
@@ -145,56 +121,10 @@ def find_box(
     return flatten_index(n1, n2, n3, nx, ny, nz)
 
 
-def get_next_index(box_nb: "float", next_index: "int[:]", cumul_next_index: "int[:]"):
-    """Utilities for sorting"""
-    int_bnb = int(box_nb)
-    index = cumul_next_index[int_bnb] + next_index[int_bnb]
-    next_index[int_bnb] += 1
-    return index
-
-
-def sort_boxed_particles(
-    markers: "float[:,:]",
-    swap_line_1: "float[:]",
-    swap_line_2: "float[:]",
-    n_boxes: "int",
-    next_index: "int[:]",
-    cumul_next_index: "int[:]",
-    box_index: "int" = -2,
-):
-    """Sort the particules taking advantage of the boxes"""
-    c = 0
-    for i in range(next_index.shape[0]):
-        cumul_next_index[i] = c
-        c += next_index[i]
-
-    cumul_next_index[-1] = c
+def reset_box_counts(next_index: "int[:]", max_in_box: "int[:]"):
+    """Zero the number of particles per box and the largest number, before :func:`count_particles_in_boxes`."""
     next_index[:] = 0
-    l = len(swap_line_2)
-    loc_i = 0
-
-    for box in range(n_boxes):
-        # skip the ones that are already in good position
-        loc_i += next_index[box]
-        # loop through the rest of the box
-        while loc_i < cumul_next_index[box + 1]:
-            box_i = int(markers[l + box_index, loc_i])
-            if box_i == box:
-                # is it in good position? if yes go to the next one
-                # and say that this position is no longer available
-                loc_i += 1
-                next_index[box] += 1
-            else:
-                # swap elements until comming back
-                swap_i = -1
-                swap_line_1[:] = markers[:, loc_i]
-                while swap_i != loc_i:
-                    # where should the actual particule go, put it and save data from the particle that should now move
-                    swap_i = get_next_index(swap_line_1[l + box_index], next_index, cumul_next_index)
-                    swap_line_2[:] = markers[:, swap_i]
-                    markers[:, swap_i] = swap_line_1[:]
-                    swap_line_1[:] = swap_line_2[:]
-                loc_i += 1
+    max_in_box[0] = 0
 
 
 def assign_box_to_each_particle(
@@ -204,9 +134,10 @@ def assign_box_to_each_particle(
     ny: "int",
     nz: "int",
     domain_array: "float[:]",
-    box_index: "int" = -2,
+    box_index: "int",
 ):
-    """Assign the right box to each particle, written into row -2 of the marker array."""
+    """Assign the right box to each particle, written into row ``box_index`` (counted from the end) of the marker
+    array. Holes and particles outside of the boxes get the box number ``(nx + 2) * (ny + 2) * (nz + 2)``."""
     l = markers.shape[0]
     for p in range(markers.shape[1]):
         if holes[p]:
@@ -229,49 +160,155 @@ def assign_box_to_each_particle(
         markers[l + box_index, p] = b
 
 
-def assign_particles_to_boxes(
-    markers: "float[:,:]",
-    holes: "bool[:]",
-    boxes: "int[:,:]",
-    next_index: "int[:]",
-    box_index: "int" = -2,
-):
-    """Write particle indices into box array."""
-    boxes[:, :] = -1
-    next_index[:] = 0
-    l = markers.shape[0]
-    for p in range(markers.shape[1]):
-        if holes[p]:
-            continue
-        else:
-            a = int(markers[l + box_index, p])
-            boxes[a, next_index[a]] = p
-            next_index[a] += 1
-
-
 def count_particles_in_boxes(
     markers: "float[:,:]",
     holes: "bool[:]",
     next_index: "int[:]",
-    box_index: "int" = -2,
-) -> "int":
-    """Count the particles in each box (box number in row ``box_index``) into ``next_index`` and return the
-    largest count."""
-    next_index[:] = 0
+    max_in_box: "int[:]",
+    box_index: "int",
+):
+    """Count the particles in each box (box number in row ``box_index``) into ``next_index`` and write the largest
+    count into ``max_in_box[0]``; both must be zero before (:func:`reset_box_counts`)."""
     l = markers.shape[0]
     for p in range(markers.shape[1]):
         if not holes[p]:
             a = int(markers[l + box_index, p])
             next_index[a] += 1
+            if next_index[a] > max_in_box[0]:
+                max_in_box[0] = next_index[a]
 
-    max_in_box = 0
-    for a in range(next_index.shape[0]):
-        if next_index[a] > max_in_box:
-            max_in_box = next_index[a]
-    return max_in_box
+
+def clear_boxes(boxes: "int[:,:]", next_index: "int[:]"):
+    """Empty the box array, before :func:`assign_particles_to_boxes`."""
+    boxes[:, :] = -1
+    next_index[:] = 0
+
+
+def assign_particles_to_boxes(
+    markers: "float[:,:]",
+    holes: "bool[:]",
+    boxes: "int[:,:]",
+    next_index: "int[:]",
+    box_index: "int",
+):
+    """Write the particle indices into the empty box array (:func:`clear_boxes`), in ascending order in each box, and
+    count them in ``next_index``."""
+    l = markers.shape[0]
+    for p in range(markers.shape[1]):
+        if not holes[p]:
+            a = int(markers[l + box_index, p])
+            boxes[a, next_index[a]] = p
+            next_index[a] += 1
+
+
+def initialize_sources(sources: "int[:]"):
+    """Every marker (column) stays where it is, before :func:`find_sources`."""
+    for p in range(sources.shape[0]):
+        sources[p] = p
+
+
+def find_sources(
+    markers: "float[:,:]",
+    sources: "int[:]",
+    next_index: "int[:]",
+    cumul_next_index: "int[:]",
+    box_index: "int",
+):
+    """Find the order of the markers sorted by box: column ``p`` of the sorted markers is column ``sources[p]`` of
+    ``markers``, which are not changed.
+
+    Every box gets a range of columns. Starting from the first column that is not yet filled, the marker there goes to
+    the next free column of its box, the marker found there to the next free column of *its* box, and so on until the
+    first column is filled (the order of an in-place cycle sort: deterministic, but not stable). Holes and particles
+    outside of the boxes have the last box number and go to the end.
+
+    Parameters
+    ----------
+    sources : array
+        Output, as initialized by :func:`initialize_sources`.
+
+    next_index : array
+        Number of particles per box.
+
+    cumul_next_index : array
+        Output: first column of each box, and the number of particles in all boxes in the last entry.
+    """
+    l = markers.shape[0]
+    n_boxes = next_index.shape[0]
+
+    # during the search: next free column of each box
+    c = 0
+    for box in range(n_boxes):
+        cumul_next_index[box] = c
+        c += next_index[box]
+    cumul_next_index[n_boxes] = c
+
+    box_end = 0
+    for box in range(n_boxes):
+        box_end += next_index[box]
+        while cumul_next_index[box] < box_end:
+            loc_i = cumul_next_index[box]
+            source = loc_i
+            swap_i = -1
+            while swap_i != loc_i:
+                box_i = int(markers[l + box_index, source])
+                swap_i = cumul_next_index[box_i]
+                cumul_next_index[box_i] += 1
+                sources[swap_i] = source
+                # the marker that was in this column must move next
+                source = swap_i
+
+    # back to the first column of each box
+    c = 0
+    for box in range(n_boxes):
+        cumul_next_index[box] = c
+        c += next_index[box]
+
+
+def reorder_row(
+    markers: "float[:,:]",
+    sources: "int[:]",
+    sorted_row: "float[:]",
+    row: "int",
+):
+    """Reorder one row of the markers after the other, for ``row = 0, ..., markers.shape[0]``: write the sorted row
+    ``row - 1``, held in ``sorted_row``, back to the markers, and gather row ``row`` into ``sorted_row``."""
+    if row > 0:
+        for p in range(markers.shape[1]):
+            markers[row - 1, p] = sorted_row[p]
+    if row < markers.shape[0]:
+        for p in range(markers.shape[1]):
+            sorted_row[p] = markers[row, sources[p]]
 
 
 def find_holes(markers: "float[:,:]", holes: "bool[:]"):
     """Mark the empty columns of the marker array (``markers[0] == -1``), as ``Particles.update_holes``."""
     for p in range(markers.shape[1]):
         holes[p] = markers[0, p] == -1.0
+
+
+def sort_and_fill_boxes_step(
+    markers: "float[:,:]",
+    holes: "bool[:]",
+    boxes: "int[:,:]",
+    next_index: "int[:]",
+    cumul_next_index: "int[:]",
+    sources: "int[:]",
+    sorted_row: "float[:]",
+    box_index: "int",
+    step: "int",
+):
+    """Step ``step`` of ``sort_and_fill_boxes``, see there."""
+    n_cols = markers.shape[0]
+    if step == 0:
+        initialize_sources(sources)
+    elif step == 1:
+        find_sources(markers, sources, next_index, cumul_next_index, box_index)
+    elif step < n_cols + 3:
+        reorder_row(markers, sources, sorted_row, step - 2)
+    elif step == n_cols + 3:
+        find_holes(markers, holes)
+        clear_boxes(boxes, next_index)
+    elif step == n_cols + 4:
+        # the number of particles per box is unchanged, so they still fit into the box array
+        assign_particles_to_boxes(markers, holes, boxes, next_index, box_index)

@@ -198,7 +198,7 @@ def test_catalog_signatures():
         "pic.accumulation.kernels": 41,
         "pic.diagnostics.kernels": 11,
         "pic.sph.kernels": 4,
-        "pic.kernels": 7,
+        "pic.kernels": 8,
         "linear_algebra.kernels": 4,
         "post_processing.orbits.kernels": 1,
         "bsplines.kernels": 13,

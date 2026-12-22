@@ -17,6 +17,7 @@ from struphy.geometry.base import inside_logical_cube
 from struphy.geometry.domains import Cuboid
 from struphy.kernel_arguments.local_projectors_args_cuda import CudaLocalProjectorsArguments
 from struphy.kernel_arguments.pusher_args_cuda import CudaDerhamArguments, CudaDomainArguments, CudaMarkerArguments
+from struphy.kernel_arguments.pusher_args_kernels import MarkerArguments
 from struphy.kernel_arguments.spline_args_cuda import CudaSplineArguments
 from struphy.ode.utils import ButcherTableau
 from struphy.pic.tests.kernel_test_args import (
@@ -2365,6 +2366,273 @@ def get_rows_args(case):
     return col, starts, ends, p, n_basis, periodic, IoH, BoD, xp.zeros(ends + 1 - starts, dtype=np.int64)
 
 
+# ---------------------------------------------------------------- sph
+
+# ---------------------------------------------------------------- SPH and box sorting kernels
+
+# number of boxes per direction, and the domain of the process: [0, 1] x [0, 1] x [0, 1/2]
+SPH_BOXES = (3, 3, 2)
+SPH_DOMAIN_ARRAY = (0.0, 1.0, 8.0, 0.0, 1.0, 8.0, 0.0, 0.5, 4.0)
+# box widths
+SPH_WIDTHS = (1 / 3, 1 / 3, 1 / 4)
+# rows of the marker buffer: twelve free rows from first_free_idx (18) on for the viscosity kernels, then the box number
+# (row -2) and the marker id (row -1)
+SPH_N_COLS = 34
+# the kernels of Particles.ker_dct; the components of the gradient have the next three numbers
+SPH_KERNEL_TYPES = (100, 110, 120, 340, 350, 360, 670, 680, 690, 700)
+SPH_PERIODIC = ((True, True, True), (False, True, False))
+
+
+def sph_box_threads(name):
+    """The launch size of the box kernel `name`, as its folder declares it (``_n_threads``)."""
+    import importlib
+
+    return lambda args: importlib.import_module(f"struphy.pic.kernels.{name}")._n_threads(args)
+
+
+def sph_markers(domain=0):
+    """Markers in SPH_BOXES with their box array, on the active backend.
+
+    Marker 0 is a hole that is still listed in a box, marker 1 is not valid. The last 40 markers are ghost particles
+    (id -2, not valid): the periodic images of markers at large eta1, listed in the ghost boxes at eta1 < 0 but with
+    eta1 not shifted, so only a periodic distance finds them near.
+
+    Returns
+    -------
+    args_markers, args_domain, boxes, neighbours, holes
+    """
+    rng = np.random.default_rng(90)
+    n1, n2, n3 = (n + 2 for n in SPH_BOXES)
+    markers = rng.random((SPH_N_COLS, N_MARKERS))
+    markers[0] = 0.1 + 0.9 * markers[0]  # away from the poles
+    markers[2] *= 0.5
+    markers[3:6] = rng.uniform(-2, 2, (3, N_MARKERS))
+    markers[18:30] = rng.uniform(0.5, 2.0, (12, N_MARKERS))  # density and coefficients
+    ghosts = np.arange(N_MARKERS) >= N_MARKERS - 40
+    markers[0, ghosts] = rng.uniform(0.7, 0.99, 40)
+    markers[-1, ghosts] = -2.0
+
+    index = [np.floor(markers[d] / SPH_WIDTHS[d]).astype(np.int64) + 1 for d in range(3)]
+    index[0][ghosts] = 0
+    box = index[0] + n1 * (index[1] + n2 * index[2])
+    markers[:, 0] = -1.0  # a hole, listed in the box of its former position
+    markers[-2] = box
+
+    boxes = np.full((n1 * n2 * n3 + 1, N_MARKERS + 1), -1, dtype=np.int64)
+    for b in range(boxes.shape[0]):
+        rows = np.flatnonzero(box == b)
+        boxes[b, : rows.size] = rows
+    neighbours = np.array(
+        [
+            [
+                (i + ii) % n1 + n1 * ((j + jj) % n2 + n2 * ((k + kk) % n3))
+                for kk in (-1, 0, 1)
+                for jj in (-1, 0, 1)
+                for ii in (-1, 0, 1)
+            ]
+            for k in range(n3)
+            for j in range(n2)
+            for i in range(n1)
+        ],
+        dtype=np.int64,
+    )
+    holes = np.zeros(N_MARKERS, dtype=bool)
+    holes[0] = True
+    valid = ~(holes | ghosts)
+    valid[1] = False
+    args_class = CudaMarkerArguments if xp.get_backend() == "cupy" else MarkerArguments
+    args_markers = args_class(
+        xp.asarray(markers),
+        xp.asarray(valid),
+        N_MARKERS,
+        *MARKER_INDICES,
+        xp.zeros(3, dtype=np.int64),
+        False,
+    )
+    return (
+        args_markers,
+        geometry_domain(domain).args_domain,
+        xp.asarray(boxes),
+        xp.asarray(neighbours),
+        xp.asarray(holes),
+    )
+
+
+# (index into geometry_domain(), kernel type, periodic directions): every kernel with a mapping of GC_DOMAINS, and every
+# mapping with a 3d kernel
+SPH_PUSH_CASES = tuple(
+    (GC_DOMAINS[n % len(GC_DOMAINS)], kernel_type, SPH_PERIODIC[n % 2])
+    for n, kernel_type in enumerate(SPH_KERNEL_TYPES)
+) + tuple((domain, 680, SPH_PERIODIC[0]) for domain in GC_DOMAINS)
+
+
+def sph_push_args(*last):
+    """Arguments of the SPH velocity pushers, with the kernel-specific ones `last` (a sequence is a float array)."""
+
+    def build(case):
+        domain, kernel_type, periodic = case
+        args_markers, args_domain, *box_args = sph_markers(domain)
+        extra = (xp.asarray(np.array(a, dtype=float)) if isinstance(a, tuple) else a for a in last)
+        return (0.05, 0, args_markers, args_domain, *box_args, *periodic, kernel_type, *SPH_WIDTHS, *extra)
+
+    return build
+
+
+def sph_coeffs_args(output_indices, *last):
+    """Arguments of the SPH evaluations at the markers. In every other case (by the periodic directions) the second
+    result is not stored (index -1)."""
+
+    def build(case):
+        domain, kernel_type, periodic = case
+        args_markers, args_domain, *box_args = sph_markers(domain)
+        indices = np.array(output_indices, dtype=np.int64)
+        if not all(periodic):
+            indices[1] = -1
+        return (
+            xp.zeros(3),
+            xp.asarray(indices),
+            args_markers,
+            args_domain,
+            *box_args,
+            *periodic,
+            kernel_type,
+            *SPH_WIDTHS,
+            *last,
+        )
+
+    return build
+
+
+def sph_isotherm_kappa_args(column):
+    args_markers, args_domain, *_ = sph_markers()
+    return (xp.zeros(3), xp.asarray([column], dtype=np.int64), args_markers, args_domain)
+
+
+# (number of the kernel or gradient component, periodic directions, marker row of the coefficient)
+SPH_EVALUATION_CASES = tuple(
+    (kernel_type + derivative, SPH_PERIODIC[n % 2], 6 if n % 3 else 18)
+    for n, kernel_type in enumerate(SPH_KERNEL_TYPES)
+    for derivative in range(4)
+)
+
+
+def sph_evaluation_args(meshgrid, box_based):
+    """Evaluation points inside the domain of the process, on its boundaries and outside of it (in the ghost boxes and
+    beyond). `out` is not zero before the call."""
+
+    def build(case):
+        kernel_type, periodic, index = case
+        args_markers, _, boxes, neighbours, holes = sph_markers()
+        if meshgrid:
+            etas = np.meshgrid(
+                [0.0, 0.21, 0.55, 0.93, 1.0, 1.1],
+                [-0.1, 0.0, 0.4, 0.83, 1.0],
+                [0.0, 0.13, 0.42, 0.5, 1.0],
+                indexing="ij",
+            )
+        else:
+            etas = np.random.default_rng(91).uniform(-0.2, 1.2, (3, 60))
+            etas[2] *= 0.5
+            etas[:, 0] = 0.0
+            etas[:, 1] = (1.0, 1.0, 0.5)
+            etas[0, 2] = 1.6
+            etas[2, 3] = -0.9
+        # copies: contiguous arrays
+        etas = [xp.asarray(np.array(eta, order="C")) for eta in etas]
+        box_args = (*SPH_BOXES, xp.asarray(np.array(SPH_DOMAIN_ARRAY)), boxes, neighbours) if box_based else ()
+        out = xp.full(etas[0].shape, 7.0)
+        return (args_markers, *etas, *box_args, holes, *periodic, index, kernel_type, *SPH_WIDTHS, out)
+
+    return build
+
+
+# box sorting: every step of the kernels
+SORTING_N_COLS, SORTING_N_MARKERS = 8, 150
+SORTING_N_BOXES = 101  # (3 + 2) (3 + 2) (2 + 2) boxes and the one for particles outside of them
+
+
+def sorting_arrays():
+    """Markers with 15 holes, some of them outside of the boxes or on a boundary, and box arrays with old content.
+
+    Returns
+    -------
+    markers, holes, boxes, next_index, max_in_box : NumPy arrays; the box row (-2) holds boxes of a few markers each.
+    """
+    rng = np.random.default_rng(92)
+    markers = rng.random((SORTING_N_COLS, SORTING_N_MARKERS))
+    markers[0, 20:30] = rng.uniform(1.0, 1.5, 10)  # in a ghost box or outside
+    markers[1, 30:35] = rng.uniform(-0.6, 0.0, 5)
+    # on the boundaries of the domain, and on the outer boundary of the ghost boxes
+    markers[:3, 40] = 0.0
+    markers[:3, 41] = (1.0, 1.0, 0.5)
+    markers[2, 42] = 0.75
+    markers[-2] = 5 * rng.integers(0, 21, SORTING_N_MARKERS)  # box 100: outside
+    hole_columns = rng.choice(np.arange(50, SORTING_N_MARKERS), 14, replace=False)
+    markers[:, [0, *hole_columns]] = -1.0
+    holes = markers[0] == -1.0
+    markers[-2, holes] = SORTING_N_BOXES - 1
+    boxes = np.full((SORTING_N_BOXES, 100), 7, dtype=np.int64)
+    next_index = np.full(SORTING_N_BOXES, 5, dtype=np.int64)
+    max_in_box = np.array([9], dtype=np.int64)
+    return markers, holes, boxes, next_index, max_in_box
+
+
+def sorting_scratch():
+    """cumul_next_index, sources, sorted_row with old content."""
+    return (
+        np.full(SORTING_N_BOXES + 1, 3, dtype=np.int64),
+        np.full(SORTING_N_MARKERS, 4, dtype=np.int64),
+        np.full(SORTING_N_MARKERS, 0.5),
+    )
+
+
+def sorting_step(name, args, step):
+    """Run the steps before `step` of the box kernel `name` on the active backend and return the arguments of `step`."""
+    import importlib
+
+    kernel = getattr(importlib.import_module(f"struphy.pic.kernels.{name}"), name)
+    args = tuple(xp.asarray(a) if isinstance(a, np.ndarray) else a for a in args)
+    for previous in range(step):
+        kernel(*args, previous)
+    return (*args, step)
+
+
+def box_particles_args(step):
+    markers, holes, boxes, next_index, max_in_box = sorting_arrays()
+    domain_array = np.array(SPH_DOMAIN_ARRAY)
+    return sorting_step(
+        "box_particles",
+        (markers, holes, *SPH_BOXES, domain_array, boxes, next_index, max_in_box, -2),
+        step,
+    )
+
+
+def fill_boxes_args(step):
+    return sorting_step("fill_boxes", (*sorting_arrays(), -2), step)
+
+
+def sort_and_fill_boxes_args(step):
+    """The state after fill_boxes: next_index holds the number of particles per box."""
+    markers, holes, boxes, _, _ = sorting_arrays()
+    next_index = np.bincount(markers[-2, ~holes].astype(np.int64), minlength=SORTING_N_BOXES).astype(np.int64)
+    return sorting_step("sort_and_fill_boxes", (markers, holes, boxes, next_index, *sorting_scratch(), -2), step)
+
+
+def box_and_sort_particles_args(step):
+    markers, holes, boxes, next_index, max_in_box = sorting_arrays()
+    domain_array = np.array(SPH_DOMAIN_ARRAY)
+    return sorting_step(
+        "box_and_sort_particles",
+        (markers, holes, *SPH_BOXES, domain_array, boxes, next_index, *sorting_scratch(), max_in_box, -2),
+        step,
+    )
+
+
+def initialize_neighbours_args(n_boxes):
+    nx, ny, nz = n_boxes
+    return (xp.full(((nx + 2) * (ny + 2) * (nz + 2), 27), -7, dtype=np.int64), nx, ny, nz)
+
+
 PARITY_CASES = {
     # atomic additions: the summation order over elements differs from pyccel
     "kernel_3d_mat": ParityCases((0, 1), kernel_3d_mat_args, rtol=1e-12, atol=1e-13, n_threads=kernel_3d_mat_threads),
@@ -2923,4 +3191,46 @@ PARITY_CASES = {
     "fill_matrix_column": ParityCases(((0, 0), (1, 5)), fill_matrix_column_args, n_threads=size_of(6)),
     "are_quadrature_points_zero": ParityCases((1, 3), are_quadrature_points_zero_args),
     "get_rows": ParityCases(GET_ROWS_CASES, get_rows_args),
+    # sph
+    # SPH: one thread per marker
+    "push_v_sph_pressure": ParityCases(
+        SPH_PUSH_CASES, sph_push_args((0.3, -0.2, 0.9), 1.3), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+    ),
+    "push_v_sph_pressure_ideal_gas": ParityCases(
+        SPH_PUSH_CASES, sph_push_args((0.3, -0.2, 0.9), 1.3), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+    ),
+    "push_v_viscosity": ParityCases(SPH_PUSH_CASES, sph_push_args(), n_threads=markers_of(2), **GEOMETRY_TOLERANCES),
+    "sph_isotherm_kappa": ParityCases((18, 21), sph_isotherm_kappa_args, n_threads=markers_of(2)),
+    "sph_mean_velocity_coeffs": ParityCases(
+        SPH_PUSH_CASES, sph_coeffs_args((18, 19, 20)), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+    ),
+    "sph_pressure_coeffs": ParityCases(
+        SPH_PUSH_CASES, sph_coeffs_args((18, 19, 20)), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+    ),
+    "sph_viscosity_tensor": ParityCases(
+        SPH_PUSH_CASES, sph_coeffs_args(range(21, 30), 0.7), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+    ),
+    # one thread per evaluation point
+    "box_based_evaluation_flat": ParityCases(
+        SPH_EVALUATION_CASES, sph_evaluation_args(False, True), n_threads=size_of(1), **GEOMETRY_TOLERANCES
+    ),
+    "box_based_evaluation_meshgrid": ParityCases(
+        SPH_EVALUATION_CASES, sph_evaluation_args(True, True), n_threads=size_of(1), **GEOMETRY_TOLERANCES
+    ),
+    "naive_evaluation_flat": ParityCases(
+        SPH_EVALUATION_CASES, sph_evaluation_args(False, False), n_threads=size_of(1), **GEOMETRY_TOLERANCES
+    ),
+    "naive_evaluation_meshgrid": ParityCases(
+        SPH_EVALUATION_CASES, sph_evaluation_args(True, False), n_threads=size_of(1), **GEOMETRY_TOLERANCES
+    ),
+    # box sorting, a case per step: one thread per marker or per box, whichever are more
+    "box_particles": ParityCases(range(4), box_particles_args, n_threads=sph_box_threads("box_particles")),
+    "fill_boxes": ParityCases(range(4), fill_boxes_args, n_threads=sph_box_threads("fill_boxes")),
+    "sort_and_fill_boxes": ParityCases(
+        range(SORTING_N_COLS + 5), sort_and_fill_boxes_args, n_threads=sph_box_threads("sort_and_fill_boxes")
+    ),
+    "box_and_sort_particles": ParityCases(
+        range(SORTING_N_COLS + 7), box_and_sort_particles_args, n_threads=sph_box_threads("box_and_sort_particles")
+    ),
+    "initialize_neighbours": ParityCases(((3, 3, 2), (1, 1, 1), (4, 1, 2)), initialize_neighbours_args),
 }
