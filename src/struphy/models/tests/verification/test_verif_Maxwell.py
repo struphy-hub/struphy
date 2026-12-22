@@ -65,7 +65,7 @@ def test_light_wave_1d(mpi_out_folder: str, algo: str, do_plot: bool = False):
     # set environment options
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "Maxwell")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="light_wave_1d")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "light_wave_1d"))
 
     # time stepping
     time_opts = Time(dt=0.05, Tend=25.0)
@@ -121,7 +121,7 @@ def test_coaxial(mpi_out_folder: str, do_plot: bool = False):
     # environment options
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "Maxwell")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="coaxial")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "coaxial"))
 
     # time
     time_opts = Time(dt=0.05, Tend=5.0)

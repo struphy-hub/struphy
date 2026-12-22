@@ -220,8 +220,8 @@ class ProfilingCase:
         Args:
             ntasks: Number of MPI ranks to run `params_source` with.
             param_flags: Extra CLI flags appended to the `params_source` invocation,
-                e.g. `["--ppc", "10"]`. Omit for none. `--out-folder` and `--sim-folder`
-                are always passed on top of these. The `pproc_source` invocation gets
+                e.g. `["--ppc", "10"]`. Omit for none. `--path-out` is always passed on
+                top of these. The `pproc_source` invocation gets
                 the run's output folder and these flags.
             backend: cunumpy backend of the run, "numpy" (CPU) or "cupy" (GPU),
                 exported as CUNUMPY_BACKEND before the simulation.
@@ -234,11 +234,11 @@ class ProfilingCase:
         # Every run is identified by its launch id alone — nothing in the naming carries
         # the rank count, so two launches that share one stay separate. The rank count is
         # recorded in the run's `run_metadata.json`. `params_source` is passed the output
-        # folder via `--out-folder` and `--sim-folder`.
+        # folder via `--path-out`.
         sim_dir = output_root / f"sim_{self.launch_count:02d}"
         python = self.venv_path / "bin" / "python"
         param_flags = [shlex.quote(flag) for flag in (param_flags or [])]
-        flags = " ".join(["--out-folder", shlex.quote(str(output_root)), "--sim-folder", sim_dir.name, *param_flags])
+        flags = " ".join(["--path-out", shlex.quote(str(sim_dir)), *param_flags])
         pproc_commands = (
             [
                 "",

@@ -1,7 +1,7 @@
 """Post-process the quasi-neutral Weibel example: growth rate of the magnetic energy and energy conservation.
 
 Run as ``python pproc_weibel_quasi_neutral.py [--lam L]`` (same flags as the params file) or with the path of the
-output folder. Writes ``energies.png`` into ``<sim_folder>/results`` and prints the fitted growth rate.
+output folder. Writes ``energies.png`` into ``<path_out>/results`` and prints the fitted growth rate.
 """
 
 import argparse
@@ -17,7 +17,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 from params_weibel_quasi_neutral import args  # noqa: E402
 
-DEFAULT_OUTPUT = Path(args.out_folder) / args.sim_folder
+DEFAULT_OUTPUT = Path(args.path_out)
 GAMMA_EXACT = 0.02784
 
 

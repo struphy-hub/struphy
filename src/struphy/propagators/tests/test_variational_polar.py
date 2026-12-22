@@ -3,6 +3,7 @@ Derham) and the evaluation of polar spline functions on the quadrature grid (Spl
 polar coefficients, issue #921)."""
 
 import logging
+import os
 
 import numpy as np
 import pytest
@@ -27,7 +28,7 @@ def test_variational_mhd_with_q_polar(mpi_out_folder):
     model = ViscoResistiveMHDWithQ()
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=mpi_out_folder, sim_folder="variational_polar"),
+        env=EnvironmentOptions(path_out=os.path.join(mpi_out_folder, "variational_polar")),
         time_opts=Time(dt=0.02, Tend=0.02),
         domain=domains.IGAPolarCylinder(num_elements=(4, 6), degree=(2, 2), a=1.0, Lz=4.0),
         equil=equils.ScrewPinch(a=1.0, R0=4.0 / (2 * np.pi), B0=1.0, q0=1.05, q1=1.8, n1=0.0, n2=0.0, na=1.0, beta=0.1),
@@ -77,7 +78,7 @@ def _variational_p_polar(
         alfven.options = alfven.Options(transport_projection=transport_projection)
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder=sim_folder),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, sim_folder)),
         time_opts=Time(dt=0.02, Tend=0.02),
         domain=domains.IGAPolarCylinder(num_elements=(4, 6), degree=(2, 2), a=1.0, Lz=4.0),
         equil=equils.ScrewPinch(a=1.0, R0=4.0 / (2 * np.pi), B0=1.0, q0=1.05, q1=1.8, n1=0.0, n2=0.0, na=1.0, beta=0.1),

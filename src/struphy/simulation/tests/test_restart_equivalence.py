@@ -34,7 +34,7 @@ def _maxwell(out_folder: str, sim_folder: str, Tend: float, restart: bool = Fals
         model.em_fields.e_field.add_perturbation(perturbations.Noise(amp=0.5, comp=2, seed=125))
     return Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder=sim_folder, restart=restart),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, sim_folder), restart=restart),
         time_opts=Time(dt=DT, Tend=Tend),
         domain=domains.Cuboid(r3=20.0),
         grid=grids.TensorProductGrid(num_elements=(1, 1, 32)),
@@ -61,7 +61,7 @@ def _vlasov_ampere(out_folder: str, sim_folder: str, Tend: float, restart: bool 
     model.kinetic_ions.var.add_initial_condition(maxwellians.Maxwellian3D(n=(1.0, perturbation)))
     return Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder=sim_folder, restart=restart),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, sim_folder), restart=restart),
         time_opts=Time(dt=DT, Tend=Tend),
         domain=domains.Cuboid(r1=12.56),
         grid=grids.TensorProductGrid(num_elements=(16, 1, 1)),

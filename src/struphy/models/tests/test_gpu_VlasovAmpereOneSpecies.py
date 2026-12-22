@@ -19,6 +19,7 @@ decomposition, and the markers are gathered and compared by marker ID.
 """
 
 import logging
+import os
 
 import numpy as np
 import pytest
@@ -73,7 +74,7 @@ def make_simulation(out_folders: str, sim_folder: str) -> Simulation:
     """
     model = VlasovAmpereOneSpecies(alpha=1.0, epsilon=-1.0)
 
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder=sim_folder, save_restart=False)
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, sim_folder), save_restart=False)
     time_opts = Time(dt=DT, Tend=round(N_STEPS * DT, 14))
 
     model.kinetic_ions.set_markers(

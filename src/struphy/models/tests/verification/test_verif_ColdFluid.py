@@ -54,7 +54,7 @@ def _run(out_folders: str, sim_folder: str, dt: float, num_elements: int = 32):
 
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folders, sim_folder=sim_folder),
+        env=EnvironmentOptions(path_out=os.path.join(out_folders, sim_folder)),
         time_opts=Time(dt=dt, Tend=TEND),
         domain=domains.Cuboid(),
         grid=grids.TensorProductGrid(num_elements=(num_elements, 1, 1)),

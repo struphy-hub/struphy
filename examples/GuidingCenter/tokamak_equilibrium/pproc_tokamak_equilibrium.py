@@ -1,9 +1,9 @@
 """Post-process the GuidingCenter tokamak_equilibrium example: the long-time equilibrium diagnostics and pictures of
 the distribution function.
 
-Run as ``python pproc_tokamak_equilibrium.py [sim_folder] [variant flags of params_tokamak_equilibrium.py]
+Run as ``python pproc_tokamak_equilibrium.py [path_out] [variant flags of params_tokamak_equilibrium.py]
 [--video]``. The variant flags must be those of the run; the run parameters are taken from
-``params_tokamak_equilibrium.py``, which reads them. Written into ``<sim_folder>/results``, where the profiling
+``params_tokamak_equilibrium.py``, which reads them. Written into ``<path_out>/results``, where the profiling
 packaging picks them up and uploads them with the run (``submit_tokamak_equilibrium.py`` calls this script after
 each simulation):
 

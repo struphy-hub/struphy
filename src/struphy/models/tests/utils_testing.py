@@ -105,10 +105,7 @@ def call_test(
         comm.Barrier()
 
     # set environment options
-    env = EnvironmentOptions(
-        out_folders=test_folder,
-        sim_folder=f"{model_name}",
-    )
+    env = EnvironmentOptions(path_out=os.path.join(test_folder, f"{model_name}"))
 
     # read parameters
     params_in = import_parameters_py(path)

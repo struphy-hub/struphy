@@ -2,7 +2,7 @@
 conservation.
 
 Run as ``python pproc_inertial_alfven_wave.py [--alpha-par A] [--algo explicit]`` (same flags as the params file) or
-with the path of the output folder. Writes ``energies.png`` into ``<sim_folder>/results`` and prints the fitted
+with the path of the output folder. Writes ``energies.png`` into ``<path_out>/results`` and prints the fitted
 frequency.
 """
 
@@ -20,7 +20,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 from params_inertial_alfven_wave import EPSILON, KAPPA, LX, LZ, MASS_RATIO, args  # noqa: E402
 
-DEFAULT_OUTPUT = Path(args.out_folder) / args.sim_folder
+DEFAULT_OUTPUT = Path(args.path_out)
 
 
 def dispersion_roots(alpha_par):
