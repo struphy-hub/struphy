@@ -296,8 +296,8 @@ class CurrentCoupling5DGradB(Propagator):
         gradB1 = self.projected_equil.gradB1
         absB0 = self.projected_equil.absB0
 
-        # scaling factor
-        epsilon = self.variables.energetic_ions.species.equation_params.epsilon
+        # scaling factor (a Python float: the units can be 0-d arrays on CuPy, which CUDA kernels reject)
+        epsilon = float(self.variables.energetic_ions.species.equation_params.epsilon)
 
         if self.options.algo == "explicit":
             # temporary vectors to avoid memory allocation
@@ -367,9 +367,9 @@ class CurrentCoupling5DGradB(Propagator):
                 self._u_temp[0]._data,
                 self._u_temp[1]._data,
                 self._u_temp[2]._data,
-                self.options.butcher.a_stage,
-                self.options.butcher.b,
-                self.options.butcher.c,
+                xp.asarray(self.options.butcher.a_stage),
+                xp.asarray(self.options.butcher.b),
+                xp.asarray(self.options.butcher.c),
             )
 
         else:
@@ -550,6 +550,7 @@ class CurrentCoupling5DGradB(Propagator):
                     stage,
                     args_markers,
                     *self._args_pusher_kernel,
+                    n_threads=args_markers.n_markers,  # CUDA: one thread per marker
                 )
 
                 # kinetic boundary conditions are applied per marker inside the kernel
@@ -657,6 +658,7 @@ class CurrentCoupling5DGradB(Propagator):
                 dt,
                 args_markers,
                 *self._args_pusher_kernel_init,
+                n_threads=args_markers.n_markers,  # CUDA: one thread per marker
             )
 
             if particles.mpi_comm is not None:
@@ -754,6 +756,7 @@ class CurrentCoupling5DGradB(Propagator):
                     args_markers,
                     *self._args_accum_kernel_en_fB_mid,
                     first_free_idx + 3,
+                    n_threads=args_markers.n_markers,  # CUDA: one thread per marker
                 )
                 en_fB_mid = xp.sum(markers[first_free_idx + 3, ~holes].dot(markers[5, ~holes])) * self._ep_scale
 
@@ -780,7 +783,8 @@ class CurrentCoupling5DGradB(Propagator):
                 if denominator == 0.0:
                     const = 0.0
                 else:
-                    const = (en_fB_new - en_fB_old - en_fB_mid) / denominator
+                    # a Python float for the kernels (0-d array on CuPy)
+                    const = float((en_fB_new - en_fB_old - en_fB_mid) / denominator)
 
                 # update u^{n+1, k}
                 self._ACC(*self._args_accum_kernel, const)
@@ -805,6 +809,7 @@ class CurrentCoupling5DGradB(Propagator):
                     *self._args_pusher_kernel,
                     const,
                     alpha,
+                    n_threads=args_markers.n_markers,  # CUDA: one thread per marker
                 )
 
                 sum_H_diff_loc = xp.sum(

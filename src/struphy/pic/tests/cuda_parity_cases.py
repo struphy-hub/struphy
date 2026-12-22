@@ -1274,6 +1274,123 @@ def push_gc_Bstar_explicit_multistage_1form_args(case):
     return (dt, stage, *args)
 
 
+# ---------------------------------------------------------------- gc_coupling
+
+
+def gc_coupling_aligned_fields(seed):
+    """As :func:`gc_coupling_fields`, but B is parallel to b_0 up to a tenth of its size and curl b_0 is small, as in a
+    tokamak: b_0 . B stays away from zero for B as a 2-form and as a 1-form (b_0 . G^{-1} B, on every mapping)."""
+    norm_b = offset_coefficients(3, seed + 1, 2.0)
+    return (
+        *(3.0 * b_0 + 0.3 * b for b_0, b in zip(norm_b, spline_coefficients(3, seed))),
+        *norm_b,
+        *(0.1 * c for c in spline_coefficients(3, seed + 2)),
+    )
+
+
+def gc_coupling_velocity(space, seed, scale=1.0):
+    """Coefficients of U in `space` ("Hdiv", "H1vec", "Hcurl") times `scale`; the 2-form is smaller by another factor
+    of ten, because its D-splines are of order 8 (cells) per axis."""
+    factor = 0.1 * scale if space == "Hdiv" else scale
+    return tuple(factor * c for c in spline_coefficients(3, seed))
+
+
+def push_gc_cc_J1_args(space):
+    """The arguments of push_gc_cc_J1_<space>(_1form) for a domain; marker 0 is a hole."""
+
+    def build(domain):
+        return (
+            GC_DT,
+            0,
+            *gc_marker_arguments((0, 0, 0), domain),
+            derham_arguments(),
+            0.37,
+            *gc_coupling_aligned_fields(130),
+            *gc_coupling_velocity(space, 133),
+        )
+
+    return build
+
+
+def push_gc_cc_J2_stage_args(name, space):
+    """The GC_STAGE_CASES of the kernel `name`, each stage reached independently on each backend. Markers 5 to 28 start
+    at a distance of 1e-4 from a face of the logical cube (not at eta1 = 0 or 1 in the AXIS_DOMAINS), so that some of
+    them cross it: wrapped, reflected (and skipped in the later stages) or removed, by the boundary conditions."""
+
+    def build(case):
+        import importlib
+
+        kernel = getattr(importlib.import_module(f"struphy.pic.pushing.kernels.{name}"), name)
+        bc, method, stage, domain, pole, _ = case
+        args_markers, args_domain = gc_marker_arguments(bc, domain, pole=pole)
+        first = args_markers.first_pusher_idx
+        for n in range(24):
+            axis = n % 3
+            if axis == 0 and (pole or domain in AXIS_DOMAINS):
+                continue
+            eta = 1e-4 if (n // 3) % 2 == 0 else 1.0 - 1e-4
+            args_markers.markers[axis, 5 + n] = eta
+            args_markers.markers[first + axis, 5 + n] = eta
+        args = (
+            args_markers,
+            args_domain,
+            derham_arguments(),
+            0.37,
+            *gc_coupling_aligned_fields(136),
+            *gc_coupling_velocity(space, 139),
+            *butcher_arguments(method)[:3],
+        )
+        # one thread per marker, as CurrentCoupling5DGradB launches it
+        for previous in range(stage):
+            kernel(GC_DT, previous, *args, n_threads=args[0].n_markers)
+        return (GC_DT, stage, *args)
+
+    return build
+
+
+def push_gc_cc_J2_dg_init_Hdiv_args(domain):
+    """Marker 0 is a hole, marker 3 has first_pusher_idx == -1 (both skipped)."""
+    return (
+        GC_DT,
+        *gc_marker_arguments((0, 0, 0), domain),
+        derham_arguments(),
+        0.37,
+        *gc_coupling_aligned_fields(140),
+        *gc_coupling_velocity("Hdiv", 143),
+    )
+
+
+# (index into geometry_domain(), const_factor, alpha): with and without the discrete-gradient term and the relaxation
+GC_COUPLING_DG_CASES = tuple(
+    (domain, const_factor, alpha)
+    for domain, (const_factor, alpha) in zip(GC_DOMAINS, ((0.7, 0.5), (0.0, 1.0), (-0.4, 1.0)) * 2)
+)
+
+
+def push_gc_cc_J2_dg_Hdiv_args(case):
+    """The old positions (first_pusher_idx) are shifted by up to 0.05; the mid-point of marker 2 is above 1 and that of
+    marker 3 (first_pusher_idx == -1, not skipped by this kernel) below 0, both evaluated at mod(eta_mid, 1)."""
+    domain, const_factor, alpha = case
+    args_markers, args_domain = gc_marker_arguments((0, 0, 0), domain)
+    markers = args_markers.markers
+    first = args_markers.first_pusher_idx
+    markers[first : first + 3, 4:] += xp.asarray(np.random.default_rng(144).uniform(-0.05, 0.05, (3, N_MARKERS - 4)))
+    markers[0, 2] = 1.3
+    markers[first, 2] = 1.2
+    return (
+        GC_DT,
+        args_markers,
+        args_domain,
+        derham_arguments(),
+        0.37,
+        *gc_coupling_aligned_fields(145),
+        *gc_coupling_velocity("Hdiv", 148),
+        *gc_coupling_velocity("Hdiv", 149, scale=0.5),  # ud
+        const_factor,
+        alpha,
+    )
+
+
 PARITY_CASES = {
     # atomic additions: the summation order over elements differs from pyccel
     "kernel_3d_mat": ParityCases((0, 1), kernel_3d_mat_args, rtol=1e-12, atol=1e-13, n_threads=kernel_3d_mat_threads),
@@ -1543,4 +1660,34 @@ PARITY_CASES = {
     "push_gc_Bstar_explicit_multistage_1form": ParityCases(
         GC_STAGE_CASES, push_gc_Bstar_explicit_multistage_1form_args, n_threads=markers_of(2), **GEOMETRY_TOLERANCES
     ),
+    # gc_coupling
+    # guiding-centre current coupling (CurrentCoupling5DCurlb, CurrentCoupling5DGradB and their 1-form versions), one
+    # thread per marker
+    **{
+        f"push_gc_cc_J1_{space}{form}": ParityCases(
+            GC_DOMAINS, push_gc_cc_J1_args(space), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+        )
+        for space, form in (("H1vec", ""), ("H1vec", "_1form"), ("Hcurl", ""), ("Hdiv", "_1form"))
+    },
+    **{
+        f"push_gc_cc_J2_stage_{space}{form}": ParityCases(
+            GC_STAGE_CASES,
+            push_gc_cc_J2_stage_args(f"push_gc_cc_J2_stage_{space}{form}", space),
+            n_threads=markers_of(2),
+            **GEOMETRY_TOLERANCES,
+        )
+        for space, form in (("H1vec", ""), ("H1vec", "_1form"), ("Hdiv", "_1form"))
+    },
+    **{
+        f"push_gc_cc_J2_dg_init_Hdiv{form}": ParityCases(
+            GC_DOMAINS, push_gc_cc_J2_dg_init_Hdiv_args, n_threads=markers_of(1), **GEOMETRY_TOLERANCES
+        )
+        for form in ("", "_1form")
+    },
+    **{
+        f"push_gc_cc_J2_dg_Hdiv{form}": ParityCases(
+            GC_COUPLING_DG_CASES, push_gc_cc_J2_dg_Hdiv_args, n_threads=markers_of(1), **GEOMETRY_TOLERANCES
+        )
+        for form in ("", "_1form")
+    },
 }

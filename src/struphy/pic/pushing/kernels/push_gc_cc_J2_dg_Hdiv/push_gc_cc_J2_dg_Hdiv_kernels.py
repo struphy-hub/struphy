@@ -50,7 +50,7 @@ def push_gc_cc_J2_dg_Hdiv(
     ud1: "float[:,:,:]",
     ud2: "float[:,:,:]",
     ud3: "float[:,:,:]",
-    const: float,
+    const_factor: float,
     alpha: float,
 ):
     r"""TODO"""
@@ -197,7 +197,7 @@ def push_gc_cc_J2_dg_Hdiv(
         linalg_kernels.matrix_matrix(norm_b_prod, b_prod, tmp1)
         linalg_kernels.matrix_vector(tmp1, u, e)
         linalg_kernels.matrix_vector(tmp1, ud, tmp2)
-        tmp2 *= const
+        tmp2 *= const_factor
 
         e += tmp2
 
