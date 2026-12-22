@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass, replace
 from typing import Literal
 
+import cunumpy as xp
 from line_profiler import profile
 
 from struphy.io.options import LiteralOptions, OptionsBase
@@ -207,8 +208,8 @@ class PushGuidingCenterParallel(Propagator):
 
     @profile
     def allocate(self):
-        # scaling factor
-        self._epsilon = self.variables.ions.species.equation_params.epsilon
+        # scaling factor: a Python float (a 0-d array on CuPy, which a CUDA double parameter rejects)
+        self._epsilon = float(self.variables.ions.species.equation_params.epsilon)
 
         # magnetic equilibrium field
         self._gradB1 = self.projected_equil.gradB1
@@ -532,9 +533,9 @@ class PushGuidingCenterParallel(Propagator):
                 self._e_field[1]._data,
                 self._e_field[2]._data,
                 self._evaluate_e_field,
-                butcher.a_stage,
-                butcher.b,
-                butcher.c,
+                xp.asarray(butcher.a_stage),
+                xp.asarray(butcher.b),
+                xp.asarray(butcher.c),
             )
 
             self._pusher = Pusher(
