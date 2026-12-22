@@ -1089,11 +1089,11 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
 
                 stiffness.append(S_d)
                 mass.append(M_d)
-                local_mass.append(_process_local_matrix_1d(M_d, comp.coeff_space, d, domain_decomposition))
+                local_mass.append(_kronecker_factor_1d(M_d, comp.coeff_space, d, domain_decomposition))
                 local_stiffness.append(
                     None
                     if S_d is None
-                    else _process_local_matrix_1d(coeffs[d] * S_d, comp.coeff_space, d, domain_decomposition)
+                    else _kronecker_factor_1d(coeffs[d] * S_d, comp.coeff_space, d, domain_decomposition)
                 )
 
             # stabilization: sigma_c * (M_1 x M_2 x M_3 - F_1 x F_2 x F_3), or the identity
@@ -1202,7 +1202,7 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
                 if essential:
                     M_d = _apply_bc_dense(M_d, bc[d])
                 mass.append(M_d)
-                local_mass.append(_process_local_matrix_1d(M_d, comp.coeff_space, d, domain_decomposition))
+                local_mass.append(_kronecker_factor_1d(M_d, comp.coeff_space, d, domain_decomposition))
 
             # terms of the diagonal block: sum_i sum_r sum_{a, b} c_a c_b mean_{i,r} F_a^T M_{mid_i,r} F_b
             terms, symmetric = [], []
@@ -2549,7 +2549,7 @@ def _local_diagonal(op: LinearOperator) -> list[xp.ndarray]:
     if isinstance(op, StencilMatrix):
         return [_stencil_local_diagonal(op)]
     if isinstance(op, KroneckerStencilMatrix):
-        # outer product of the diagonals of the (process-local) factors on the local rows
+        # outer product of the diagonals of the (global) factors on the local rows
         diags = []
         for A, s, e in zip(op.mats, op.codomain.starts, op.codomain.ends):
             assert A.domain.ndim == 1, "Only 1d factors are supported."
@@ -2880,16 +2880,16 @@ def _solver_1d(M: StencilMatrix, M_arr: np.ndarray) -> FFTSolver | SparseSolver:
     return SparseSolver(M.tosparse())
 
 
-def _process_local_matrix_1d(
+def _kronecker_factor_1d(
     M_arr: np.ndarray, coeff_space: StencilVectorSpace, d: int, domain_decomposition: DomainDecomposition
 ) -> StencilMatrix:
     """
-    Process-local 1d factor of a KroneckerStencilMatrix on ``coeff_space``.
+    1d factor of a KroneckerStencilMatrix on ``coeff_space``.
 
-    The factor lives on a 1d space without communicator that owns the same rows
-    (``starts[d]`` to ``ends[d]``) as ``coeff_space`` in direction ``d`` on this process,
-    as required by KroneckerStencilMatrix. The band is filled on the host and copied to the
-    data of the factor (active backend) in one step.
+    The factor lives on a 1d space without communicator that owns all rows
+    (``0`` to ``npts[d] - 1``), as required by KroneckerStencilMatrix; it is the same on
+    all processes. The band is filled on the host and copied to the data of the factor
+    (active backend) in one step.
 
     Parameters
     ----------
@@ -2907,30 +2907,26 @@ def _process_local_matrix_1d(
     """
     n = coeff_space.npts[d]
     p = coeff_space.pads[d]
-    s = coeff_space.starts[d]
-    e = coeff_space.ends[d]
 
-    cart_1d = CartDecomposition(domain_decomposition, [n], [[s]], [[e]], [p], [1])
+    cart_1d = CartDecomposition(domain_decomposition, [n], [[0]], [[n - 1]], [p], [1])
     V_local = StencilVectorSpace(cart_1d)
     M_local = StencilMatrix(V_local, V_local)
     M_arr = xp.to_numpy(M_arr)
 
-    # copy the rows owned by this process: entry (i, j) is stored at row i - s + p and diagonal
-    # index k + p with the offset k = j - i; in periodic directions k is taken nearest to 0
-    # (in [-n/2, n/2)), so that the main diagonal is at k = 0 also if 2p + 1 > n
+    # entry (i, j) is stored at row i + p and diagonal index k + p with the offset k = j - i;
+    # in periodic directions k is taken nearest to 0 (in [-n/2, n/2)), so that the main
+    # diagonal is at k = 0 also if 2p + 1 > n
     rows, cols = np.nonzero(M_arr)
-    on_process = (rows >= s) & (rows <= e)
-    rows, cols = rows[on_process], cols[on_process]
     k = cols - rows
     if coeff_space.periods[d]:
         k = (k + n // 2) % n - n // 2
     assert np.all(np.abs(k) <= p), "Entries outside the band of the stencil matrix."
     data = np.zeros(M_local._data.shape, dtype=M_local._data.dtype)
-    data[rows - s + p, k + p] = M_arr[rows, cols]
+    data[rows + p, k + p] = M_arr[rows, cols]
     M_local._data[...] = xp.asarray(data)
 
     # check if stencil matrix was built correctly
-    assert np.allclose(xp.to_numpy(M_local.toarray())[s : e + 1], M_arr[s : e + 1])
+    assert np.allclose(xp.to_numpy(M_local.toarray()), M_arr)
 
     return M_local
 
@@ -2973,7 +2969,7 @@ def _kronecker_approximation(
     for c, femspace_c in enumerate(femspaces):
         coeff_space = femspace.coeff_space if is_scalar else femspace.coeff_space[c]
 
-        # 1d mass matrices (process-local) and solvers in each direction
+        # 1d mass matrices (global factors) and solvers in each direction
         matrixcells = []
         solvercells = []
         for d in range(n_dims):
@@ -2986,7 +2982,7 @@ def _kronecker_approximation(
             # the dense 1d matrix and the 1d solver are host setup data on every backend
             M_arr = xp.to_numpy(M.toarray())
             solvercells.append(_solver_1d(M, M_arr))
-            matrixcells.append(_process_local_matrix_1d(M_arr, femspace_c.coeff_space, d, domain_decomposition))
+            matrixcells.append(_kronecker_factor_1d(M_arr, femspace_c.coeff_space, d, domain_decomposition))
 
         matrixblocks.append(KroneckerStencilMatrix(coeff_space, coeff_space, *matrixcells))
         solverblocks.append(KroneckerLinearSolver(coeff_space, coeff_space, solvercells))
@@ -3263,7 +3259,7 @@ def _kronecker_sum(
 ) -> LinearOperator:
     """
     The operator :math:`\\sum_d M_1 \\otimes \\dots \\otimes S_d \\otimes \\dots \\otimes M_3 + \\sigma M_1 \\otimes M_2 \\otimes M_3
-    + \\sum_t c_t F_{t,1} \\otimes F_{t,2} \\otimes F_{t,3}` as sum of KroneckerStencilMatrix (process-local
+    + \\sum_t c_t F_{t,1} \\otimes F_{t,2} \\otimes F_{t,3}` as sum of KroneckerStencilMatrix (global
     1d factors; directions with ``S_d = None`` have no term; factors ``F = None`` stand for ``M_d``).
     """
     terms = []
@@ -3583,7 +3579,7 @@ class FFTSolver(BandedSolver):
         from scipy.linalg import solve_circulant  # deferred: scipy.linalg is slow to import
 
         self._space = np.ndarray
-        # copy: circmat is still used by the caller (e.g. for the process-local stencil matrix)
+        # copy: circmat is still used by the caller (e.g. for the Kronecker factor)
         self._column = np.array(circmat[:, 0], copy=True)
 
         # stabilize a singular matrix once, here, so that all solves use the same matrix
