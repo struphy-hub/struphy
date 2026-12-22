@@ -41,7 +41,7 @@ def test_damped_sound_wave(mpi_out_folder: str, nx: int, plot_pts: int, do_plot:
     # environment options
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "ViscousEulerSPH")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="damped_soundwave_1d")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "damped_soundwave_1d"))
 
     # time stepping: Tend covers ~10 oscillation periods (T=r1/c_s=1 for mode l=1)
     mu = 0.01
@@ -246,7 +246,7 @@ def test_velocity_diffusion(mpi_out_folder: str, nx: int, plot_pts: int, n0: flo
     # environment options
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "ViscousEulerSPH")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder=f"velocity_diffusion_n{n0}")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, f"velocity_diffusion_n{n0}"))
 
     # time stepping
     time_opts = Time(dt=0.0025, Tend=0.1, split_algo="Strang")
@@ -470,7 +470,7 @@ def test_hagen_poiseuille(mpi_out_folder: str, nx: int, plot_pts: int, do_plot: 
     # environment options
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "ViscousEulerSPH")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="hagen_poiseuille")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "hagen_poiseuille"))
 
     # physical parameters
     mu = 0.1  # dynamic viscosity
@@ -731,7 +731,7 @@ def test_dam_break(mpi_out_folder: str, nx: int, plot_pts: int, do_plot: bool = 
     # environment options
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "ViscousEulerSPH")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="dam_break")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "dam_break"))
 
     # physical parameters
     # isothermal coefficient (= c_s^2); controls fluid stiffness. This is a robustness test only: with

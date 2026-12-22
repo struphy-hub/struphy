@@ -43,7 +43,7 @@ def test_standing_sound_wave(mpi_out_folder: str):
     period = 1.0 / np.sqrt(RHO0)
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=mpi_out_folder, sim_folder="sound_wave"),
+        env=EnvironmentOptions(path_out=os.path.join(mpi_out_folder, "sound_wave")),
         time_opts=Time(dt=period / 50, Tend=period),
         domain=domains.Cuboid(),
         grid=grids.TensorProductGrid(num_elements=(32, 1, 1)),

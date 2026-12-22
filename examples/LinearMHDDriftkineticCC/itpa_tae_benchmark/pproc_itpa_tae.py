@@ -49,7 +49,7 @@ def configure(params):
     """Use the flags of the params file ``params`` (a module, see pproc_itpa_tae_B0.py and pproc_itpa_tae_Bmax.py)."""
     global args, parser, DEFAULT_OUTPUT
     args, parser = params.args, params.parser
-    DEFAULT_OUTPUT = Path(args.out_folder) / args.sim_folder
+    DEFAULT_OUTPUT = Path(args.path_out)
 
 
 # standard plots: (key, label, species, variable, vector) per field

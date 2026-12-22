@@ -36,7 +36,7 @@ of the studies repository first; `studies/2026-11-lowmode-tae-shear-alfven/` of 
 
 ## 2. Runs and post-processing
 
-- One output folder per run (`--sim-folder <name>`); names are short and say what changes (`base`, `r32`, `polar`,
+- One output folder per run (`--path-out <name>`); names are short and say what changes (`base`, `r32`, `polar`,
   `hdiv_24x88x8`). Keep the folders: `study.py create` reads them.
 - Post-process every run with the same script, writing figures and videos into `<run>/results/` (the folder
   `study.py create` collects): the standard snapshots, the energies, the analysis of the study, and video frames,
@@ -69,8 +69,8 @@ later, save the texts of `study.yaml` first and merge them into the new one. Rep
 `python tools/study.py thumbnail <slug> <image>` (no `--force` needed).
 
 Make the scripts in `params/` portable: `python` from PATH, paths relative to the script folder, no paths of your
-machine. The run commands in `study.yaml` are run in `params/` (`mpirun -n 4 python params_x.py --sim-folder base
-...`), without `--out-folder` to local paths.
+machine. The run commands in `study.yaml` are run in `params/` (`mpirun -n 4 python params_x.py --path-out base
+...`), with relative `--path-out` only (no absolute paths of your machine).
 
 ## 4. Fill in study.yaml
 

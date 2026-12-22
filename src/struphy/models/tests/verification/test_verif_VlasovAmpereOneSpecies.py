@@ -41,7 +41,7 @@ def test_weak_Landau(mpi_out_folder: str, do_plot: bool = False, exit_before_run
     # environment options
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "VlasovAmpereOneSpecies")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="weak_Landau")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "weak_Landau"))
 
     # time stepping
     time_opts = Time(dt=0.05, Tend=15)
@@ -194,7 +194,7 @@ def test_energy_conservation(mpi_out_folder: str, control_variate: bool, nclones
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "VlasovAmpereOneSpecies")
     env = EnvironmentOptions(
-        out_folders=out_folders, sim_folder=f"energy_conservation_cv_{control_variate}", num_clones=nclones
+        path_out=os.path.join(out_folders, f"energy_conservation_cv_{control_variate}"), num_clones=nclones
     )
 
     time_opts = Time(dt=0.1, Tend=0.3)
@@ -274,7 +274,7 @@ def test_initial_poisson_full_f(mpi_out_folder: str, nclones: int):
 
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "VlasovAmpereOneSpecies")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="initial_poisson_full_f", num_clones=nclones)
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "initial_poisson_full_f"), num_clones=nclones)
 
     model.kinetic_ions.set_markers(
         loading_params=LoadingParameters(ppc=200, seed=1234),
@@ -323,7 +323,7 @@ def test_initial_poisson_full_f_noise(
 
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "VlasovAmpereOneSpecies")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="initial_poisson_full_f_noise")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "initial_poisson_full_f_noise"))
 
     r1, amp = 12.56, 1e-2
     k = 2 * xp.pi / r1

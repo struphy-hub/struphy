@@ -3,6 +3,7 @@ equilibria of a sheared and a homogeneous slab: allocation of the ideal models, 
 coefficient diagnostics, and the frequency of a standing wave."""
 
 import functools
+import os
 
 import cunumpy as xp
 from maybempi import MPI
@@ -151,7 +152,7 @@ def allocate_ideal(
 
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder=name),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, name)),
         time_opts=Time(dt=dt, Tend=dt),
         domain=domain,
         equil=equil,

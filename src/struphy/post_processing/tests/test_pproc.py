@@ -1,4 +1,5 @@
 import logging
+import os
 from pathlib import Path
 
 import numpy as np
@@ -115,7 +116,7 @@ def test_pproc_polar(tmp_path):
         model=model,
         params_path=__file__,
         # the same output folder on all processes
-        env=EnvironmentOptions(out_folders=MPI.COMM_WORLD.bcast(str(tmp_path), root=0), sim_folder="sim_polar"),
+        env=EnvironmentOptions(path_out=os.path.join(MPI.COMM_WORLD.bcast(str(tmp_path), root=0), "sim_polar")),
         time_opts=Time(),
         domain=domain,
         grid=grids.TensorProductGrid(num_elements=num_elements),

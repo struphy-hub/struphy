@@ -444,9 +444,7 @@ def test_projectors(num_elements, degree, bcs, poloidal_solver):
 
         # 2D x 1D Kronecker operators: P * I * E^T and its transpose
         Pd, Eb, B = P.dofs_extraction_op, P.base_extraction_op, P.boundary_op
-        if poloidal_solver == "schur":
-            # (the operators do not depend on the poloidal solver; the Kronecker dot product is slow)
-            assert _rel_err(P.I.dot(x), Pd.dot(P.projector_tensor.imat_kronecker.dot(Eb.T.dot(x)))) < 1e-12, form
+        assert _rel_err(P.I.dot(x), Pd.dot(P.projector_tensor.imat_kronecker.dot(Eb.T.dot(x)))) < 1e-12, form
         assert xp.isclose(P.IT.dot(x).dot(y), x.dot(P.I.dot(y)), rtol=1e-12), form
         assert xp.isclose(P.I0T.dot(x).dot(y), x.dot(P.I0.dot(y)), rtol=1e-12), form
         assert _rel_err(P.I0.dot(x), B.dot(P.I.dot(B.dot(x)))) < 1e-12, form

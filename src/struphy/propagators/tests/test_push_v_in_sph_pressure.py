@@ -30,7 +30,7 @@ def _setup(mpi_out_folder, name, thermodynamics, gamma, rho0, amp, kernel="gauss
     n = rho sqrt(g). On the Colella mapping with Lx = Ly = 1, sqrt(g) = 1 + 2 pi alpha sin(2 pi (eta1 + eta2)),
     so n = rho0 (1 + ModesSin(ls=1, ms=1, amp=2 pi alpha)) is the uniform physical density rho0.
     """
-    env = EnvironmentOptions(out_folders=os.path.join(mpi_out_folder, "EulerSPH"), sim_folder=name)
+    env = EnvironmentOptions(path_out=os.path.join(mpi_out_folder, "EulerSPH", name))
     time_opts = Time(dt=1e-3, Tend=1e-3)
     alpha = 0.1
     domain = domains.Colella(Lx=1.0, Ly=1.0, alpha=alpha, Lz=1.0)

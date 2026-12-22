@@ -21,7 +21,7 @@ from struphy import Output
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from params_Rwave_resonance import args, k, parser  # noqa: E402
 
-DEFAULT_OUTPUT = Path(args.out_folder) / args.sim_folder
+DEFAULT_OUTPUT = Path(args.path_out)
 
 TITLE = "pressure coupling"
 

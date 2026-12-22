@@ -94,8 +94,7 @@ This affects runtime behavior and output organization, not the physics:
     from struphy import EnvironmentOptions, Simulation
 
     env = EnvironmentOptions(
-        out_folders="./runs",
-        sim_folder="vm1s_scan_A",
+        path_out="runs/vm1s_scan_A",
         restart=False,
         save_step=5,
         sort_step=20,
@@ -104,7 +103,10 @@ This affects runtime behavior and output organization, not the physics:
 
     sim = Simulation(model=model, env=env)
 
-Tip: keep one ``sim_folder`` per parameter set to make post-processing and
+``path_out`` is the output folder of the run; a relative path is resolved against the current
+working directory when the options are created.
+
+Tip: keep one output folder per parameter set to make post-processing and
 comparisons reproducible.
 
 

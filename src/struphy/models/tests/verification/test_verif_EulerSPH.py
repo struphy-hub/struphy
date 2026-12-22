@@ -41,7 +41,7 @@ def test_soundwave_1d(mpi_out_folder: str, nx: int, plot_pts: int, do_plot: bool
     # environment options
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "EulerSPH")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="soundwave_1d")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "soundwave_1d"))
 
     # time stepping
     time_opts = Time(dt=0.03125, Tend=2.5, split_algo="Strang")

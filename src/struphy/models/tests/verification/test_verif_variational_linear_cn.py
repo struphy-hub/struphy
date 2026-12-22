@@ -18,6 +18,7 @@ same variables:
 """
 
 import logging
+import os
 
 import cunumpy as xp
 import numpy as np
@@ -272,7 +273,7 @@ def test_no_wall_mode(mpi_out_folder: str):
     props.variat_lin_sound.options = props.variat_lin_sound.Options(gamma=GAMMA, weights="midpoint", solver_params=lin)
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=mpi_out_folder, sim_folder="wall"),
+        env=EnvironmentOptions(path_out=os.path.join(mpi_out_folder, "wall")),
         time_opts=Time(dt=dt, Tend=dt),
         domain=domains.HollowCylinder(a1=0.2, a2=1.0, Lz=2 * np.pi * R0),
         equil=equils.ScrewPinch(a=1.0, R0=R0, B0=1.0, q0=1.25, q1=2.25, n1=0.0, n2=0.0, na=1.0, beta=0.1, p0=0.1),
