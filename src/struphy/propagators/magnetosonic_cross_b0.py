@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.feec.utilities import LocalRotationMatrix
@@ -169,7 +168,6 @@ class MagnetosonicCrossB0(Propagator):
 
     @profile
     def allocate(self):
-        self._info = self.options.solver_params.info
 
         div, M3 = self.derham.div, self.mass_ops.M3
         T2 = self.basis_ops.T2
@@ -294,10 +292,9 @@ class MagnetosonicCrossB0(Propagator):
 
         diffs = self.update_feec_variables(n=nn1, u=un1, p=pn1)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for MagnetosonicCrossB0: {info['success']}")
-            logger.info(f"Iterations for MagnetosonicCrossB0: {info['niter']}")
-            logger.info(f"Maxdiff n3 for MagnetosonicCrossB0: {diffs['n']}")
-            logger.info(f"Maxdiff up for MagnetosonicCrossB0: {diffs['u']}")
-            logger.info(f"Maxdiff p3 for MagnetosonicCrossB0: {diffs['p']}")
-            logger.info("")
+        logger.debug(f"Status     for MagnetosonicCrossB0: {info['success']}")
+        logger.debug(f"Iterations for MagnetosonicCrossB0: {info['niter']}")
+        logger.debug(f"Maxdiff n3 for MagnetosonicCrossB0: {diffs['n']}")
+        logger.debug(f"Maxdiff up for MagnetosonicCrossB0: {diffs['u']}")
+        logger.debug(f"Maxdiff p3 for MagnetosonicCrossB0: {diffs['p']}")
+        logger.debug("")

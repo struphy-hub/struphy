@@ -235,7 +235,6 @@ class VariationalSoundEvolve(Propagator):
         self._u2 = None if self.u2 is None else self.u2.spline.vector
         self._qt3 = None if self.qt3 is None else self.qt3.spline.vector
         self._rank = self.derham.comm.Get_rank() if self.derham.comm is not None else 0
-        self._info = self._nonlin_solver.info and (self.rank == 0)
 
         # assembly of WMMnew happens in VariationalDensityEvolve
         self._Mrho = self.mass_ops.WMMnew
@@ -272,9 +271,7 @@ class VariationalSoundEvolve(Propagator):
         if self._nonlin_solver.type != "Picard":
             raise ValueError("Only the Picard solver is implemented for VariationalSoundEvolve")
 
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalSoundEvolve")
+        logger.debug("Newton iteration in VariationalSoundEvolve")
 
         un = self.variables.u.spline.vector
         qn = self.variables.q.spline.vector
@@ -313,8 +310,7 @@ class VariationalSoundEvolve(Propagator):
             mn_diff += advection
 
             stop = conv.stop(self._get_error(mn_diff, qn_diff), it)
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
             if stop:
                 break
 
@@ -323,8 +319,7 @@ class VariationalSoundEvolve(Propagator):
             self._tmp_f[0] = mn_diff
             self._tmp_f[1] = qn_diff
             incr = dot_normalized(self._inv_Jacobian, self._tmp_f, self._tmp_incr)
-            if self._info:
-                logger.info(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
+            logger.debug(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
             un1 -= incr[0]
             qn1 -= incr[1]
             mn1 = self._Mrho.dot(un1, out=self._tmp_mn1)
@@ -385,7 +380,7 @@ class VariationalSoundEvolve(Propagator):
 
         # inverse mass matrix for the error norm
         self.pc_Mv = preconditioner.MassMatrixPreconditioner(self.mass_ops.Mv, dim_reduce=None)
-        self._inv_Mv = inverse(self.mass_ops.Mv, "pcg", pc=self.pc_Mv, tol=1e-10, maxiter=1000, verbose=False)
+        self._inv_Mv = inverse(self.mass_ops.Mv, "pcg", pc=self.pc_Mv, tol=1e-10, maxiter=1000)
 
         if self._model in ("linear_q", "perturbative_q"):
             self._transop_q0 = Pressure_transport_operator(
@@ -421,7 +416,6 @@ class VariationalSoundEvolve(Propagator):
             pc=self._Mrho_pc,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 

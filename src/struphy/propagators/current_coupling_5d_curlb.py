@@ -4,7 +4,6 @@ import logging
 from dataclasses import dataclass
 
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.io.options import LiteralOptions, OptionsBase
@@ -409,8 +408,7 @@ class CurrentCoupling5DCurlb(Propagator):
         if self.variables.energetic_ions.species.weights_params.control_variate:
             self.variables.energetic_ions.particles.update_weights()
 
-        if self.options.solver_params.info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for CurrentCoupling5DCurlb: {info['success']}")
-            logger.info(f"Iterations for CurrentCoupling5DCurlb: {info['niter']}")
-            logger.info(f"Maxdiff up for CurrentCoupling5DCurlb: {diffs['u']}")
-            logger.info("")
+        logger.debug(f"Status     for CurrentCoupling5DCurlb: {info['success']}")
+        logger.debug(f"Iterations for CurrentCoupling5DCurlb: {info['niter']}")
+        logger.debug(f"Maxdiff up for CurrentCoupling5DCurlb: {diffs['u']}")
+        logger.debug("")

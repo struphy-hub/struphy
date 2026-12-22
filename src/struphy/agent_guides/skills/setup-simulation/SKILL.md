@@ -168,5 +168,10 @@ Lists of what is available, with parameters, under https://struphy-hub.github.io
   equilibrium, so markers and background are Maxwellian in `v_perp` everywhere. Pass a number (or a
   callable of logical positions of shape `(3, N)`) only for a deliberately constant field strength, and
   then use the same value in both, otherwise the weights `f_init/s0` depend on `mu`.
+- Solver iterations are logged, not printed: run with `Simulation(..., logging_level=logging.DEBUG)` (or
+  `from struphy import set_logging_level; set_logging_level(logging.DEBUG)`) to see them. The propagators then log
+  per-step solver statistics (e.g. `Iterations for ShearAlfven: 14`) and the feectools solvers the residual of every
+  iteration; `set_logging_level(logging.DEBUG, feectools_level=logging.WARNING)` keeps only the per-step statistics.
+  A linear solve that does not converge logs a WARNING at any level. `SolverParameters` has no `info`/`verbose`.
 - Keep `sim.run()` behind `if __name__ == "__main__":` to avoid starting a run on
   import. Post-processing scripts should open the saved output folder directly.

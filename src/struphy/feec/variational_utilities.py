@@ -2655,7 +2655,6 @@ class H1vecMassMatrix_density:
         pc_type="MassMatrixPreconditioner",
         tol=1e-16,
         maxiter=500,
-        verbose=False,
     ):
         """Inverse the  weighted mass matrix"""
         if pc_type is None:
@@ -2674,7 +2673,6 @@ class H1vecMassMatrix_density:
             pc=self._pc,
             tol=tol,
             maxiter=maxiter,
-            verbose=verbose,
             recycle=True,
         )
 
@@ -3040,9 +3038,8 @@ def project_div_free_velocity(
         pc=preconditioner.MassMatrixPreconditioner(Mv),
         tol=inner_tol * norm_inner_rhs,
         maxiter=1000,
-        verbose=False,
     )
-    schur_inv = inverse(G @ Mv_inv @ GT, "cg", tol=tol * norm_rhs, maxiter=maxiter, verbose=False)
+    schur_inv = inverse(G @ Mv_inv @ GT, "cg", tol=tol * norm_rhs, maxiter=maxiter)
 
     lam = schur_inv.dot(div_u)
     delta = Mv_inv.dot(GT.dot(lam))

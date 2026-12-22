@@ -241,7 +241,7 @@ precond_params = {}
 if args.splines == "polar" and precond in ("PolarMassMatrixPreconditioner", "StiffnessPreconditioner"):
     precond_params["poloidal_solver"] = args.poloidal_solver
 
-solver_params = SolverParameters(tol=1e-8, maxiter=3000, info=True, recycle=False)
+solver_params = SolverParameters(tol=1e-8, maxiter=3000, recycle=False)
 model.propagators.gyrokinetic_poisson.options = model.propagators.gyrokinetic_poisson.Options(
     which_geometry="cylindrical",
     solver="pcg",

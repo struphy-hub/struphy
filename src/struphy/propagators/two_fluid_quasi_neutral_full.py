@@ -7,7 +7,6 @@ from feectools.api.essential_bc import apply_essential_bc_stencil
 from feectools.linalg.basic import IdentityOperator
 from feectools.linalg.block import BlockLinearOperator, BlockVector, BlockVectorSpace
 from feectools.linalg.solvers import inverse
-from maybempi import MPI
 
 from struphy.feec.basis_projection_ops import BasisProjectionOperators
 from struphy.feec.mass import L2Projector, WeightedMassOperators
@@ -218,7 +217,6 @@ class TwoFluidQuasiNeutralFull(Propagator):
 
     def allocate(self):
 
-        self._rank = self.derham.comm.Get_rank() if self.derham.comm is not None else 0
         self._dt = None
 
         # ---- v0 de Rham complex (from derham.derham_v0) ----------------------
@@ -312,7 +310,6 @@ class TwoFluidQuasiNeutralFull(Propagator):
                 recycle=self.options.solver_params.recycle,
                 tol=self.options.solver_params.tol,
                 maxiter=self.options.solver_params.maxiter,
-                verbose=self.options.solver_params.verbose,
             )
         else:
             self._Minv = inverse(
@@ -321,7 +318,6 @@ class TwoFluidQuasiNeutralFull(Propagator):
                 recycle=self.options.solver_params.recycle,
                 tol=self.options.solver_params.tol,
                 maxiter=self.options.solver_params.maxiter,
-                verbose=self.options.solver_params.verbose,
             )
 
         # ---- projector -------------------------------------------------------
@@ -461,8 +457,5 @@ class TwoFluidQuasiNeutralFull(Propagator):
         # --- update FEEC variables ---
         max_diffs = self.update_feec_variables(u=self._u.vector, ue=self._ue.vector, phi=self._phi.vector)
 
-        if self.options.solver_params.info and self._rank == 0:
-            logger.info(f"Status: {info['success']}, Iterations: {info['niter']}")
-            logger.info(f"Max diffs: {max_diffs}")
-            logger.info(f"Status: {info['success']}, Iterations: {info['niter']}")
-            logger.info(f"Max diffs: {max_diffs}")
+        logger.debug(f"Status: {info['success']}, Iterations: {info['niter']}")
+        logger.debug(f"Max diffs: {max_diffs}")

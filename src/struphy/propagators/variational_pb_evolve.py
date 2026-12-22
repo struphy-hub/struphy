@@ -8,7 +8,6 @@ from feectools.linalg.basic import IdentityOperator, ScaledLinearOperator
 from feectools.linalg.block import BlockLinearOperator, BlockVectorSpace
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.feec.mass import L2Projector
@@ -393,8 +392,6 @@ class VariationalPBEvolve(Propagator):
         else:
             self._bt2 = self.bt2.spline.vector
 
-        self._info = self._nonlin_solver.info and (MPI.COMM_WORLD.Get_rank() == 0)
-
         self._u_space = self.variables.u.space
         self._u_form = self.derham.space_to_form[self._u_space]
         if self._u_space == "Hdiv":
@@ -492,9 +489,7 @@ class VariationalPBEvolve(Propagator):
     def __call_picard(self, dt):
         """Solve the non linear system for updating the variables using Newton iteration method"""
         # In fact it is linear due to the explicit update, only one iteration will be done at each time step
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalPBEvolve")
+        logger.debug("Newton iteration in VariationalPBEvolve")
 
         un = self.variables.u.spline.vector
         pn = self.variables.p.spline.vector
@@ -660,8 +655,7 @@ class VariationalPBEvolve(Propagator):
                 err = max(err, self.mass_ops.M3.dot_inner(dp, dp))
             stop = conv.stop(err, it)
 
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
 
             if stop:
                 break
@@ -675,8 +669,7 @@ class VariationalPBEvolve(Propagator):
 
             # normalized right-hand side: the tolerance of the linear solver is relative to the residual
             incr = dot_normalized(self._inv_Jacobian, self._tmp_f, self._tmp_incr)
-            if self._info:
-                logger.info(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
+            logger.debug(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
             un1 -= incr[0]
             bn1 -= incr[1]
 
@@ -752,7 +745,6 @@ class VariationalPBEvolve(Propagator):
             pc=self.pc_Mv,
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
         )
 
         self._I2 = IdentityOperator(self.derham.V2pol)
@@ -844,7 +836,6 @@ class VariationalPBEvolve(Propagator):
             pc=self._Mrho_pc,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 

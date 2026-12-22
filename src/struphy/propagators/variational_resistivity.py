@@ -6,7 +6,6 @@ from typing import Literal
 import cunumpy as xp
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.feec.mass import L2Projector
@@ -212,8 +211,6 @@ class VariationalResistivity(Propagator):
         self._fast = self.options.fast
         self._linearize_current = self.options.linearize_current
 
-        self._info = self._nonlin_solver.info and (MPI.COMM_WORLD.Get_rank() == 0)
-
         # Femfields for the projector
         self.rhof = self.derham.create_spline_function("rhof", "L2")
         self.sf = self.derham.create_spline_function("sf", "L2")
@@ -272,9 +269,7 @@ class VariationalResistivity(Propagator):
             self.update_feec_variables(s=sn, b=bn)
             return
 
-        if self._info:
-            logger.info("")
-            logger.info("Computing the dissipation in VariationalResistivity")
+        logger.debug("Computing the dissipation in VariationalResistivity")
 
         total_resistivity = self._update_artificial_resistivity(bn, dt)
 
@@ -294,8 +289,7 @@ class VariationalResistivity(Propagator):
             )
         else:
             bn1 = dot_normalized(self.evol_op, bn, self._tmp_bn1)
-        if self._info:
-            logger.info(f"information on the linear solver : {self.inv_lop._info}")
+        logger.debug(f"information on the linear solver : {self.inv_lop._info}")
 
         if self._model == "linear_p":
             # the dissipated magnetic energy goes into the auxiliary pressure
@@ -428,8 +422,7 @@ class VariationalResistivity(Propagator):
             # at least one iteration
             stop = conv.stop(self._get_error_newton(self.tot_rhs), it, min_iter=1)
 
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
 
             if stop:
                 break
@@ -462,8 +455,7 @@ class VariationalResistivity(Propagator):
             # normalized right-hand side: the tolerance of the linear solver is relative to the residual
             incr = dot_normalized(self.inv_jac, self.tot_rhs, self._tmp_sn_incr)
 
-            if self._info:
-                logger.info(f"information on the linear solver : {self.inv_jac._info}")
+            logger.debug(f"information on the linear solver : {self.inv_jac._info}")
 
             if self._model in ["perturbative_q", "linear_q"]:
                 pt3_vec = self.pt3.spline.vector
@@ -574,7 +566,6 @@ class VariationalResistivity(Propagator):
             pc=pc_M1,
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
         )
 
         pc_M3 = preconditioner.MassMatrixPreconditioner(
@@ -587,7 +578,6 @@ class VariationalResistivity(Propagator):
             pc=pc_M3,
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
         )
 
         M2 = self.mass_ops.M2
@@ -612,7 +602,6 @@ class VariationalResistivity(Propagator):
             pc=self.pc_jac,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=False,
             recycle=True,
         )
 
@@ -642,7 +631,6 @@ class VariationalResistivity(Propagator):
             pc=self.pc,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=False,
             recycle=True,
         )
 

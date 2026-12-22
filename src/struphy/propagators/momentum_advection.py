@@ -219,7 +219,6 @@ class MomentumAdvection(Propagator):
             pc=pc,
             tol=self.options.solver_params.tol,
             maxiter=self.options.solver_params.maxiter,
-            verbose=self.options.solver_params.verbose,
         )
 
         # temporaries
@@ -326,7 +325,6 @@ class MomentumAdvection(Propagator):
 
         diffs = self.update_feec_variables(n=n1, u=u1)
 
-        if self.options.nonlin_solver.info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Picard iterations for MomentumAdvection: {it + 1}")
-            logger.info(f"Maxdiff n3 for MomentumAdvection: {diffs['n']}")
-            logger.info(f"Maxdiff u2 for MomentumAdvection: {diffs['u']}")
+        logger.debug(f"Picard iterations for MomentumAdvection: {it + 1}")
+        logger.debug(f"Maxdiff n3 for MomentumAdvection: {diffs['n']}")
+        logger.debug(f"Maxdiff u2 for MomentumAdvection: {diffs['u']}")

@@ -744,8 +744,6 @@ class DriftKineticMaxwellCoupling(Propagator):
                 f"lam**2={self._lam2}, chi={self._chi}, alpha_par={self.options.alpha_par}."
             )
 
-        self._info = self.options.solver_params.info
-
         # magnetic field: B* (2-form) and B*_parallel with the total field B0 + b (b frozen in a step)
         self._b2_eq = self.projected_equil.tp.b2
         self._b2 = self._b2_eq.space.zeros()
@@ -963,7 +961,6 @@ class DriftKineticMaxwellCoupling(Propagator):
 
         # solver kwargs (the Schur operator and its solver are built in prepare_time_step)
         kwargs = self.options.solver_params.__dict__.copy()
-        kwargs.pop("info")
         self._solver_kwargs = kwargs
         self._solver = None
         self._schur_dt = None
@@ -1556,11 +1553,10 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._update_weights()
         e_new = self._set_e_from_phi(phi_new, self._e_new)
         diffs = self.update_feec_variables(e=e_new, phi=phi_new)
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for DriftKineticMaxwellCoupling: {info['success']}")
-            logger.info(f"Iterations for DriftKineticMaxwellCoupling: {info['niter']}")
-            logger.info(f"Maxdiff phi for DriftKineticMaxwellCoupling: {diffs['phi']}")
-            logger.info("")
+        logger.debug(f"Status     for DriftKineticMaxwellCoupling: {info['success']}")
+        logger.debug(f"Iterations for DriftKineticMaxwellCoupling: {info['niter']}")
+        logger.debug(f"Maxdiff phi for DriftKineticMaxwellCoupling: {diffs['phi']}")
+        logger.debug("")
 
     def _update_weights(self):
         """Control variate: update the weights of all species that have one."""
@@ -1583,12 +1579,11 @@ class DriftKineticMaxwellCoupling(Propagator):
             e_new, b_new, info = self._explicit_step(dt)
             self._update_weights()
             diffs = self.update_feec_variables(e=e_new, b=b_new)
-            if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-                logger.info(f"Status     for DriftKineticMaxwellCoupling: {info['success']}")
-                logger.info(f"Iterations for DriftKineticMaxwellCoupling: {info['niter']}")
-                logger.info(f"Maxdiff e  for DriftKineticMaxwellCoupling: {diffs['e']}")
-                logger.info(f"Maxdiff b  for DriftKineticMaxwellCoupling: {diffs['b']}")
-                logger.info("")
+            logger.debug(f"Status     for DriftKineticMaxwellCoupling: {info['success']}")
+            logger.debug(f"Iterations for DriftKineticMaxwellCoupling: {info['niter']}")
+            logger.debug(f"Maxdiff e  for DriftKineticMaxwellCoupling: {diffs['e']}")
+            logger.debug(f"Maxdiff b  for DriftKineticMaxwellCoupling: {diffs['b']}")
+            logger.debug("")
             return
 
         # mid-point field
@@ -1614,9 +1609,8 @@ class DriftKineticMaxwellCoupling(Propagator):
         # write new coeffs into self.variables
         diffs = self.update_feec_variables(e=e_new, b=b_new)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for DriftKineticMaxwellCoupling: {info['success']}")
-            logger.info(f"Iterations for DriftKineticMaxwellCoupling: {info['niter']}")
-            logger.info(f"Maxdiff e  for DriftKineticMaxwellCoupling: {diffs['e']}")
-            logger.info(f"Maxdiff b  for DriftKineticMaxwellCoupling: {diffs['b']}")
-            logger.info("")
+        logger.debug(f"Status     for DriftKineticMaxwellCoupling: {info['success']}")
+        logger.debug(f"Iterations for DriftKineticMaxwellCoupling: {info['niter']}")
+        logger.debug(f"Maxdiff e  for DriftKineticMaxwellCoupling: {diffs['e']}")
+        logger.debug(f"Maxdiff b  for DriftKineticMaxwellCoupling: {diffs['b']}")
+        logger.debug("")

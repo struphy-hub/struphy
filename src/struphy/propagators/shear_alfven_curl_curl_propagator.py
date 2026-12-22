@@ -5,7 +5,6 @@ from typing import Literal
 from feectools.linalg.block import BlockVector
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 from scope_profiler import ProfileManager
 
 from struphy.feec import preconditioner
@@ -296,7 +295,6 @@ class ShearAlfvenCurlCurlPropagator(Propagator):
             pc=pc,
             tol=self.options.solver_params_M2n.tol,
             maxiter=self.options.solver_params_M2n.maxiter,
-            verbose=self.options.solver_params_M2n.verbose,
         )
 
         # preconditioner of the mass matrix M1 (Hiptmair-Xu depends on dt and is built in __call__)
@@ -308,8 +306,6 @@ class ShearAlfvenCurlCurlPropagator(Propagator):
             pc = pc_class(_M1)
 
         if self.options.algo == "implicit":
-            self._info = self.options.solver_params.info
-
             # define block matrix [[A B], [C I]] (without time step size dt in the diagonals), x = b, y = u
             self._B = 1 / 2 * curl.T @ _M2B
             self._C = 1 / 2 * M2n_inv @ _M2B @ curl
@@ -336,8 +332,6 @@ class ShearAlfvenCurlCurlPropagator(Propagator):
             self._byn = self._B.codomain.zeros()
 
         else:
-            self._info = False
-
             # define vector field
             M1_inv = inverse(
                 _M1,
@@ -345,7 +339,6 @@ class ShearAlfvenCurlCurlPropagator(Propagator):
                 pc=pc,
                 tol=self.options.solver_params.tol,
                 maxiter=self.options.solver_params.maxiter,
-                verbose=self.options.solver_params.verbose,
             )
             _f1 = M2n_inv @ _M2B @ curl
             _f2 = M1_inv @ curl.T @ _M2B
@@ -471,9 +464,8 @@ class ShearAlfvenCurlCurlPropagator(Propagator):
         else:
             self._ode_solver(0.0, dt)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for ShearAlfvenCurlCurlPropagator: {info['success']}")
-            logger.info(f"Iterations for ShearAlfvenCurlCurlPropagator: {info['niter']}")
-            logger.info(f"Maxdiff up for ShearAlfvenCurlCurlPropagator: {diffs['u']}")
-            logger.info(f"Maxdiff b1 for ShearAlfvenCurlCurlPropagator: {diffs['b']}")
-            logger.info("")
+        logger.debug(f"Status     for ShearAlfvenCurlCurlPropagator: {info['success']}")
+        logger.debug(f"Iterations for ShearAlfvenCurlCurlPropagator: {info['niter']}")
+        logger.debug(f"Maxdiff up for ShearAlfvenCurlCurlPropagator: {diffs['u']}")
+        logger.debug(f"Maxdiff b1 for ShearAlfvenCurlCurlPropagator: {diffs['b']}")
+        logger.debug("")

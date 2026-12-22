@@ -635,7 +635,6 @@ class DriftKineticParallelImplicit(Propagator):
         self._tmp = v0.zeros()
         self._phi_new = v0.zeros()
         self._a_new = v0.zeros()
-        self._info = opts.solver_params.info
         self._last_info = {}
 
     def _check_marker_bcs(self, species):
@@ -766,18 +765,19 @@ class DriftKineticParallelImplicit(Propagator):
                 self.mass_ops, "grad", sigma=1e-4, mid=self._pol * self._qn_mid
             )
             # inner pcg solves (feectools): M0_n0, and the Schur complement (matrix-free, for the dt of the current
-            # step) preconditioned by the stiffness preconditioner of Q without the constants
+            # step) preconditioned by the stiffness preconditioner of Q without the constants; inexact by design
+            # (preconditioner), so no warning if not converged (warn=False; counted in inner_not_converged)
             v0 = self._v0
             # (maxiter of feectools pcg includes the initial residual: + 1 for 200 cg updates)
-            self._inv_m0n = inverse(self._m0n, "pcg", pc=self._pc_m0n, maxiter=201)
+            self._inv_m0n = inverse(self._m0n, "pcg", pc=self._pc_m0n, maxiter=201, warn=False)
             schur_op = MatrixFreeLinearOperator(v0, v0, dot=lambda u, *, out=None: self._schur_dot(u, out, self._pc_dt))
             pc_q_op = MatrixFreeLinearOperator(v0, v0, dot=lambda r, *, out=None: self._pc_q_solve(r, out))
-            self._inv_schur = inverse(schur_op, "pcg", pc=pc_q_op)
+            self._inv_schur = inverse(schur_op, "pcg", pc=pc_q_op, warn=False)
         if self.options.precond == "schur":
             # N A_b^-1 = (M0_n0 + eps S)^-1 by pcg with the stiffness preconditioner of A_b. Not scaled by beta N (pcg
             # is invariant to a scaling of the preconditioner): the scaling would multiply the stale ghost regions of
             # the reused pcg buffers by beta N at every application, until they overflow to inf and NaN
-            self._inv_m0n_eps = inverse(self._m0n_eps, "pcg", pc=self._pc_b, maxiter=201)
+            self._inv_m0n_eps = inverse(self._m0n_eps, "pcg", pc=self._pc_b, maxiter=201, warn=False)
         self._pc_dt = dt
 
     def _apply_pb(self, r, out):
@@ -1081,5 +1081,4 @@ class DriftKineticParallelImplicit(Propagator):
             self._qn(1.0)
         self.update_b_field()
 
-        if self._info and self.rank == 0:
-            logger.info(f"{self.__class__.__name__}: {info}")
+        logger.debug(f"{self.__class__.__name__}: {info}")

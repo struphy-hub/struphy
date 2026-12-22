@@ -581,7 +581,6 @@ class ParallelGradientProjection:
             pc=MassMatrixPreconditioner(mass_ops.M0),
             tol=solver_params.tol,
             maxiter=solver_params.maxiter,
-            verbose=solver_params.verbose,
             recycle=solver_params.recycle,
         )
         self._tmp0 = mass_ops.M0.codomain.zeros()
@@ -640,7 +639,6 @@ class MagneticPerturbationProjection:
             pc=MassMatrixPreconditioner(mass_ops.M2),
             tol=solver_params.tol,
             maxiter=solver_params.maxiter,
-            verbose=solver_params.verbose,
             recycle=solver_params.recycle,
         )
         self._tmp1 = derham.grad.codomain.zeros()

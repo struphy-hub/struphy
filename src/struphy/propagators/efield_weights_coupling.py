@@ -192,8 +192,6 @@ class EfieldWeightsCoupling(Propagator):
         assert isinstance(self._f0, Maxwellian3D), "The background distribution function must be a uniform Maxwellian!"
         self._vth = self._f0.params["vth1"][0]
 
-        self._info = self.options.solver_params.info
-
         # Initialize Accumulator object
         e = self.variables.e.spline.vector
         particles = self.variables.ions.particles
@@ -346,14 +344,14 @@ class EfieldWeightsCoupling(Propagator):
         max_de = self.update_feec_variables(e=self._e_tmp)
 
         # Print out max differences for weights and e-field
-        if self._info:
-            logger.info(f"Status          for StepEfieldWeights: {info['success']}")
-            logger.info(f"Iterations      for StepEfieldWeights: {info['niter']}")
-            logger.info(f"Maxdiff    e1   for StepEfieldWeights: {max_de}")
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug(f"Status          for StepEfieldWeights: {info['success']}")
+            logger.debug(f"Iterations      for StepEfieldWeights: {info['niter']}")
+            logger.debug(f"Maxdiff    e1   for StepEfieldWeights: {max_de}")
             max_diff = xp.max(
                 xp.abs(
                     self._old_weights[~particles.holes] - particles.markers[6, ~particles.holes],
                 ),
             )
-            logger.info(f"Maxdiff weights for StepEfieldWeights: {max_diff}")
-            logger.info("")
+            logger.debug(f"Maxdiff weights for StepEfieldWeights: {max_diff}")
+            logger.debug("")

@@ -6,7 +6,6 @@ from typing import Literal
 import cunumpy as xp
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.feec.basis_projection_ops import CoordinateProjector
@@ -277,8 +276,6 @@ class VariationalViscosity(Propagator):
         self._alpha = self.options.alpha
         self._mu = self.options.mu
 
-        self._info = self._nonlin_solver.info and (MPI.COMM_WORLD.Get_rank() == 0)
-
         self._u_space = self.variables.u.space
         self._velocity_mass = None
         if self._u_space == "Hdiv":
@@ -377,9 +374,7 @@ class VariationalViscosity(Propagator):
             self.update_feec_variables(s=sn, u=un)
             return
 
-        if self._info:
-            logger.info("")
-            logger.info("Computing the dissipation in VariationalViscosity")
+        logger.debug("Computing the dissipation in VariationalViscosity")
 
         self._scaled_stiffness._scalar = dt * self._mu  # /2.
         if self._u_space == "H1vec":
@@ -390,8 +385,7 @@ class VariationalViscosity(Propagator):
         # normalized: the tolerance of the implicit solve is relative to the size of its right-hand side M u^n
         rhs = self.r_op.dot(un, out=self._tmp_rhs)
         un1 = dot_normalized(self.inv_lop, rhs, self._tmp_un1)
-        if self._info:
-            logger.info(f"information on the linear solver : {self.inv_lop._info}")
+        logger.debug(f"information on the linear solver : {self.inv_lop._info}")
 
         if self._model == "linear_p":
             # the dissipated kinetic energy dt mu u^{n+1} . K u^{n+1/2} goes into the auxiliary pressure
@@ -530,8 +524,7 @@ class VariationalViscosity(Propagator):
             # at least one iteration
             stop = conv.stop(self._get_error_newton(self.tot_rhs), it, min_iter=1)
 
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
 
             if stop:
                 break
@@ -565,8 +558,7 @@ class VariationalViscosity(Propagator):
             # normalized right-hand side: the tolerance of the linear solver is relative to the residual
             incr = dot_normalized(self.inv_jac, self.tot_rhs, self._tmp_sn_incr)
 
-            if self._info:
-                logger.info(f"information on the linear solver : {self.inv_jac._info}")
+            logger.debug(f"information on the linear solver : {self.inv_jac._info}")
 
             if self._model in ["perturbative_q", "linear_q"]:
                 pt3_vec = self.pt3.spline.vector
@@ -593,7 +585,6 @@ class VariationalViscosity(Propagator):
             pc=self.pc_M3,
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
         )
 
         self.M_de_ds = self.mass_ops.create_weighted_mass("L2", "L2")
@@ -614,7 +605,6 @@ class VariationalViscosity(Propagator):
             pc=self.pc_jac,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=False,
             recycle=True,
         )
 
@@ -847,7 +837,6 @@ class VariationalViscosity(Propagator):
             pc=self._Mrho_pc,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=False,
             recycle=True,
         )
 
@@ -868,7 +857,6 @@ class VariationalViscosity(Propagator):
             pc=MassMatrixPreconditioner(M1, dim_reduce=None),
             tol=1e-14,
             maxiter=3000,
-            verbose=False,
         )
         self._weak_curl = self._inv_M1 @ self.derham.curl.T @ M2
         self.phy_stiffness = (
@@ -885,7 +873,6 @@ class VariationalViscosity(Propagator):
             pc=self._Mrho_pc,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=False,
             recycle=True,
         )
 

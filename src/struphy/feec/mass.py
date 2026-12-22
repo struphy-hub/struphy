@@ -3408,7 +3408,6 @@ class L2Projector:
             pc=pc,
             tol=solver_params.tol,
             maxiter=solver_params.maxiter,
-            verbose=solver_params.verbose,
         )
 
     @property

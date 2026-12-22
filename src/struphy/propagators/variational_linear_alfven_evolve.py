@@ -185,8 +185,6 @@ class VariationalLinearAlfvenEvolve(VariationalLinearEvolve):
         solver_params : SolverParameters, default=None
             Linear-solver controls. The system is solved for a normalized right-hand side, so ``tol`` is relative to
             the norm of the residual at :math:`t^n`.
-        info : bool, default=False
-            Log the information of the linear solver in every step.
         relative_tol : bool, default=True
             Whether the tolerance of ``solver_params`` is relative to the norm of the right-hand side (the residual at
             :math:`t^n`, normalized before the solve), or absolute, as in the non-variational propagators (e.g.
@@ -220,7 +218,6 @@ class VariationalLinearAlfvenEvolve(VariationalLinearEvolve):
         solver: OptsSolver = None
         precond: OptsPrecond = "MassMatrixPreconditioner"
         solver_params: SolverParameters = None
-        info: bool = False
         relative_tol: bool = True
         schur_precond: OptsSchurPrecond = "MassMatrixPreconditioner"
         exb_correction: bool = True
@@ -258,7 +255,6 @@ class VariationalLinearAlfvenEvolve(VariationalLinearEvolve):
     @profile
     def allocate(self):
         self._bt2 = None if self.bt2 is None else self.bt2.spline.vector
-        self._info = self.options.info and (self.rank == 0)
 
         # assembly of WMMnew happens in VariationalDensityEvolve
         self._allocate_mass(self.options.precond)

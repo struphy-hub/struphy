@@ -92,7 +92,7 @@ class PoissonSolve(ImplicitDiffusion):
 
         solver_params : SolverParameters, default=None
             Iterative-solver controls (for example ``tol``, ``maxiter``,
-            ``verbose``, ``info``, ``recycle``).
+            ``recycle``).
             If ``None``, defaults to ``SolverParameters()``.
 
         enforce_compatibility : bool, default=True

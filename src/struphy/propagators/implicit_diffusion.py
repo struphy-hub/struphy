@@ -255,7 +255,7 @@ class ImplicitDiffusion(Propagator):
 
         solver_params : SolverParameters, default=None
             Iterative-solver controls (for example ``tol``, ``maxiter``,
-            ``verbose``, ``info``, ``recycle``).
+            ``recycle``).
             If ``None``, defaults to ``SolverParameters()``.
 
         enforce_compatibility : bool, default=False
@@ -454,7 +454,6 @@ class ImplicitDiffusion(Propagator):
 
         # initial guess and solver params
         self._x0 = self.options.x0
-        self._info = self.options.solver_params.info
 
         if self.options.stab_mat == "Id":
             stab_mat = IdentityOperator(phi.space)
@@ -529,7 +528,6 @@ class ImplicitDiffusion(Propagator):
             x0=self.x0,
             tol=self.options.solver_params.tol,
             maxiter=self.options.solver_params.maxiter,
-            verbose=self.options.solver_params.verbose,
             recycle=self.options.solver_params.recycle,
         )
 
@@ -827,7 +825,6 @@ class ImplicitDiffusion(Propagator):
         if self._fix_gauge:
             out.mul_iadd(-self._m0_ones.inner(out) / self._ones_m0_ones, self._ones)
 
-        if self._info:
-            logger.warning(f"\nSolver info: {info}")
+        logger.debug(f"\nSolver info: {info}")
 
         self.update_feec_variables(phi=out)
