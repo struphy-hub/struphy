@@ -188,3 +188,18 @@ def test_no_deadline_warning_from_first_line_and_finish_without_steps():
     log.finish()
     assert stream.getvalue().splitlines() == [stream.getvalue().splitlines()[-1]]
     assert stream.getvalue().startswith("DONE: 0/10 steps")
+
+
+@pytest.mark.mpi_skip
+def test_growth_rate_uses_sample_times_and_finish_once():
+    """A value not passed in every step keeps its sample time (exp(t) passed at t=1 and t=3 only: gamma = 1)."""
+    log, stream = _logger(n_steps=3, every_sec=0.0, growth=["amp"])
+    log.step(1, 1.0, amp=math.exp(1.0))
+    log.step(2, 2.0)
+    log.step(3, 3.0, amp=math.exp(3.0))
+    steps = [line for line in stream.getvalue().splitlines() if line.startswith("step")]
+    assert "gamma(amp)" not in steps[1]  # no new sample since the last line
+    assert abs(float(steps[2].split("gamma(amp)=")[1].split()[0]) - 1.0) < 1e-3
+    assert log.finish("NAN") == "NAN"
+    assert log.finish() == "NAN"
+    assert stream.getvalue().count("NAN:") == 1

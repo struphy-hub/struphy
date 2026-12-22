@@ -218,7 +218,8 @@ class ProgressLogger:
         self._step = self.step_start
         self._t = None
         self._t_window = self.t_wall_start  # start of the timing window of the first line
-        self._updated = set()  # keys passed since the last progress line
+        self._sampled = {}  # time at which each value was passed
+        self._finished = False
 
     @staticmethod
     def _get_rank(comm) -> int:
@@ -288,10 +289,9 @@ class ProgressLogger:
 
         They are the reference of the relative changes (``drift``) and of the first growth rates.
         """
-        self._record(self.step_start, values)
+        self._record(self.step_start, values, t)
         if self._last is None:
-            self._last = (self.step_start, self._t_window, t, dict(self._values))
-            self._updated = set()
+            self._last = (self.step_start, self._t_window, t, dict(self._values), dict(self._sampled))
 
     # ------------------------------------------------------------------
     def step(self, step: int, t: float | None = None, force: bool = False, **values) -> bool:
@@ -319,7 +319,7 @@ class ProgressLogger:
         """
         self._step = int(step)
         now = time.time()
-        self._record(step, values)
+        self._record(step, values, t)
         self._t = t
 
         if not self.enabled:
@@ -339,14 +339,14 @@ class ProgressLogger:
         self._check_deadline(now)
         return True
 
-    def _record(self, step, values: dict):
-        """Store the values (as Python scalars, i.e. copies of size-1 arrays) and check them."""
+    def _record(self, step, values: dict, t):
+        """Store the values (as Python scalars, i.e. copies of size-1 arrays) with their time and check them."""
         for key, value in values.items():
             if value is None:
                 continue
             value = _scalar(value)
             self._values[key] = value
-            self._updated.add(key)
+            self._sampled[key] = t
             if not _is_finite(value):
                 self.nonfinite = True
                 self.warn(f"step {step}: {key} = {value}", key=f"nonfinite {key}")
@@ -365,7 +365,7 @@ class ProgressLogger:
         for key, value in self._values.items():
             if self.show_values:
                 parts.append(f"{key}={format_value(value)}")
-            if key in self.growth and key in self._updated:
+            if key in self.growth:
                 gamma = self._growth_rate(key, value)
                 if gamma is not None:
                     parts.append(f"gamma({key})={gamma:+.3e}")
@@ -391,8 +391,7 @@ class ProgressLogger:
 
         # no time-limit warning from the first line: its rate includes the overhead of the first step
         self._remaining = remaining if done < self.n_steps and last_step != self.step_start else 0.0
-        self._last = (self._step, now, self._t, dict(self._values))
-        self._updated = set()
+        self._last = (self._step, now, self._t, dict(self._values), dict(self._sampled))
         return line
 
     def _check_deadline(self, now: float):
@@ -406,10 +405,13 @@ class ProgressLogger:
             )
 
     def _growth_rate(self, key, value) -> float | None:
-        if self._last is None or self._t is None:
+        # between the sample times of the value at the last line and now (a value that is not passed in every
+        # step keeps the time at which it was passed)
+        if self._last is None:
             return None
-        _, _, t_last, values_last = self._last
-        if t_last is None or key not in values_last or float(self._t) == float(t_last):
+        values_last, sampled_last = self._last[3], self._last[4]
+        t_now, t_last = self._sampled.get(key), sampled_last.get(key)
+        if t_now is None or t_last is None or key not in values_last or float(t_now) == float(t_last):
             return None
         a, b = values_last[key], value
         if not (_is_number(a) and _is_number(b)):
@@ -417,11 +419,11 @@ class ProgressLogger:
         a, b = abs(a), abs(b)
         if not (a > 0 and b > 0 and math.isfinite(a) and math.isfinite(b)):
             return None
-        return (math.log(b) - math.log(a)) / (float(self._t) - float(t_last))
+        return (math.log(b) - math.log(a)) / (float(t_now) - float(t_last))
 
     # ------------------------------------------------------------------
     def finish(self, status: str | None = None, **items) -> str:
-        """Write the last progress line (if not written yet) and the final status line.
+        """Write the last progress line (if not written yet) and the final status line (only at the first call).
 
         Parameters
         ----------
@@ -436,6 +438,9 @@ class ProgressLogger:
         str
             The status.
         """
+        if self._finished:
+            return self.status
+        self._finished = True
         if status is None:
             status = "NAN" if self.nonfinite else "DONE"
         self.status = status

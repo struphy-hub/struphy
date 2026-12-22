@@ -862,11 +862,6 @@ class Simulation(SimulationBase):
                 # ======================== main time loop ======================
                 self.model.update_scalar_quantities()
 
-                if logger.level <= logging.INFO and self.rank == 0:
-                    print("\nINITIAL SCALAR QUANTITIES:")
-                    self.model.print_scalar_quantities()
-                    print(f"START TIME STEPPING WITH '{split_algo}' SPLITTING:")
-
             # time loop
             run_time_now = 0.0
             # progress on rank 0: a bar in a terminal or notebook, compact lines in a file (e.g. the .out file of
@@ -898,9 +893,18 @@ class Simulation(SimulationBase):
                 save_step=self.env.save_step,
                 max_runtime=f"{self.env.max_runtime} min",
             )
+            # print_scalar_quantities (INFO) raises on a nan scalar: the progress lines get the scalars first and
+            # write the final status before
+            print_scalars = logger.level <= logging.INFO and self.rank == 0
             if progress.enabled:
                 # the initial scalars: reference of the relative energy change
                 progress.reference(t_start, **{key: self.model.scalars.host_value(key)[0] for key in scalar_keys})
+                if print_scalars and progress.nonfinite:
+                    progress.finish()
+            if print_scalars:
+                print("\nINITIAL SCALAR QUANTITIES:")
+                self.model.print_scalar_quantities()
+                print(f"START TIME STEPPING WITH '{split_algo}' SPLITTING:")
             while True:
                 self.Barrier()
 
@@ -1001,13 +1005,15 @@ class Simulation(SimulationBase):
                     message += "\n" + "wall clock time [s]:".ljust(25) + "{0:8.4f}".format(run_time_now * 60).rjust(25)
                     message += "\n" + "last step duration [s]:".ljust(25) + "{0:8.4f}".format(t1 - t0).rjust(25)
 
-                    logger.info(message)
-                    if logger.level <= logging.INFO and self.rank == 0:
-                        self.model.print_scalar_quantities()
-
                     if progress.enabled:
                         scalars = {key: self.model.scalars.host_value(key)[0] for key in scalar_keys}
                         progress.step(int(self.time_state["index"][0]), float(self.time_state["value"][0]), **scalars)
+                        if print_scalars and progress.nonfinite:
+                            progress.finish()
+
+                    logger.info(message)
+                    if print_scalars:
+                        self.model.print_scalar_quantities()
                 elif progress.enabled:
                     progress.step(int(self.time_state["index"][0]), float(self.time_state["value"][0]))
 
