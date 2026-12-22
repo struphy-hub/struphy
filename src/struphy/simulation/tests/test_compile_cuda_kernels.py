@@ -15,7 +15,6 @@ from struphy import DerhamOptions, EnvironmentOptions, Simulation, Time, domains
 from struphy.geometry.tests.test_domain import _cupy_installed, run_fake_cupy_child
 from struphy.models import Vlasov, VlasovAmpereOneSpecies
 from struphy.particles.parameters import BoundaryParameters, LoadingParameters
-from struphy.pic.pushing.kernels.push_deterministic_diffusion_stage import push_deterministic_diffusion_stage
 from struphy.pic.pushing.kernels.push_eta_stage import push_eta_stage
 from struphy.pic.pushing.kernels.reflect import reflect
 from struphy.utils.kernel_compilation import collect_kernels, missing_cuda
@@ -36,6 +35,15 @@ DERHAM_KERNELS = {
     "stencil_inner_3d",
     "stencil_axpy_3d",
 }
+
+
+def _unported(markers):
+    """Host function of the kernel without CUDA version; never called."""
+    raise AssertionError("the host kernel must not be called")
+
+
+# a kernel without CUDA version, built here because every kernel of struphy has one
+unported = Kernel(_unported, name="unported", cuda_path="unported_cuda.cu")
 
 
 def make_vlasov_ampere(tmp_path, bc=("periodic", "periodic", "periodic")) -> Simulation:
@@ -96,11 +104,11 @@ def test_collect_kernels_walks_owners_and_containers():
         "not an owner",
         push_eta_stage,
         Owner(push_eta_stage, reflect),
-        {"a": [Owner(push_deterministic_diffusion_stage)], "b": (reflect,)},
+        {"a": [Owner(unported)], "b": (reflect,)},
         Owner,  # a class with a kernels() method is not an owner
     )
-    assert collected == (push_eta_stage, reflect, push_deterministic_diffusion_stage)
-    assert missing_cuda(collected) == [push_deterministic_diffusion_stage]
+    assert collected == (push_eta_stage, reflect, unported)
+    assert missing_cuda(collected) == [unported]
 
 
 def test_kernels_of_a_small_model(tmp_path):
@@ -185,37 +193,33 @@ def test_compile_cuda_kernels_on_cupy_backend(tmp_path, monkeypatch):
     assert compiled == ["push_eta_stage", "reflect"]
 
     compiled.clear()
-    monkeypatch.setattr(
-        Simulation, "kernels", lambda self: (push_eta_stage, push_deterministic_diffusion_stage, reflect)
-    )
-    with pytest.raises(
-        NotImplementedError, match=r"1 of the\s+3 kernels.*\n  - push_deterministic_diffusion_stage \(expected at .*"
-    ):
+    monkeypatch.setattr(Simulation, "kernels", lambda self: (push_eta_stage, unported, reflect))
+    with pytest.raises(NotImplementedError, match=r"1 of the\s+3 kernels.*\n  - unported \(expected at .*"):
         sim.compile_cuda_kernels()
     assert compiled == []
 
 
 FAKE_CUPY_CHECK = """
 import cunumpy
-from cunumpy.kernels import CudaKernel
+from cunumpy.kernels import CudaKernel, Kernel
 
 from struphy import Simulation
 from struphy.models import Maxwell
-from struphy.pic.pushing.kernels.push_deterministic_diffusion_stage import push_deterministic_diffusion_stage
 from struphy.pic.pushing.kernels.push_eta_stage import push_eta_stage
 from struphy.pic.pushing.kernels.reflect import reflect
 
+unported = Kernel(lambda markers: None, name="unported", cuda_path="unported_cuda.cu")
 compiled = []
 CudaKernel.compile = lambda self, **kwargs: compiled.append(self.name)
 sim = Simulation(model=Maxwell())
 with cunumpy.use_backend("numpy"):
-    Simulation.kernels = lambda self: (push_eta_stage, push_deterministic_diffusion_stage)
+    Simulation.kernels = lambda self: (push_eta_stage, unported)
     assert sim.compile_cuda_kernels() == ()
 with cunumpy.use_backend("cupy"):
     try:
         sim.compile_cuda_kernels()
     except NotImplementedError as error:
-        assert "push_deterministic_diffusion_stage" in str(error) and "push_eta_stage" not in str(error), error
+        assert "unported" in str(error) and "push_eta_stage" not in str(error), error
     else:
         raise AssertionError("a kernel without CUDA version did not raise")
     assert compiled == []
@@ -248,6 +252,6 @@ def test_compile_cuda_kernels_on_gpu(tmp_path):
         assert compiled == sim.kernels()
         assert "vlasov_maxwell" in names(compiled)
 
-        sim.kernels = lambda: (push_eta_stage, push_deterministic_diffusion_stage)
-        with pytest.raises(NotImplementedError, match="push_deterministic_diffusion_stage"):
+        sim.kernels = lambda: (push_eta_stage, unported)
+        with pytest.raises(NotImplementedError, match="unported"):
             sim.compile_cuda_kernels()
