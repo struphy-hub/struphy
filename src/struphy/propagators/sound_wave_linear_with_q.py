@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.io.options import LiteralOptions, OptionsBase
@@ -241,7 +240,6 @@ class SoundWaveLinearWithQ(Propagator):
 
     @profile
     def allocate(self):
-        self._info = self.options.solver_params.info
 
         self._velocity_mass = VelocityMass(
             self.derham, self.domain, self.mass_ops, self.projected_equil, rho_field=self.rho_field
@@ -262,7 +260,6 @@ class SoundWaveLinearWithQ(Propagator):
             pc=pc_M3,
             tol=self.options.solver_params_M3.tol,
             maxiter=self.options.solver_params_M3.maxiter,
-            verbose=self.options.solver_params_M3.verbose,
         )
 
         # block matrix [[A B], [C I]] (without time step size dt in the off-diagonals)
@@ -338,12 +335,11 @@ class SoundWaveLinearWithQ(Propagator):
             nn1 += nn
             diffs = self.update_feec_variables(n=nn1, u=un1, q=qn1)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            info_M3 = self._M3_inv.get_info()
-            logger.info(f"Status     for SoundWaveLinearWithQ: {info['success']}")
-            logger.info(f"Iterations for SoundWaveLinearWithQ: {info['niter']}")
-            logger.info(f"Iterations of the inner M3 solve (last) for SoundWaveLinearWithQ: {info_M3['niter']}")
-            logger.info(f"Maxdiff n3 for SoundWaveLinearWithQ: {diffs['n']}")
-            logger.info(f"Maxdiff u2 for SoundWaveLinearWithQ: {diffs['u']}")
-            logger.info(f"Maxdiff q3 for SoundWaveLinearWithQ: {diffs['q']}")
-            logger.info("")
+        info_M3 = self._M3_inv.get_info()
+        logger.debug(f"Status     for SoundWaveLinearWithQ: {info['success']}")
+        logger.debug(f"Iterations for SoundWaveLinearWithQ: {info['niter']}")
+        logger.debug(f"Iterations of the inner M3 solve (last) for SoundWaveLinearWithQ: {info_M3['niter']}")
+        logger.debug(f"Maxdiff n3 for SoundWaveLinearWithQ: {diffs['n']}")
+        logger.debug(f"Maxdiff u2 for SoundWaveLinearWithQ: {diffs['u']}")
+        logger.debug(f"Maxdiff q3 for SoundWaveLinearWithQ: {diffs['q']}")
+        logger.debug("")

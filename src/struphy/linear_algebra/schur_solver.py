@@ -196,7 +196,6 @@ class SchurSolver:
         self._solver_name = solver_name
 
         kwargs = solver_params.__dict__.copy()
-        kwargs.pop("info")
         if precond is not None:
             kwargs["pc"] = precond
         self._solver_kwargs = kwargs

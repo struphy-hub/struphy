@@ -294,7 +294,6 @@ class CurrentCoupling5DGradB(Propagator):
             pc=pc,
             tol=self.options.solver_params.tol,
             maxiter=self.options.solver_params.maxiter,
-            verbose=self.options.solver_params.verbose,
             recycle=self.options.solver_params.recycle,
         )
         # magnetic equilibrium field (the field in the space of _b_form)
@@ -625,11 +624,10 @@ class CurrentCoupling5DGradB(Propagator):
 
                 u_new.update_ghost_regions()
 
-                if self.options.solver_params.info and MPI.COMM_WORLD.Get_rank() == 0:
-                    logger.info(f"Stage: {stage}")
-                    logger.info(f"Status     for CurrentCoupling5DGradB: {info['success']}")
-                    logger.info(f"Iterations for CurrentCoupling5DGradB: {info['niter']}")
-                    logger.info("")
+                logger.debug(f"Stage: {stage}")
+                logger.debug(f"Status     for CurrentCoupling5DGradB: {info['success']}")
+                logger.debug(f"Iterations for CurrentCoupling5DGradB: {info['niter']}")
+                logger.debug("")
 
             # update u coefficients
             diffs = self.update_feec_variables(u=u_new)
@@ -641,9 +639,8 @@ class CurrentCoupling5DGradB(Propagator):
             if self.variables.energetic_ions.species.weights_params.control_variate:
                 particles.update_weights()
 
-            if self.options.solver_params.info and MPI.COMM_WORLD.Get_rank() == 0:
-                logger.info(f"Maxdiff up for CurrentCoupling5DGradB: {diffs['u']}")
-                logger.info("")
+            logger.debug(f"Maxdiff up for CurrentCoupling5DGradB: {diffs['u']}")
+            logger.debug("")
 
         else:
             # relaxation factor
@@ -746,8 +743,7 @@ class CurrentCoupling5DGradB(Propagator):
             while True:
                 iter_num += 1
 
-                if self.options.dg_solver_params.info and MPI.COMM_WORLD.Get_rank() == 0:
-                    logger.info(f"# of iteration: {iter_num}")
+                logger.debug(f"# of iteration: {iter_num}")
 
                 # calculate discrete gradient
                 # save u^{n+1, k}
@@ -904,18 +900,16 @@ class CurrentCoupling5DGradB(Propagator):
 
                 # check convergence
                 if e_diff < self.options.dg_solver_params.tol_energy and diff < self.options.dg_solver_params.tol:
-                    if self.options.dg_solver_params.info and MPI.COMM_WORLD.Get_rank() == 0:
-                        logger.info(f"converged diff: {diff}")
-                        logger.info(f"converged e_diff: {e_diff}")
+                    logger.debug(f"converged diff: {diff}")
+                    logger.debug(f"converged e_diff: {e_diff}")
 
                     if particles.mpi_comm is not None:
                         particles.mpi_comm.Barrier()
                     break
 
                 else:
-                    if self.options.dg_solver_params.info and MPI.COMM_WORLD.Get_rank() == 0:
-                        logger.info(f"not converged diff: {diff}")
-                        logger.info(f"not converged e_diff: {e_diff}")
+                    logger.debug(f"not converged diff: {diff}")
+                    logger.debug(f"not converged e_diff: {e_diff}")
 
                 if iter_num == self.options.dg_solver_params.maxiter:
                     self._n_not_converged += 1
@@ -948,9 +942,8 @@ class CurrentCoupling5DGradB(Propagator):
             if self.variables.energetic_ions.species.weights_params.control_variate:
                 particles.update_weights()
 
-            if self.options.dg_solver_params.info and MPI.COMM_WORLD.Get_rank() == 0:
-                logger.info(f"Maxdiff up for CurrentCoupling5DGradB: {diffs['u']}")
-                logger.info("")
+            logger.debug(f"Maxdiff up for CurrentCoupling5DGradB: {diffs['u']}")
+            logger.debug("")
 
         if particles.energy_budget:
             particles.budget_count_refilled()

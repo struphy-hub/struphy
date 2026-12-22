@@ -7,7 +7,6 @@ from feectools.linalg.basic import IdentityOperator
 from feectools.linalg.block import BlockLinearOperator, BlockVectorSpace
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.feec.preconditioner import MassMatrixPreconditioner
@@ -190,8 +189,6 @@ class VariationalMagFieldEvolve(Propagator):
         self._nonlin_solver = self.options.nonlin_solver
         self._linearize = self._nonlin_solver.linearize
 
-        self._info = self._nonlin_solver.info and (MPI.COMM_WORLD.Get_rank() == 0)
-
         # assembly of WMMnew happens in VariationalDensityEvolve
         self._Mrho = kinetic_metric(self.derham, self.mass_ops, self.basis_ops, self.divdiv_alpha)
         self._Mrho_pc = MassMatrixPreconditioner(self.mass_ops.WMMnew, dim_reduce=None)
@@ -240,9 +237,7 @@ class VariationalMagFieldEvolve(Propagator):
 
     def __call_newton(self, dt):
         """Solve the non linear system for updating the variables using Newton iteration method"""
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalMagFieldEvolve")
+        logger.debug("Newton iteration in VariationalMagFieldEvolve")
         # Compute implicit approximation of s^{n+1}
         un = self.variables.u.spline.vector
         bn = self.variables.b.spline.vector
@@ -320,8 +315,7 @@ class VariationalMagFieldEvolve(Propagator):
             # Get error
             stop = conv.stop(self._get_error_newton(mn_diff, bn_diff), it)
 
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
 
             if stop:
                 break
@@ -335,8 +329,7 @@ class VariationalMagFieldEvolve(Propagator):
 
             # normalized right-hand side: the tolerance of the linear solver is relative to the residual
             incr = dot_normalized(self._inv_Jacobian, self._tmp_f, self._tmp_incr)
-            if self._info:
-                logger.info(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
+            logger.debug(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
             un1 -= incr[0]
             bn1 -= incr[1]
 
@@ -366,7 +359,6 @@ class VariationalMagFieldEvolve(Propagator):
             pc=self.pc_Mv,
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
         )
 
         Jacs = BlockVectorSpace(
@@ -407,7 +399,6 @@ class VariationalMagFieldEvolve(Propagator):
             pc=self._Mrho_inv,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 

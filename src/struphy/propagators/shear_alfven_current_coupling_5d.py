@@ -6,7 +6,6 @@ import cunumpy as xp
 from feectools.linalg.block import BlockVector
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.feec.basis_projection_ops import (
@@ -288,8 +287,6 @@ class ShearAlfvenCurrentCoupling5D(Propagator):
             _TT = _T.T
 
         if self.options.algo == "implicit":
-            self._info = self.options.solver_params.info
-
             # define block matrix [[A B], [C I]] (without time step size dt in the diagonals)
             self._B = -1 / 2 * _TT @ curl.T @ M2
             self._B2 = -1 / 2 * _TT @ curl.T @ PB.T
@@ -316,8 +313,6 @@ class ShearAlfvenCurrentCoupling5D(Propagator):
             self._tmp_acc = self._B2.codomain.zeros()
 
         else:
-            self._info = False
-
             # define vector field
             A_inv = inverse(
                 _A,
@@ -325,7 +320,6 @@ class ShearAlfvenCurrentCoupling5D(Propagator):
                 pc=pc,
                 tol=self.options.solver_params.tol,
                 maxiter=self.options.solver_params.maxiter,
-                verbose=self.options.solver_params.verbose,
             )
             _f1 = A_inv @ _TT @ curl.T @ M2
             _f1_acc = A_inv @ _TT @ curl.T @ PB.T
@@ -402,13 +396,12 @@ class ShearAlfvenCurrentCoupling5D(Propagator):
         if self.energetic_ions.species.weights_params.control_variate:
             self.energetic_ions.particles.update_weights()
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            if self.options.algo == "implicit":
-                logger.info(f"Status     for ShearAlfvenCurrentCoupling5D: {info['success']}")
-                logger.info(f"Iterations for ShearAlfvenCurrentCoupling5D: {info['niter']}")
-                logger.info(f"Maxdiff up for ShearAlfvenCurrentCoupling5D: {diffs['u']}")
-                logger.info(f"Maxdiff b2 for ShearAlfvenCurrentCoupling5D: {diffs['b']}")
-                logger.info("")
+        if self.options.algo == "implicit":
+            logger.debug(f"Status     for ShearAlfvenCurrentCoupling5D: {info['success']}")
+            logger.debug(f"Iterations for ShearAlfvenCurrentCoupling5D: {info['niter']}")
+            logger.debug(f"Maxdiff up for ShearAlfvenCurrentCoupling5D: {diffs['u']}")
+            logger.debug(f"Maxdiff b2 for ShearAlfvenCurrentCoupling5D: {diffs['b']}")
+            logger.debug("")
 
     def _initialize_projection_operator_Ttot(self):
         r"""Initialize the BasisProjectionOperator of the total magnetic field (time-varying weight), e.g. for

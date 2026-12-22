@@ -1208,6 +1208,7 @@ class Output:
                 self.derham_opts,
                 comm=self._pproc_comm if parallel else None,
                 domain=self.domain,
+                allow_few_periodic_elements=True,  # old runs with such grids can still be read (with a warning)
             )
 
     def _write_manifest(self, status, *, options=None, error=None):
@@ -2520,7 +2521,9 @@ class Output:
                 raise IndexError(f"t={t} is outside the saved snapshot range")
 
             if self._spline_derham is None:
-                self._spline_derham = Derham(self.grid, self.derham_opts, comm=None, domain=self.domain)
+                self._spline_derham = Derham(
+                    self.grid, self.derham_opts, comm=None, domain=self.domain, allow_few_periodic_elements=True
+                )
             if t not in self._spline_snapshots:
                 fields = {
                     species_name: {

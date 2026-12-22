@@ -257,14 +257,12 @@ class HasegawaWakataniStep(Propagator):
             pc = pc_class(self.mass_ops.M0)
         # solver_params = deepcopy(M0_solver)  # need a copy to pop, otherwise testing fails
         # solver_params.pop("type")
-        self._info = self.options.solver_params.info
         M0_inv = inverse(
             M0,
             solver,
             pc=pc,
             tol=self.options.solver_params.tol,
             maxiter=self.options.solver_params.maxiter,
-            verbose=self.options.solver_params.verbose,
             recycle=self.options.solver_params.recycle,
         )
 

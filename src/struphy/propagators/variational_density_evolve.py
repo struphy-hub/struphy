@@ -9,7 +9,6 @@ from feectools.linalg.basic import IdentityOperator
 from feectools.linalg.block import BlockLinearOperator, BlockVectorSpace
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.feec.preconditioner import MassMatrixPreconditioner, mass_matrix_preconditioner
@@ -276,8 +275,6 @@ class VariationalDensityEvolve(Propagator):
             weights = "midpoint" if self._model == "perturbative" else "frozen"
         self._midpoint = weights == "midpoint"
 
-        self._info = self.options.nonlin_solver.info and (MPI.COMM_WORLD.Get_rank() == 0)
-
         self._u_space = self.variables.u.space
         if self._u_space == "Hdiv":
             assert self._model in ("linear", "linear_q", "perturbative"), (
@@ -370,9 +367,7 @@ class VariationalDensityEvolve(Propagator):
     def __call_newton(self, dt):
         """Solve the non linear system for updating the variables using Newton iteration method"""
 
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalDensityEvolve")
+        logger.debug("Newton iteration in VariationalDensityEvolve")
 
         # Initial variables
         rhon = self.variables.rho.spline.vector
@@ -466,8 +461,7 @@ class VariationalDensityEvolve(Propagator):
             # Get error
             stop = conv.stop(self._get_error_newton(mn_diff, rhon_diff), it)
 
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
 
             if stop:
                 break
@@ -481,8 +475,7 @@ class VariationalDensityEvolve(Propagator):
 
             # normalized right-hand side: the tolerance of the linear solver is relative to the residual
             incr = dot_normalized(self._inv_Jacobian, self._tmp_f, self._tmp_incr)
-            if self._info:
-                logger.info(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
+            logger.debug(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
             if not np.isfinite(incr.inner(incr)):
                 raise RuntimeError(
                     f"VariationalDensityEvolve: the linear solver of the Newton system ({self.options.jacobian_solver}) "
@@ -530,7 +523,6 @@ class VariationalDensityEvolve(Propagator):
             **({"pc": self.pc_Mv} if self.options.solver in ("pcg", "pcg_sr") else {}),
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
             recycle=True,
         )
 
@@ -590,7 +582,6 @@ class VariationalDensityEvolve(Propagator):
             pc=None if jac_solver == "gmres" else self._Mrho_inv,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 

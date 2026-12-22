@@ -326,7 +326,6 @@ class VariationalQBEvolve(Propagator):
             self._bt2 = self.bt2.spline.vector
 
         self._rank = self.derham.comm.Get_rank() if self.derham.comm is not None else 0
-        self._info = self._nonlin_solver.info and (self.rank == 0)
 
         # assembly of WMMnew happens in VariationalDensityEvolve
         self._Mrho = self.mass_ops.WMMnew
@@ -383,9 +382,7 @@ class VariationalQBEvolve(Propagator):
         """Solve the non linear system for updating the variables using Newton iteration method"""
         # With the operator weights at t^n (implicit_weights=False) the system is linear and one iteration suffices;
         # with the weights at the midpoint the Picard iteration converges in a few iterations
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalQBEvolve")
+        logger.debug("Newton iteration in VariationalQBEvolve")
 
         un = self.variables.u.spline.vector
         qn = self.variables.q.spline.vector
@@ -528,8 +525,7 @@ class VariationalQBEvolve(Propagator):
             # Get error
             stop = conv.stop(self._get_error(mn_diff, bn_diff, qn_diff), it)
 
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
 
             if stop:
                 break
@@ -544,8 +540,7 @@ class VariationalQBEvolve(Propagator):
 
             # normalized right-hand side: the tolerance of the linear solver is relative to the residual
             incr = dot_normalized(self._inv_Jacobian, self._tmp_f, self._tmp_incr)
-            if self._info:
-                logger.info(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
+            logger.debug(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
             un1 -= incr[0]
             bn1 -= incr[1]
             qn1 -= incr[2]
@@ -624,7 +619,6 @@ class VariationalQBEvolve(Propagator):
             pc=self.pc_Mv,
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
         )
 
         self._I2 = IdentityOperator(self.derham.V2pol)
@@ -708,7 +702,6 @@ class VariationalQBEvolve(Propagator):
             pc=self._Mrho_pc,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 

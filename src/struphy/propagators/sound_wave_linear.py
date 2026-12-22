@@ -224,7 +224,6 @@ class SoundWaveLinear(Propagator):
 
     @profile
     def allocate(self):
-        self._info = self.options.solver_params.info
 
         _A = self.mass_ops.M2n
         _M3 = self.mass_ops.M3
@@ -241,7 +240,7 @@ class SoundWaveLinear(Propagator):
             pc=pc_M3,
             tol=self.options.solver_params_M3.tol,
             maxiter=self.options.solver_params_M3.maxiter,
-            verbose=self.options.solver_params_M3.verbose,
+            warn=False,  # a non-converged inner solve is reported in __call__
         )
 
         # block matrix [[A B], [C I]] (without time step size dt in the off-diagonals)
@@ -316,11 +315,10 @@ class SoundWaveLinear(Propagator):
 
         diffs = self.update_feec_variables(n=nn1, u=un1, p=pn1)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for SoundWaveLinear: {info['success']}")
-            logger.info(f"Iterations for SoundWaveLinear: {info['niter']}")
-            logger.info(f"Iterations of the inner M3p_inv solve (last) for SoundWaveLinear: {info_M3['niter']}")
-            logger.info(f"Maxdiff n3 for SoundWaveLinear: {diffs['n']}")
-            logger.info(f"Maxdiff u2 for SoundWaveLinear: {diffs['u']}")
-            logger.info(f"Maxdiff p3 for SoundWaveLinear: {diffs['p']}")
-            logger.info("")
+        logger.debug(f"Status     for SoundWaveLinear: {info['success']}")
+        logger.debug(f"Iterations for SoundWaveLinear: {info['niter']}")
+        logger.debug(f"Iterations of the inner M3p_inv solve (last) for SoundWaveLinear: {info_M3['niter']}")
+        logger.debug(f"Maxdiff n3 for SoundWaveLinear: {diffs['n']}")
+        logger.debug(f"Maxdiff u2 for SoundWaveLinear: {diffs['u']}")
+        logger.debug(f"Maxdiff p3 for SoundWaveLinear: {diffs['p']}")
+        logger.debug("")

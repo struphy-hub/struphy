@@ -323,8 +323,6 @@ class VlasovMaxwellCoupling(Propagator):
                 "VlasovMaxwellCoupling with control variate: the energy is not conserved exactly (the weights change)."
             )
 
-        self._info = self.options.solver_params.info
-
         # accumulation of the matrix A (assembled, or matrix-free) and the vector j;
         # the matrix-free kernels have no CUDA version
         self._matrix_free = self.options.matrix_free and xp.get_backend() != "cupy"
@@ -394,7 +392,6 @@ class VlasovMaxwellCoupling(Propagator):
 
         # solver kwargs (the Schur operator and its solver are built in prepare_time_step)
         kwargs = self.options.solver_params.__dict__.copy()
-        kwargs.pop("info")
         self._solver_kwargs = kwargs
         self._solver = None
         self._schur_dt = None
@@ -570,9 +567,8 @@ class VlasovMaxwellCoupling(Propagator):
         # write new coeffs into self.variables
         diffs = self.update_feec_variables(e=e_new, b=b_new)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for VlasovMaxwellCoupling: {info['success']}")
-            logger.info(f"Iterations for VlasovMaxwellCoupling: {info['niter']}")
-            logger.info(f"Maxdiff e  for VlasovMaxwellCoupling: {diffs['e']}")
-            logger.info(f"Maxdiff b  for VlasovMaxwellCoupling: {diffs['b']}")
-            logger.info("")
+        logger.debug(f"Status     for VlasovMaxwellCoupling: {info['success']}")
+        logger.debug(f"Iterations for VlasovMaxwellCoupling: {info['niter']}")
+        logger.debug(f"Maxdiff e  for VlasovMaxwellCoupling: {diffs['e']}")
+        logger.debug(f"Maxdiff b  for VlasovMaxwellCoupling: {diffs['b']}")
+        logger.debug("")
