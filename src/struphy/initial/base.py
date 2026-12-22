@@ -86,9 +86,9 @@ class Perturbation(metaclass=ABCMeta):
     With ``given_in_basis=None`` the basis depends on the space of the initialized variable
     (see :meth:`resolve_basis`):
 
-    - H1 and L2 (and the density of a kinetic background): ``'0'``, a scalar function of the logical coordinates.
+    - H1 and L2 (and the density of an SPH fluid background): ``'0'``, a scalar function of the logical coordinates.
       On L2 it is multiplied by :math:`\sqrt g` (``'0_to_3'``); it is **not** the 3-form component.
-    - Hcurl, Hdiv and H1vec (and the mean velocity of a kinetic background): ``'v'``, the contra-variant components
+    - Hcurl, Hdiv and H1vec (and the velocity of an SPH fluid background): ``'v'``, the contra-variant components
       :math:`a^i` of a vector field :math:`a = a^i\, \delta_i`; **not** 1-/2-form components, **not** Cartesian
       components (``'physical'``) and **not** ``'unit'``.
 
