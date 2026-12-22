@@ -168,5 +168,8 @@ Lists of what is available, with parameters, under https://struphy-hub.github.io
   equilibrium, so markers and background are Maxwellian in `v_perp` everywhere. Pass a number (or a
   callable of logical positions of shape `(3, N)`) only for a deliberately constant field strength, and
   then use the same value in both, otherwise the weights `f_init/s0` depend on `mu`.
+- A periodic direction (its entry in `DerhamOptions.bcs` is `None`) with spline degree `p >= 2` needs at
+  least `p + 1` elements (e.g. 4 for cubic splines): with `num_elements <= p` the projections are wrong and
+  `Derham` raises a `ValueError`. An ignorable direction uses 1 element of degree 1.
 - Keep `sim.run()` behind `if __name__ == "__main__":` to avoid starting a run on
   import. Post-processing scripts should open the saved output folder directly.
