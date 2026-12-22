@@ -63,7 +63,8 @@ def pytest_runtest_makereport(item, call):
 
 @pytest.fixture
 def mpi_out_folder(request) -> str:
-    """Output folder of one test, the same on all MPI ranks (use it as ``EnvironmentOptions(out_folders=...)``).
+    """Output folder of one test, the same on all MPI ranks (use it as ``EnvironmentOptions(path_out=...)``,
+    directly or joined with a run name).
 
     Rank 0 creates a new folder ``struphy-test-<name>-<random>`` in ``$STRUPHY_TEST_TMPDIR`` (default: the system
     temporary directory; on clusters with node-local /tmp, set it to a shared file system) and broadcasts its path.

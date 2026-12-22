@@ -82,8 +82,7 @@ model.<species>.<variable>.save_data = True   # opt in/out of saving each variab
 # 4. Simulation-level config (all optional, sensible defaults exist)
 base_units = BaseUnits()                                   # x, B, n, kBT -> derived units
 env = EnvironmentOptions(
-    out_folders=str(Path(__file__).resolve().parent),
-    sim_folder="sim_data",
+    path_out=Path(__file__).resolve().parent / "sim_data",
 )  # output beside the script, independent of the working directory
 time_opts = Time(dt=0.1, Tend=50.0, split_algo="LieTrotter")
 domain = domains.Cuboid(r1=31.42)                           # see help(domains.Cuboid)
@@ -158,8 +157,9 @@ Lists of what is available, with parameters, under https://struphy-hub.github.io
 - Don't invent propagator or option names — every model has a different propagator
   set; read `help(<ModelName>)`, generate `struphy params <ModelName>` or copy from a matching example
   instead of guessing.
-- The output folder is `EnvironmentOptions.sim_folder` (default `sim_1`) inside `out_folders`; the
-  post-processing script must open the same folder.
+- The output folder is `EnvironmentOptions.path_out` (default `sim_1`; a relative path is resolved
+  against the working directory when the options are created); the post-processing script must open the same
+  folder. `out_folders`/`sim_folder` are deprecated.
 - For kinetic species, a background is required even if only using perturbations;
   perturbations attach to distribution moments (via `maxwellians.*`), not directly to
   the species variable like field perturbations do.
