@@ -1,10 +1,8 @@
 import logging
 from dataclasses import dataclass
 
-import cunumpy as xp
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 from scope_profiler import ProfileManager
 
 from struphy.feec import preconditioner
@@ -205,8 +203,6 @@ class CurrentCoupling6DDensity(Propagator):
         self._type = self.options.solver
         self._tol = self.options.solver_params.tol
         self._maxiter = self.options.solver_params.maxiter
-        self._info = self.options.solver_params.info
-        self._verbose = self.options.solver_params.verbose
         self._recycle = self.options.solver_params.recycle
 
         Ah = self.energetic_ions.species.mass_number
@@ -271,7 +267,6 @@ class CurrentCoupling6DDensity(Propagator):
             x0=self.variables.u.spline.vector,
             tol=self._tol,
             maxiter=self._maxiter,
-            verbose=self._verbose,
             recycle=self._recycle,
         )
 
@@ -358,12 +353,11 @@ class CurrentCoupling6DDensity(Propagator):
         # write new coeffs into Propagator.variables
         max_du = self.update_feec_variables(u=un1)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            name = self.__class__.__name__
-            logger.info(f"Status     for {name}: {info['success']}")
-            logger.info(f"Iterations for {name}: {info['niter']}")
-            logger.info(f"Maxdiff up for {name}: {max_du}")
-            logger.info("")
+        name = self.__class__.__name__
+        logger.debug(f"Status     for {name}: {info['success']}")
+        logger.debug(f"Iterations for {name}: {info['niter']}")
+        logger.debug(f"Maxdiff up for {name}: {max_du}")
+        logger.debug("")
 
     def _sum_b_full(self):
         """Sum up the total magnetic field b_eq + E^T b_tilde in the tensor-product space (in ``self._b_full2``) and

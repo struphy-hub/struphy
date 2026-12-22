@@ -43,9 +43,10 @@ with `parser.parse_known_args()` (unknown flags, e.g. those of the pproc, are ig
   written and nothing is packaged.
 - Give `ProfilingOptions(label=...)` a label such as `"<N> ranks"` (from `MPI.COMM_WORLD.Get_size()`, with
   `from maybempi import MPI, SerialMPI`): it names the run in the comparison plots of the profiling-data page.
-- Solver iterations are the key quantity of preconditioner comparisons: set `SolverParameters(info=profiling)` for the
-  solver in question and make sure the struphy logger is at INFO level (`set_logging_level(logging.INFO)` in the
-  params file; the default is WARNING, and then nothing is logged). Many propagators then log
+- Solver iterations are the key quantity of preconditioner comparisons: put the struphy logger at DEBUG level in
+  profiling runs, with the feectools logger at WARNING (`set_logging_level(logging.DEBUG if profiling else
+  logging.INFO, feectools_level=logging.WARNING)` in the params file; the default is WARNING, and then nothing is
+  logged; feectools at DEBUG would log every residual of every solve). Many propagators then log
   `Iterations for <Name>: N` on rank 0, but the name and format differ between propagators (some log the whole info
   dict, some nothing): check the propagator's code.
 - Limit BLAS threads in the params file before NumPy is imported (`os.environ.setdefault("OMP_NUM_THREADS", "1")`

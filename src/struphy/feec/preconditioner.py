@@ -2272,7 +2272,8 @@ class InexactInverse(LinearOperator):
         self._A = A
         self._space = A.domain
         self._rtol = rtol
-        kwargs = dict(tol=rtol, maxiter=maxiter, recycle=False)
+        # inexact by design (few iterations): no warning when the inner solve stops at maxiter
+        kwargs = dict(tol=rtol, maxiter=maxiter, warn=False, recycle=False)
         if pc is not None:
             kwargs["pc"] = pc
         self._solver = inverse(A, solver, **kwargs)

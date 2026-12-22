@@ -24,15 +24,15 @@
 - 1-form --> 2-form : (a^2_1, a^2_2, a^2_3) = G^(-1) * (a^1_1, a^1_2, a^1_3) * |det(DF)|
 - 2-form --> 1-form : (a^1_1, a^1_2, a^1_3) = G      * (a^2_1, a^2_2, a^2_3) / |det(DF)|
 
-- norm vector --> vector : (a_1, a_2, a_3) = (a^*_1/sqrt(sum(DF[:,0]^2)),
+- unit vector --> vector : (a_1, a_2, a_3) = (a^*_1/sqrt(sum(DF[:,0]^2)),
                                               a^*_2/sqrt(sum(DF[:,1]^2)),
                                               a^*_3/sqrt(sum(DF[:,2]^2)))
 
-- norm vector --> 1-form : (a^1_1, a^1_2, a^1_3) = G * (a^*_1/sqrt(sum(DF[:,0]^2)),
+- unit vector --> 1-form : (a^1_1, a^1_2, a^1_3) = G * (a^*_1/sqrt(sum(DF[:,0]^2)),
                                                         a^*_2/sqrt(sum(DF[:,1]^2)),
                                                         a^*_3/sqrt(sum(DF[:,2]^2)))
 
-- norm vector --> 2-form : (a^2_1, a^2_2, a^2_3) =     (a^*_1/sqrt(sum(DF[:,0]^2)),
+- unit vector --> 2-form : (a^2_1, a^2_2, a^2_3) =     (a^*_1/sqrt(sum(DF[:,0]^2)),
                                                         a^*_2/sqrt(sum(DF[:,1]^2)),
                                                         a^*_3/sqrt(sum(DF[:,2]^2))) * |det(DF)|
 
@@ -42,11 +42,11 @@
 - 1-form --> vector : (a_1, a_2, a_3) = G^(-1) * (a^1_1, a^1_2, a^1_3)
 - 2-form --> vector : (a_1, a_2, a_3) =          (a^2_1, a^2_2, a^2_3) / |det(DF)|
 
-Let h_i = ||DF[:, i]||. The normalized-vector representation stores a^*_i = h_i a_i.
-Consequently, the inverse transformations added here are 1-form --> norm, 2-form --> norm,
-and vector --> norm: each first obtains the Cartesian vector and then multiplies component i
+Let h_i = ||DF[:, i]||. The unit-basis representation (formerly "norm") stores a^*_i = h_i a_i.
+Consequently, the inverse transformations added here are 1-form --> unit, 2-form --> unit,
+and vector --> unit: each first obtains the Cartesian vector and then multiplies component i
 by h_i. These are used when :meth:`Domain.transform` converts a saved FEEC field to the
-``"norm"`` representation.
+``"unit"`` representation.
 """
 
 from numpy import empty, shape, sqrt, zeros
@@ -215,10 +215,10 @@ def tran(
 
         - 0, 1: ``0_to_3``, ``3_to_0``
         - 10, 11: ``1_to_2``, ``2_to_1``
-        - 12, 13, 14: ``norm_to_v``, ``norm_to_1``, ``norm_to_2``
+        - 12, 13, 14: ``unit_to_v``, ``unit_to_1``, ``unit_to_2``
         - 15, 16: ``v_to_1``, ``v_to_2``
         - 17, 18: ``1_to_v``, ``2_to_v``
-        - 19, 20, 21: ``1_to_norm``, ``2_to_norm``, ``v_to_norm``
+        - 19, 20, 21: ``1_to_unit``, ``2_to_unit``, ``v_to_unit``
 
     args_domain : DomainArguments
         Domain info.
@@ -261,13 +261,13 @@ def tran(
         linalg_kernels.matrix_vector(dfmat2, vec1, out)
         out[:] = out / abs(detdf)
 
-    # norm vector to vector
+    # unit-basis vector to vector
     elif kind_fun == 12:
         out[0] = a[0] / sqrt(dfmat1[0, 0] ** 2 + dfmat1[1, 0] ** 2 + dfmat1[2, 0] ** 2)
         out[1] = a[1] / sqrt(dfmat1[0, 1] ** 2 + dfmat1[1, 1] ** 2 + dfmat1[2, 1] ** 2)
         out[2] = a[2] / sqrt(dfmat1[0, 2] ** 2 + dfmat1[1, 2] ** 2 + dfmat1[2, 2] ** 2)
 
-    # norm vector to 1-form (a^1 = G * a)
+    # unit-basis vector to 1-form (a^1 = G * a)
     elif kind_fun == 13:
         vec1[0] = a[0] / sqrt(dfmat1[0, 0] ** 2 + dfmat1[1, 0] ** 2 + dfmat1[2, 0] ** 2)
         vec1[1] = a[1] / sqrt(dfmat1[0, 1] ** 2 + dfmat1[1, 1] ** 2 + dfmat1[2, 1] ** 2)
@@ -276,7 +276,7 @@ def tran(
         linalg_kernels.matrix_vector(dfmat1, vec1, vec2)
         linalg_kernels.matrix_vector(dfmat2, vec2, out)
 
-    # norm vector to 2-form (a^2 = |det(DF)| * a)
+    # unit-basis vector to 2-form (a^2 = |det(DF)| * a)
     elif kind_fun == 14:
         out[0] = a[0] / sqrt(dfmat1[0, 0] ** 2 + dfmat1[1, 0] ** 2 + dfmat1[2, 0] ** 2)
         out[1] = a[1] / sqrt(dfmat1[0, 1] ** 2 + dfmat1[1, 1] ** 2 + dfmat1[2, 1] ** 2)
@@ -304,7 +304,7 @@ def tran(
     elif kind_fun == 18:
         out[:] = a / abs(detdf)
 
-    # 1-form to normalized vector
+    # 1-form to unit-basis vector
     elif kind_fun == 19:
         linalg_kernels.matrix_inv_with_det(dfmat1, detdf, dfmat2)
         linalg_kernels.transpose(dfmat2, dfmat3)
@@ -314,14 +314,14 @@ def tran(
         out[1] = out[1] * sqrt(dfmat1[0, 1] ** 2 + dfmat1[1, 1] ** 2 + dfmat1[2, 1] ** 2)
         out[2] = out[2] * sqrt(dfmat1[0, 2] ** 2 + dfmat1[1, 2] ** 2 + dfmat1[2, 2] ** 2)
 
-    # 2-form to normalized vector
+    # 2-form to unit-basis vector
     elif kind_fun == 20:
         out[:] = a / abs(detdf)
         out[0] = out[0] * sqrt(dfmat1[0, 0] ** 2 + dfmat1[1, 0] ** 2 + dfmat1[2, 0] ** 2)
         out[1] = out[1] * sqrt(dfmat1[0, 1] ** 2 + dfmat1[1, 1] ** 2 + dfmat1[2, 1] ** 2)
         out[2] = out[2] * sqrt(dfmat1[0, 2] ** 2 + dfmat1[1, 2] ** 2 + dfmat1[2, 2] ** 2)
 
-    # Cartesian vector to normalized vector
+    # Cartesian vector to unit-basis vector
     elif kind_fun == 21:
         out[0] = a[0] * sqrt(dfmat1[0, 0] ** 2 + dfmat1[1, 0] ** 2 + dfmat1[2, 0] ** 2)
         out[1] = a[1] * sqrt(dfmat1[0, 1] ** 2 + dfmat1[1, 1] ** 2 + dfmat1[2, 1] ** 2)

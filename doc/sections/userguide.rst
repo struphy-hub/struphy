@@ -80,6 +80,12 @@ or pass it directly when creating the simulation:
 
     sim = Simulation(model=model, logging_level=logging.INFO)
 
+At ``logging.DEBUG``, the propagators log the statistics of their linear solvers in every time step
+(e.g. ``Iterations for ShearAlfven: 14``) and the feectools solvers the residual of every iteration.
+The level of the ``feectools`` logger can be set separately, e.g.
+``set_logging_level(logging.DEBUG, feectools_level=logging.WARNING)`` keeps only the per-step statistics.
+A linear solve that does not converge logs a warning at any level.
+
 Environment configuration is done with :class:`~struphy.EnvironmentOptions`.
 This affects runtime behavior and output organization, not the physics:
 
@@ -689,7 +695,7 @@ structure of the poloidal harmonics of a field component:
 
     from struphy.post_processing import mode_analysis as ma
 
-    # Fourier coefficients c_m(r, t) of the radial velocity (normalized basis) for m = 0..3, n = -1 along eta3
+    # Fourier coefficients c_m(r, t) of the radial velocity (unit basis) for m = 0..3, n = -1 along eta3
     coeffs = ma.mode_coefficients(out, "mhd/velocity", ms=(0, 1, 2, 3), n=-1, component=0)
     spectrum = ma.time_spectrum(coeffs)                   # amplitudes A_m(r, omega), omega >= 0
     omega = ma.peak_frequency(spectrum, m=1, r=0.5)       # frequency of the largest peak at r = 0.5

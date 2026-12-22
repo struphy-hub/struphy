@@ -211,7 +211,9 @@ if profiling:
 
 from struphy import set_logging_level
 
-set_logging_level(logging.INFO)
+# with --setup profiling, the struphy logger is at DEBUG: the propagators log their solver iterations in every step
+# (read by the pproc script); the per-iteration residuals of the feectools solvers stay off
+set_logging_level(logging.DEBUG if profiling else logging.INFO, feectools_level=logging.WARNING)
 
 # ------------------
 # Import Struphy API
@@ -338,19 +340,19 @@ sim = Simulation(
 
 from struphy.linear_algebra.solver import SolverParameters
 
-# with --setup profiling, the solver iterations of each step are logged (read by the pproc script); with --polar,
+# with --setup profiling, the solver iterations of each step are logged at DEBUG (read by the pproc script); with --polar,
 # the mass matrix solves of the sound wave and background current steps use the polar mass matrix preconditioner
 mass_precond = "PolarMassMatrixPreconditioner" if args.polar else "MassMatrixPreconditioner"
 model.propagators.shear_alf.options = model.propagators.shear_alf.Options(
-    precond=args.precond, solver_params=SolverParameters(info=profiling)
+    precond=args.precond, solver_params=SolverParameters()
 )
 model.propagators.bg_current.options = model.propagators.bg_current.Options(
-    precond=mass_precond, solver_params=SolverParameters(info=profiling)
+    precond=mass_precond, solver_params=SolverParameters()
 )
 model.propagators.sound.options = model.propagators.sound.Options(
     precond="StiffnessPreconditioner" if args.sound_precond == "stiffness" else mass_precond,
     precond_M3=mass_precond,
-    solver_params=SolverParameters(info=profiling),
+    solver_params=SolverParameters(),
 )
 model.propagators.bg_pressure.options = model.propagators.bg_pressure.Options()
 

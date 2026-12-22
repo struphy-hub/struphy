@@ -188,7 +188,6 @@ class ShearAlfvenNonlinear(Propagator):
 
     @profile
     def allocate(self):
-        self._info = self.options.solver_params.info
 
         self._velocity_mass = VelocityMass(
             self.derham, self.domain, self.mass_ops, self.projected_equil, rho_field=self.rho_field
@@ -271,10 +270,9 @@ class ShearAlfvenNonlinear(Propagator):
 
         diffs = self.update_feec_variables(u=un1, b=bn1)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for ShearAlfvenNonlinear: {info['success']}")
-            logger.info(f"Iterations for ShearAlfvenNonlinear: {info['niter']}")
-            logger.info(f"Picard iterations for ShearAlfvenNonlinear: {it}")
-            logger.info(f"Maxdiff u2 for ShearAlfvenNonlinear: {diffs['u']}")
-            logger.info(f"Maxdiff b2 for ShearAlfvenNonlinear: {diffs['b']}")
-            logger.info("")
+        logger.debug(f"Status     for ShearAlfvenNonlinear: {info['success']}")
+        logger.debug(f"Iterations for ShearAlfvenNonlinear: {info['niter']}")
+        logger.debug(f"Picard iterations for ShearAlfvenNonlinear: {it}")
+        logger.debug(f"Maxdiff u2 for ShearAlfvenNonlinear: {diffs['u']}")
+        logger.debug(f"Maxdiff b2 for ShearAlfvenNonlinear: {diffs['b']}")
+        logger.debug("")

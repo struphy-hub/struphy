@@ -260,7 +260,9 @@ References:
 
 from struphy import set_logging_level
 
-set_logging_level(logging.INFO)
+# with --setup profiling, the struphy logger is at DEBUG: the propagators log their solver iterations in every step
+# (read by the pproc script); the per-iteration residuals of the feectools solvers stay off
+set_logging_level(logging.DEBUG if profiling else logging.INFO, feectools_level=logging.WARNING)
 
 # ------------------
 # Import Struphy API
@@ -449,23 +451,17 @@ if args.parallel_algo == "rk4":
     )
 else:
     props.push_parallel.options = props.push_parallel.Options(algo=args.parallel_algo, filter_params=filter_params)
-# with --setup profiling, the solver iterations of each step are logged (read by the pproc script)
-props.shear_alf.options = props.shear_alf.Options(
-    filter_params=filter_params, solver_params=SolverParameters(info=profiling)
-)
-props.cc5d_gradb.options = props.cc5d_gradb.Options(
-    filter_params=filter_params, solver_params=SolverParameters(info=profiling)
-)
+# with --setup profiling, the solver iterations of each step are logged at DEBUG (read by the pproc script)
+props.shear_alf.options = props.shear_alf.Options(filter_params=filter_params, solver_params=SolverParameters())
+props.cc5d_gradb.options = props.cc5d_gradb.Options(filter_params=filter_params, solver_params=SolverParameters())
 # (CurrentCoupling5DDensity accumulates no vector: nothing to filter)
-props.cc5d_density.options = props.cc5d_density.Options(solver_params=SolverParameters(info=profiling))
-props.cc5d_curlb.options = props.cc5d_curlb.Options(
-    filter_params=filter_params, solver_params=SolverParameters(info=profiling)
-)
+props.cc5d_density.options = props.cc5d_density.Options(solver_params=SolverParameters())
+props.cc5d_curlb.options = props.cc5d_curlb.Options(filter_params=filter_params, solver_params=SolverParameters())
 if args.magnetosonic_cross_b0:
     props.magnetosonic.options = props.magnetosonic.Options()
 else:
-    props.bg_current.options = props.bg_current.Options(solver_params=SolverParameters(info=profiling))
-    props.sound.options = props.sound.Options(solver_params=SolverParameters(info=profiling))
+    props.bg_current.options = props.bg_current.Options(solver_params=SolverParameters())
+    props.sound.options = props.sound.Options(solver_params=SolverParameters())
 
 # ------------------
 # Initial conditions

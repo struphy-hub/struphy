@@ -69,7 +69,7 @@ def test_shear_alfven_cc5d_stiffness_preconditioner(monkeypatch, nonlinear: bool
         )
         prop = model.propagators.shear_alf
         prop.options = prop.Options(
-            precond=precond, nonlinear=nonlinear, solver_params=SolverParameters(tol=1e-12, maxiter=1000, info=True)
+            precond=precond, nonlinear=nonlinear, solver_params=SolverParameters(tol=1e-12, maxiter=1000)
         )
         sim = Simulation(
             model=model,

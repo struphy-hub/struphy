@@ -82,7 +82,8 @@ def _variational_p_polar(
         time_opts=Time(dt=0.02, Tend=0.02),
         domain=domains.IGAPolarCylinder(num_elements=(4, 6), degree=(2, 2), a=1.0, Lz=4.0),
         equil=equils.ScrewPinch(a=1.0, R0=4.0 / (2 * np.pi), B0=1.0, q0=1.05, q1=1.8, n1=0.0, n2=0.0, na=1.0, beta=0.1),
-        grid=grids.TensorProductGrid(num_elements=(4, 6, 2)),
+        # the periodic eta_3 direction needs degree + 1 elements (2 for degree 1, 3 for degree 2)
+        grid=grids.TensorProductGrid(num_elements=(4, 6, degree[2] + 1)),
         derham_opts=DerhamOptions(degree=degree, bcs=(("free", "dirichlet"), None, None), polar_splines=True),
     )
     for comp, (ls, ms) in enumerate((((1,), (1,)), ((1,), (2,)), ((2,), (1,)))):

@@ -566,7 +566,7 @@ def test_evaluate_transforms_hcurl_fields_on_mapped_domains(run, monkeypatch, do
     save_raw_field(run, "e_field")
 
     source = field(eta1, eta2, eta3)
-    for target in ("1", "2", "v", "norm"):
+    for target in ("1", "2", "v", "unit"):
         result = run.evaluate(
             "em_fields/e_field",
             eta1=eta1,
@@ -590,6 +590,123 @@ def test_evaluate_transforms_hcurl_fields_on_mapped_domains(run, monkeypatch, do
         expected = np.squeeze(np.asarray(expected))
         np.testing.assert_allclose(result, expected)
         assert result.dims == ("component", "eta1", "eta2")
+
+
+def _vector_field(space_id):
+    """A mock raw vector field of the FEEC space ``space_id`` with smooth, distinct components."""
+
+    class Field:
+        def __call__(self, eta1, eta2, eta3, *, squeeze_out=False):
+            eta1, eta2, eta3 = np.meshgrid(eta1, eta2, eta3, indexing="ij")
+            return [1.0 + eta1, 2.0 - eta2, 0.5 + eta1 * eta3]
+
+    field = Field()
+    field.space_id = space_id
+    return field
+
+
+@pytest.mark.mpi_skip
+@pytest.mark.parametrize("space_id, form", [("Hcurl", "1"), ("Hdiv", "2"), ("H1vec", "v")])
+@pytest.mark.parametrize(
+    "domain",
+    [
+        pytest.param(domains.Cuboid(l1=0.0, r1=2.0), id="cuboid"),
+        pytest.param(domains.HollowTorus(a1=0.2, a2=0.4, R0=1.0, tor_period=1), id="hollow-torus"),
+        pytest.param(domains.Colella(alpha=0.2), id="non-orthogonal-colella"),
+    ],
+)
+def test_evaluate_physical_and_magnitude_of_vector_fields(run, monkeypatch, domain, space_id, form):
+    """representation="physical" is the push-forward to Cartesian components, "magnitude" its Euclidean norm."""
+    eta1 = np.linspace(0.2, 0.8, 4)
+    eta2 = np.linspace(0.1, 0.9, 5)
+    eta3 = 0.25
+    field = _vector_field(space_id)
+    monkeypatch.setattr(run, "domain", domain)
+    monkeypatch.setattr(run, "spline_fields", lambda *, t: {"em_fields": {"e_field": field}})
+    save_raw_field(run, "e_field")
+
+    def evaluate(representation):
+        return run.evaluate("em_fields/e_field", eta1=eta1, eta2=eta2, eta3=eta3, t=0, representation=representation)
+
+    expected = np.squeeze(np.asarray(domain.push(field(eta1, eta2, eta3), eta1, eta2, eta3, kind=form)))
+    physical = evaluate("physical")
+    assert physical.dims == ("component", "eta1", "eta2")
+    assert physical.attrs["representation"] == "physical"
+    np.testing.assert_allclose(physical, expected)
+
+    magnitude = evaluate("magnitude")
+    assert magnitude.dims == ("eta1", "eta2")
+    assert magnitude.attrs["representation"] == "magnitude"
+    np.testing.assert_allclose(magnitude, np.linalg.norm(expected, axis=0))
+
+    # "unit" holds the components in the unit tangent basis, not the magnitude: on a non-orthogonal mapping,
+    # their Euclidean norm differs from the magnitude of the field
+    unit_basis = evaluate(None)
+    assert unit_basis.attrs["representation"] == "unit"
+    norm_of_components = np.linalg.norm(unit_basis.values, axis=0)
+    if isinstance(domain, domains.Colella):
+        assert not np.allclose(norm_of_components, magnitude.values, rtol=1e-3)
+    else:
+        np.testing.assert_allclose(norm_of_components, magnitude.values)
+
+
+@pytest.mark.mpi_skip
+def test_evaluate_representation_norm_is_deprecated(run, monkeypatch):
+    """representation="norm", the former name of "unit", gives the "unit" components with a FutureWarning."""
+    field = _vector_field("Hcurl")
+    monkeypatch.setattr(run, "domain", domains.Colella(alpha=0.2))
+    monkeypatch.setattr(run, "spline_fields", lambda *, t: {"em_fields": {"e_field": field}})
+    save_raw_field(run, "e_field")
+    etas = dict(eta1=np.linspace(0.2, 0.8, 4), eta2=np.linspace(0.1, 0.9, 5), eta3=0.25)
+
+    with pytest.warns(FutureWarning, match='"norm" is deprecated, use "unit"'):
+        old = run.evaluate("em_fields/e_field", t=0, representation="norm", **etas)
+    new = run.evaluate("em_fields/e_field", t=0, representation="unit", **etas)
+    assert old.attrs["representation"] == new.attrs["representation"] == "unit"
+    xr.testing.assert_identical(old, new)
+
+
+@pytest.mark.mpi_skip
+@pytest.mark.parametrize("space_id", ["H1", "L2"])
+def test_evaluate_physical_of_scalar_fields(run, monkeypatch, space_id):
+    """For scalar fields, "physical" is the value of the physical scalar (a 3-form is divided by det DF)."""
+    domain = domains.Colella(alpha=0.2)
+    eta1 = np.linspace(0.2, 0.8, 4)
+    eta2 = np.linspace(0.1, 0.9, 5)
+    eta3 = 0.25
+
+    class Field:
+        def __call__(self, eta1, eta2, eta3, *, squeeze_out=False):
+            eta1, eta2, eta3 = np.meshgrid(eta1, eta2, eta3, indexing="ij")
+            return 1.0 + eta1 + 10 * eta2
+
+    field = Field()
+    field.space_id = space_id
+    monkeypatch.setattr(run, "domain", domain)
+    monkeypatch.setattr(run, "spline_fields", lambda *, t: {"em_fields": {"phi": field}})
+    save_raw_field(run, "phi")
+
+    physical = run.evaluate("em_fields/phi", eta1=eta1, eta2=eta2, eta3=eta3, t=0, representation="physical")
+    form = output_module.PUSH_KINDS[space_id]
+    expected = np.squeeze(np.asarray(domain.push(field(eta1, eta2, eta3), eta1, eta2, eta3, kind=form)))
+    assert physical.dims == ("eta1", "eta2")
+    assert physical.attrs["representation"] == "physical"
+    np.testing.assert_allclose(physical, expected)
+    if space_id == "L2":
+        assert not np.allclose(physical, np.squeeze(field(eta1, eta2, eta3)))
+
+    with pytest.raises(ValueError, match="needs a vector field"):
+        run.evaluate("em_fields/phi", eta1=eta1, eta2=eta2, eta3=eta3, t=0, representation="magnitude")
+
+
+@pytest.mark.mpi_skip
+def test_evaluate_rejects_unknown_representations(run, monkeypatch):
+    field = _vector_field("Hcurl")
+    monkeypatch.setattr(run, "domain", domains.Cuboid())
+    monkeypatch.setattr(run, "spline_fields", lambda *, t: {"em_fields": {"e_field": field}})
+    save_raw_field(run, "e_field")
+    with pytest.raises(ValueError, match="cannot transform '1' fields to representation 'xyz'"):
+        run.evaluate("em_fields/e_field", eta1=0.5, eta2=0.5, eta3=0.5, t=0, representation="xyz")
 
 
 @pytest.mark.parametrize(

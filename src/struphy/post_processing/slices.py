@@ -32,7 +32,8 @@ BASES = {
     "1": "1-form",
     "2": "2-form",
     "v": "vector field",
-    "norm": "normalized basis",
+    "unit": "unit basis",
+    "norm": "unit basis",  # deprecated name of "unit"
     "physical": "Cartesian",
 }
 
@@ -134,7 +135,7 @@ def evaluate_plane(out: Output, domain, name, t, exact, plane: Plane, n_pts, kin
     A scalar field (``kind`` None) is plotted as it is. Without ``components``, a vector field is given by the
     ``kind`` of its push-forward ("1", "2" or "v"): it is pushed forward to its Cartesian components and its
     magnitude is plotted. With ``components``, ``kind`` is the basis of its three components ("1", "2", "v",
-    "norm", or "physical" for the Cartesian ones, see :meth:`Output.field_basis`), which are returned along a first
+    "unit", or "physical" for the Cartesian ones, see :meth:`Output.field_basis`), which are returned along a first
     axis of length 3 (the exact values too).
     ``exact(eta1, eta2, eta3, x, y, z)`` returns the exact values of what is plotted, or None without an exact
     solution. All arrays have the axis ``cut`` of length ``len(plane.values)``; the copies of ``plane.tiles`` are
@@ -143,14 +144,10 @@ def evaluate_plane(out: Output, domain, name, t, exact, plane: Plane, n_pts, kin
     etas[plane.cut] = list(plane.values)
     # Cartesian components are rotated with the coordinates of a torus sector (logical ones are not)
     cartesian = kind is not None and (not components or kind == "physical")
-    form = (out.field_form(name) if kind == "physical" else kind) if cartesian else None
-    data = out.evaluate(name, t=t, representation=form if cartesian else kind, **etas)
+    data = out.evaluate(name, t=t, representation="physical" if cartesian else kind, **etas)
     grids = [data.coords[e].values for e in ("eta1", "eta2", "eta3")]
     if kind is None:
         values = data.values
-    elif cartesian:
-        values = domain.push([data.isel(component=k).values for k in range(3)], *grids, kind=form)
-        values = np.stack([xp.to_numpy(c) for c in values])
     else:
         values = np.stack([data.isel(component=k).values for k in range(3)])
     E1, E2, E3 = np.meshgrid(*grids, indexing="ij")
@@ -254,7 +251,7 @@ def plot_physical_slices(
         Evaluation points per cell of the simulation grid.
     components : bool
         Show the three components of each vector field, one figure each (``<key><1|2|3>_slices_<plane>``), in the
-        basis ``kind`` ("1", "2", "v", "norm" or "physical", see :meth:`Output.field_basis`), instead of the
+        basis ``kind`` ("1", "2", "v", "unit" or "physical", see :meth:`Output.field_basis`), instead of the
         magnitude of its push-forward. ``exact`` then returns the three components along a first axis.
     all_planes : bool
         For tori, also the planes ``xz`` and ``yz`` (see :func:`physical_planes`).
@@ -301,7 +298,7 @@ def plot_line_profiles(out: Output, domain, name, label, snapshots, kind=None, n
     snapshots : list[int]
         Positions of the saved time steps, e.g. ``out.standard_snapshots()``.
     kind : str | None
-        None for a scalar field, else the basis of the components of a vector field ("1", "2", "v", "norm", or
+        None for a scalar field, else the basis of the components of a vector field ("1", "2", "v", "unit", or
         "physical" for the Cartesian ones, see :meth:`Output.field_basis`).
     n_pts : int
         Number of points along eta1.
@@ -311,25 +308,13 @@ def plot_line_profiles(out: Output, domain, name, label, snapshots, kind=None, n
     Figure
     """
     eta1 = np.linspace(0.0, 1.0, n_pts)
-    cartesian = kind == "physical"
-    form = out.field_form(name) if cartesian else kind
-    data = out.evaluate(name, t=list(snapshots), representation=form, eta1=eta1, eta2=0.5, eta3=0.5)
+    data = out.evaluate(name, t=list(snapshots), representation=kind, eta1=eta1, eta2=0.5, eta3=0.5)
     x = data.coords["X"].values  # along eta1
     times = np.asarray(data.coords["t"].values)
     if kind is None:
         values = data.values[:, None]  # (t, 1, eta1)
     else:
         values = np.stack([data.isel(component=k).values for k in range(3)], axis=1)  # (t, 3, eta1)
-        if cartesian:
-            grids = (eta1, np.array([0.5]), np.array([0.5]))
-            values = np.stack(
-                [
-                    np.stack(
-                        [xp.to_numpy(c).reshape(-1) for c in domain.push([*v[:, :, None, None]], *grids, kind=form)]
-                    )
-                    for v in values
-                ]
-            )
     n_comps = values.shape[1]
     fig, axes = plt.subplots(n_comps, 1, figsize=(7, 2.6 * n_comps + 0.8), sharex=True, squeeze=False)
     for k, ax in enumerate(axes[:, 0]):

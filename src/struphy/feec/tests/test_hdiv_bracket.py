@@ -157,7 +157,7 @@ def test_hdiv_bracket_matrix_free(map_name):
 
 def _polar_derham():
     domain = domains.IGAPolarCylinder(num_elements=(6, 9), degree=(2, 2), a=1.0, Lz=3.0)
-    grid = TensorProductGrid(num_elements=(6, 9, 2))
+    grid = TensorProductGrid(num_elements=(6, 9, 3))
     derham = Derham(
         grid,
         DerhamOptions(degree=(2, 2, 2), bcs=(("free", "dirichlet"), None, None), polar_splines=True),

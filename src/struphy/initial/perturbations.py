@@ -368,7 +368,7 @@ class CoaxialWaveguideElectric_r(Perturbation):
         self._b = b
 
         # use the setters
-        self.given_in_basis = "norm"
+        self.given_in_basis = "unit"
         self.comp = 0
 
     def __call__(self, eta1, eta2, eta3):
@@ -415,7 +415,7 @@ class CoaxialWaveguideElectric_theta(Perturbation):
         self._b = b
 
         # use the setters
-        self.given_in_basis = "norm"
+        self.given_in_basis = "unit"
         self.comp = 1
 
     def __call__(self, eta1, eta2, eta3):
@@ -459,7 +459,7 @@ class CoaxialWaveguideMagnetic(Perturbation):
         self._b = b
 
         # use the setters
-        self.given_in_basis = "norm"
+        self.given_in_basis = "unit"
         self.comp = 2
 
     def __call__(self, eta1, eta2, eta3):
