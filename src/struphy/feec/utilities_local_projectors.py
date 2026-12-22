@@ -1,6 +1,8 @@
 import cunumpy as xp
 
-from struphy.feec.local_projectors_kernels import are_quadrature_points_zero, get_rows, select_quasi_points
+from struphy.feec.local_projectors.kernels.are_quadrature_points_zero import are_quadrature_points_zero
+from struphy.feec.local_projectors.kernels.get_rows import get_rows
+from struphy.feec.local_projectors_kernels import select_quasi_points
 
 
 def split_points(

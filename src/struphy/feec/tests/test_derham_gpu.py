@@ -63,7 +63,34 @@ def test_derham_on_cupy(bcs):
 
 
 @requires_cupy
-def test_local_projectors_not_supported_on_cupy():
-    """Local projectors have no device implementation yet; the Derham fails when it is created."""
-    with cunumpy.use_backend("cupy"), pytest.raises(NotImplementedError, match="Local projectors"):
-        make_derham(local_projectors=True)
+def test_local_projectors_on_cupy():
+    """The local projectors into every space and a BasisProjectionOperatorLocal give the same coefficients on both
+    backends, as device arrays on CuPy."""
+    from struphy.feec.basis_projection_ops import BasisProjectionOperatorLocal
+    from struphy.kernel_arguments.local_projectors_args_cuda import CudaLocalProjectorsArguments
+
+    def f(e1, e2, e3):
+        return cunumpy.sin(2 * np.pi * e1) * cunumpy.cos(2 * np.pi * e2) + cunumpy.sin(2 * np.pi * e3)
+
+    def g(e1, e2, e3):
+        return 1.0 + cunumpy.cos(2 * np.pi * e1) * cunumpy.sin(2 * np.pi * e3)
+
+    coefficients = {}
+    for backend in ("numpy", "cupy"):
+        with cunumpy.use_backend(backend):
+            derham = make_derham(local_projectors=True)
+            assert isinstance(derham.P0._solve_args, CudaLocalProjectorsArguments) is (backend == "cupy")
+            vectors = [derham.projectors[key](f if key in "03" else [f, g, f]) for key in "0123v"]
+            # scalar -> scalar, and all blocks of a vector -> vector operator
+            for P, V, x, weights in (
+                (derham.P0, derham.V0fem, vectors[0], [[g]]),
+                (derham.P1, derham.V2fem, vectors[2], [[None, f, g], [g, None, f], [f, g, None]]),
+            ):
+                vectors.append(BasisProjectionOperatorLocal(P, V, weights).dot(x))
+            coefficients[backend] = [
+                block._data for vector in vectors for block in getattr(vector, "blocks", (vector,))
+            ]
+
+    for host, device in zip(coefficients["numpy"], coefficients["cupy"], strict=True):
+        assert cunumpy.is_gpu(device)
+        np.testing.assert_allclose(cunumpy.to_numpy(device), host, rtol=1e-11, atol=1e-11)

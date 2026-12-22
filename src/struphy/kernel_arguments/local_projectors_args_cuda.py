@@ -2,8 +2,7 @@
 
 Takes the same constructor arguments and has the same attributes as the pyccel class, but holds CuPy arrays and
 is passed to CUDA kernels as one C struct (``kernel_arguments/local_projectors_args.cuh``, generated from
-:attr:`CudaLocalProjectorsArguments.fields`). No CUDA kernel uses it yet: local projectors are not supported on
-the CuPy backend.
+:attr:`CudaLocalProjectorsArguments.fields`), the kernels in ``feec/local_projectors/kernels``.
 """
 
 import numpy as np

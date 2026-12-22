@@ -2104,6 +2104,272 @@ def hybrid_weight_args(domain):
     return (*pads, *pts, *spans, *nq, *wts, *data, xp.asarray(n_data), geometry_domain(domain).args_domain)
 
 
+# ---------------------------------------------------------------- local_projectors
+
+# ---------------------------------------------------------------- local projector kernels
+
+# number of B-splines per direction, and the degrees with periodic and with clamped splines (clamped local projectors
+# need a degree of at least 3; degree 4 on 9 splines reaches every branch of select_quasi_points, periodic degree 1 is
+# the special case of compute_shifts)
+LOCAL_PROJ_NBASIS = (7, 9, 8)
+LOCAL_PROJ_DEGREE_PERIODIC = (2, 3, 1)
+LOCAL_PROJ_DEGREE_CLAMPED = (3, 4, 3)
+LOCAL_PROJ_PADS = (2, 1, 3)
+LOCAL_PROJ_DOFS_SHAPE = (5, 4, 6)  # points or intervals of the degrees-of-freedom kernels
+
+
+def local_proj_arguments(space_key, IoH, periodic, offset):
+    """Arguments of a local projector with random weights, on the active backend, and the host data the builders need.
+
+    The first `offset` rows of each direction belong to another process, and so does the last row of direction 2 if
+    `offset` is not zero. As in the clamped local projectors, weights without a quasi-interpolation point are zero
+    (the kernels must not look up their points).
+
+    Returns ``args_solve``, the degrees, the number of quasi-points and the number of local rows per direction.
+    """
+    from struphy.feec.local_projectors_kernels import compute_shifts, get_local_problem_size, select_quasi_points
+    from struphy.kernel_arguments.local_projectors_args_kernels import LocalProjectorsArguments
+
+    rng = np.random.default_rng(50 + space_key)
+    degree = np.array(
+        [
+            per if is_per else cl
+            for per, cl, is_per in zip(LOCAL_PROJ_DEGREE_PERIODIC, LOCAL_PROJ_DEGREE_CLAMPED, periodic)
+        ],
+        dtype=np.int64,
+    )
+    n_basis = np.array(LOCAL_PROJ_NBASIS, dtype=np.int64)
+    IoH, periodic = np.array(IoH, dtype=bool), np.array(periodic, dtype=bool)
+    shift = np.zeros(3, dtype=np.int64)
+    compute_shifts(IoH, degree, n_basis, shift)
+    n_weights = [int(n) for n in get_local_problem_size(periodic, degree, IoH)]
+
+    n_points, n_rows, wij, wts, translation, inv_translation = [], [], [], [], [], []
+    for d in range(3):
+        p, n = int(degree[d]), int(n_basis[d])
+        if periodic[d]:
+            points = 2 * n if p == 1 else 2 * (n + p - 1) - 1
+        else:
+            points = int(select_quasi_points(n - 1, p, n, False)[1])
+        points -= int(IoH[d])  # intervals between the points
+        rows = n - int(IoH[d] and not periodic[d])
+        # weights away from zero, except for some of them
+        weights = rng.uniform(0.5, 1.5, (rows, n_weights[d])) * rng.choice([-1.0, 1.0], (rows, n_weights[d]))
+        weights[rng.random(weights.shape) < 0.1] = 0.0
+        if not periodic[d]:
+            for i in range(rows):
+                start = int(select_quasi_points(i, p, n, False)[0])
+                weights[i, max(points - start, 0) :] = 0.0
+        n_points.append(points)
+        n_rows.append(rows)
+        wij.append(weights)
+        wts.append(rng.random((points, p)))
+        translation.append(rng.permutation(points).astype(np.int64))
+        inv_translation.append(np.argsort(translation[-1]).astype(np.int64))
+
+    starts = np.array([offset] * 3, dtype=np.int64)
+    ends = np.array(n_rows, dtype=np.int64) - 1
+    ends[1] -= min(offset, 1)
+    args_class = CudaLocalProjectorsArguments if xp.get_backend() == "cupy" else LocalProjectorsArguments
+    args_solve = args_class(
+        space_key,
+        *(xp.asarray(a) for a in (IoH, shift, np.array(n_points, dtype=np.int64), *translation, starts, ends)),
+        *(xp.asarray(a) for a in (np.array(LOCAL_PROJ_PADS, dtype=np.int64), n_basis, periodic, degree)),
+        *(xp.asarray(a) for a in (*wij, *wts, *inv_translation)),
+    )
+    return args_solve, tuple(int(p) for p in degree), tuple(n_points), tuple(int(n) for n in ends + 1 - starts)
+
+
+# (space_key, interpolation or histopolation, periodic or clamped, first local row): every space
+LOCAL_PROJ_SOLVE_CASES = (
+    (0, (False, False, False), (True, True, True), 0),
+    (0, (False, False, False), (False, False, False), 1),
+    (1, (True, False, False), (False, True, False), 0),
+    (1, (False, False, True), (True, False, True), 2),
+    (2, (False, True, True), (True, False, True), 0),
+    (3, (True, True, True), (False, False, False), 0),
+    (3, (True, True, True), (True, True, True), 1),
+    (4, (False, False, False), (True, False, False), 0),
+)
+
+
+def solve_local_main_loop_args(case):
+    args_solve, _, n_points, n_local = local_proj_arguments(*case)
+    rng = np.random.default_rng(51)
+    out = rng.normal(size=tuple(n + 2 * pad for n, pad in zip(n_local, LOCAL_PROJ_PADS)))
+    return args_solve, xp.asarray(rng.normal(size=n_points)), xp.asarray(out)
+
+
+def local_proj_row_regions(n_local):
+    """``rows0, rows1, rows2, rowe0, rowe1, rowe2``: two regions of local rows in directions 1 and 3, one in
+    direction 2; local row 2 is in none of them in directions 1 and 3, local row 0 in direction 2."""
+    rows = ([0, 3], [1], [0, 3])
+    rowe = ([1, n_local[0] - 1], [n_local[1] - 1], [1, n_local[2] - 1])
+    return tuple(xp.asarray(np.array(region, dtype=np.int64)) for region in (*rows, *rowe))
+
+
+def solve_local_main_loop_weighted_args(case):
+    args_solve, _, n_points, n_local = local_proj_arguments(*case)
+    rng = np.random.default_rng(52)
+    return (
+        args_solve,
+        xp.asarray(rng.normal(size=n_points)),
+        *local_proj_row_regions(n_local),
+        xp.asarray(rng.normal(size=n_local)),  # rows outside of the regions keep their value
+        *(xp.asarray(rng.random(n)) for n in n_points),
+    )
+
+
+# (component c, periodic or clamped): the degrees differ between the directions
+LOCAL_PROJ_DOFS_CASES = tuple((c, periodic) for c in range(3) for periodic in ((True,) * 3, (False,) * 3))
+
+
+def local_proj_dofs_arguments(space_key, quadrature, periodic):
+    """``args_solve``, random function values at the points and the zeroed degrees of freedom; `quadrature` flags the
+    directions with histopolation, which have ``degree`` quadrature points per interval."""
+    args_solve, degree, _, _ = local_proj_arguments(space_key, quadrature, periodic, 0)
+    shape = tuple(n * p if quad else n for n, p, quad in zip(LOCAL_PROJ_DOFS_SHAPE, degree, quadrature))
+    values = xp.asarray(np.random.default_rng(53).normal(size=shape))
+    return args_solve, values, xp.zeros(LOCAL_PROJ_DOFS_SHAPE), degree
+
+
+def local_proj_basis(shape, quadrature, degree):
+    """Values of a basis function at the points (three arrays) and the flags of the intervals on which it is not zero.
+
+    In each direction the function vanishes at interpolation point 1 (exactly) and 2 (below the threshold 1e-16), or on
+    histopolation interval 1 (flag 0; the values are kept, so that a kernel ignoring the flag would be noticed).
+    """
+    rng = np.random.default_rng(54)
+    basis, are_zero = [], []
+    for d in range(3):
+        values = rng.uniform(0.1, 1.0, shape[d])
+        if not quadrature[d]:
+            values[1:3] = 0.0, 1e-17
+        flags = np.ones(LOCAL_PROJ_DOFS_SHAPE[d], dtype=np.int64)
+        flags[1] = 0
+        basis.append(xp.asarray(values))
+        are_zero.append(xp.asarray(flags))
+    return basis, are_zero
+
+
+def local_proj_1_form_directions(c):
+    return tuple(d == c for d in range(3))
+
+
+def local_proj_2_form_directions(c):
+    return tuple(d != c for d in range(3))
+
+
+def get_dofs_local_1_form_ec_component_args(case):
+    c, periodic = case
+    args_solve, f3, f_eval_aux, _ = local_proj_dofs_arguments(1, local_proj_1_form_directions(c), periodic)
+    return args_solve, f3, f_eval_aux, c
+
+
+def get_dofs_local_1_form_ec_component_weighted_args(case):
+    c, periodic = case
+    quadrature = local_proj_1_form_directions(c)
+    args_solve, fc, f_eval_aux, degree = local_proj_dofs_arguments(1, quadrature, periodic)
+    basis, are_zero = local_proj_basis(fc.shape, quadrature, degree)
+    return args_solve, fc, *basis, are_zero[c], f_eval_aux, c
+
+
+def get_dofs_local_2_form_ec_component_args(case):
+    c, periodic = case
+    args_solve, fc, f_eval_aux, _ = local_proj_dofs_arguments(2, local_proj_2_form_directions(c), periodic)
+    return args_solve, fc, f_eval_aux, c
+
+
+def get_dofs_local_2_form_ec_component_weighted_args(case):
+    c, periodic = case
+    quadrature = local_proj_2_form_directions(c)
+    args_solve, fc, f_eval_aux, degree = local_proj_dofs_arguments(2, quadrature, periodic)
+    basis, are_zero = local_proj_basis(fc.shape, quadrature, degree)
+    return args_solve, fc, *basis, *(are_zero[d] for d in range(3) if d != c), f_eval_aux, c
+
+
+def get_dofs_local_3_form_args(periodic):
+    return local_proj_dofs_arguments(3, (True,) * 3, periodic)[:3]
+
+
+def get_dofs_local_3_form_weighted_args(periodic):
+    args_solve, faux, f_eval, degree = local_proj_dofs_arguments(3, (True,) * 3, periodic)
+    basis, are_zero = local_proj_basis(faux.shape, (True,) * 3, degree)
+    return args_solve, faux, *basis, *are_zero, f_eval
+
+
+# (periodic or clamped, column, first local row): columns that reach their rows directly and around the periodic
+# boundary, from both sides
+LOCAL_PROJ_ASSEMBLY_CASES = (
+    ((True, True, True), (0, 8, 3), 0),
+    ((True, False, True), (6, 4, 0), 0),
+    ((False, False, False), (3, 4, 4), 0),
+    ((False, True, False), (4, 0, 5), 1),
+)
+
+
+def assemble_basis_projection_operator_local_args(case):
+    periodic, col, offset = case
+    rng = np.random.default_rng(55)
+    n_basis, p = np.array(LOCAL_PROJ_NBASIS, dtype=np.int64), np.array(LOCAL_PROJ_DEGREE_PERIODIC, dtype=np.int64)
+    pds = np.array(LOCAL_PROJ_PADS, dtype=np.int64)
+    starts, ends = np.full(3, offset, dtype=np.int64), n_basis - 1
+    n_local = tuple(int(n) for n in ends + 1 - starts)
+    mat = rng.normal(size=tuple(int(n) for n in (*(n_local + 2 * pds), *(2 * p + 1))))
+    return (
+        *(xp.asarray(a) for a in (starts, ends, pds, np.array(periodic, dtype=bool), p, np.array(col, dtype=np.int64))),
+        xp.asarray(n_basis),
+        xp.asarray(mat),
+        xp.asarray(rng.normal(size=n_local)),
+        *local_proj_row_regions(n_local),
+    )
+
+
+def fill_matrix_column_args(case):
+    """The rows from `offset` on belong to this process; the matrix has one row per global coefficient."""
+    offset, col = case
+    rng = np.random.default_rng(56)
+    n_basis, pds = np.array((4, 5, 3), dtype=np.int64), np.array(LOCAL_PROJ_PADS, dtype=np.int64)
+    starts, ends = np.array((offset, 0, offset), dtype=np.int64), n_basis - 1
+    coeff = rng.normal(size=tuple(int(n) for n in ends + 1 - starts + 2 * pds))
+    return (
+        *(xp.asarray(a) for a in (starts, ends, pds)),
+        col,
+        xp.asarray(n_basis),
+        xp.asarray(rng.normal(size=(60, 6))),
+        xp.asarray(coeff),
+    )
+
+
+def are_quadrature_points_zero_args(p):
+    """Eight intervals: the spline is zero on two of them, and at all points but the last on another one."""
+    basis = np.random.default_rng(57).uniform(0.1, 1.0, (8, p))
+    basis[[0, 5]] = 0.0
+    basis[3, :-1] = 0.0
+    return xp.ones(8, dtype=np.int64), p, xp.asarray(basis.ravel())
+
+
+# (column, first row, degree, periodic, IoH, BoD) for 10 B-splines: every sparsity pattern, with a column at each end
+# and one in the middle; periodic splines of degree 1 are a special case, degree 4 has clamped rows of every kind
+GET_ROWS_CASES = tuple(
+    (col, starts, p, periodic, IoH, BoD)
+    for periodic in (True, False)
+    for IoH in (False, True)
+    for BoD in (False, True)
+    for p in ((1, 3) if periodic else (3, 4))
+    for col, starts in ((0, 0), (4, 2), (8 if BoD and not periodic else 9, 0))
+)
+
+
+def get_rows_args(case):
+    col, starts, p, periodic, IoH, BoD = case
+    n_b_splines = 10
+    n_d_splines = n_b_splines if periodic else n_b_splines - 1
+    ends = (n_d_splines if IoH else n_b_splines) - 1
+    n_basis = n_d_splines if BoD else n_b_splines
+    return col, starts, ends, p, n_basis, periodic, IoH, BoD, xp.zeros(ends + 1 - starts, dtype=np.int64)
+
+
 PARITY_CASES = {
     # atomic additions: the summation order over elements differs from pyccel
     "kernel_3d_mat": ParityCases((0, 1), kernel_3d_mat_args, rtol=1e-12, atol=1e-13, n_threads=kernel_3d_mat_threads),
@@ -2622,4 +2888,44 @@ PARITY_CASES = {
     "hybrid_weight": ParityCases(
         range(N_GEOMETRY_DOMAINS), hybrid_weight_args, n_threads=feec_threads("hybrid_weight"), **GEOMETRY_TOLERANCES
     ),
+    # local_projectors
+    # local projectors: every thread sums its entry in the order of the pyccel kernel
+    "solve_local_main_loop": ParityCases(
+        LOCAL_PROJ_SOLVE_CASES, solve_local_main_loop_args, n_threads=size_of(2), rtol=1e-12, atol=1e-13
+    ),
+    "solve_local_main_loop_weighted": ParityCases(
+        LOCAL_PROJ_SOLVE_CASES, solve_local_main_loop_weighted_args, n_threads=size_of(8), rtol=1e-12, atol=1e-13
+    ),
+    "get_dofs_local_1_form_ec_component": ParityCases(
+        LOCAL_PROJ_DOFS_CASES, get_dofs_local_1_form_ec_component_args, n_threads=size_of(2), rtol=1e-12, atol=1e-13
+    ),
+    "get_dofs_local_1_form_ec_component_weighted": ParityCases(
+        LOCAL_PROJ_DOFS_CASES,
+        get_dofs_local_1_form_ec_component_weighted_args,
+        n_threads=size_of(6),
+        rtol=1e-12,
+        atol=1e-13,
+    ),
+    "get_dofs_local_2_form_ec_component": ParityCases(
+        LOCAL_PROJ_DOFS_CASES, get_dofs_local_2_form_ec_component_args, n_threads=size_of(2), rtol=1e-12, atol=1e-13
+    ),
+    "get_dofs_local_2_form_ec_component_weighted": ParityCases(
+        LOCAL_PROJ_DOFS_CASES,
+        get_dofs_local_2_form_ec_component_weighted_args,
+        n_threads=size_of(7),
+        rtol=1e-12,
+        atol=1e-13,
+    ),
+    "get_dofs_local_3_form": ParityCases(
+        ((True,) * 3, (False,) * 3), get_dofs_local_3_form_args, n_threads=size_of(2), rtol=1e-12, atol=1e-13
+    ),
+    "get_dofs_local_3_form_weighted": ParityCases(
+        ((True,) * 3, (False,) * 3), get_dofs_local_3_form_weighted_args, n_threads=size_of(8), rtol=1e-12, atol=1e-13
+    ),
+    "assemble_basis_projection_operator_local": ParityCases(
+        LOCAL_PROJ_ASSEMBLY_CASES, assemble_basis_projection_operator_local_args, n_threads=size_of(8)
+    ),
+    "fill_matrix_column": ParityCases(((0, 0), (1, 5)), fill_matrix_column_args, n_threads=size_of(6)),
+    "are_quadrature_points_zero": ParityCases((1, 3), are_quadrature_points_zero_args),
+    "get_rows": ParityCases(GET_ROWS_CASES, get_rows_args),
 }
