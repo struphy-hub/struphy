@@ -293,7 +293,8 @@ class Simulation(SimulationBase):
         return collect_kernels(*owners)
 
     def _compile_setup_cuda_kernels(self) -> None:
-        """Compile the CUDA kernels that :meth:`allocate` itself calls (mass-matrix assembly) before it calls them.
+        """Compile the CUDA kernels that :meth:`allocate` itself calls before it calls them: the 3d assembly kernels
+        of the mass matrices, of the L2 projections and of the basis projection operators.
 
         :meth:`compile_cuda_kernels` runs after :meth:`allocate`, so without this the first assembly would include
         the compilation (~1 s per kernel on a node whose CuPy cache does not have it yet), in the assembly's
@@ -303,10 +304,13 @@ class Simulation(SimulationBase):
         if xp.get_backend() != "cupy":
             return
 
+        from struphy.feec.kernels.assemble_dofs_for_weighted_basisfuns_3d import assemble_dofs_for_weighted_basisfuns_3d
         from struphy.feec.kernels.kernel_3d_mat import kernel_3d_mat
+        from struphy.feec.kernels.kernel_3d_vec import kernel_3d_vec
 
         with ProfileManager.profile_region("setup: compile cuda kernels (assembly)"):
-            kernel_3d_mat.compile()
+            for kernel in (kernel_3d_mat, kernel_3d_vec, assemble_dofs_for_weighted_basisfuns_3d):
+                kernel.compile()
 
     def compile_cuda_kernels(self) -> tuple[Kernel, ...]:
         """Compile the CUDA versions of the kernels of :meth:`kernels` now, before the time stepping.

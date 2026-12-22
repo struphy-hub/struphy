@@ -1874,6 +1874,236 @@ def calculate_guiding_center_from_6d_args(n_cols):
     return xp.asarray(markers), xp.asarray(B_cart)
 
 
+# ---------------------------------------------------------------- feec
+
+# ---------------------------------------------------------------- FEEC assembly kernels
+
+
+def feec_threads(name):
+    """The launch size of the FEEC kernel `name`, as its folder declares it (``_n_threads``)."""
+    import importlib
+
+    return lambda args: importlib.import_module(f"struphy.feec.kernels.{name}")._n_threads(args)
+
+
+# elements and quadrature points per direction
+FEEC_ELEMENTS, FEEC_QUADS = (3, 2, 2), (3, 2, 2)
+# degrees of the codomain and of the domain, paddings (at least the degrees)
+FEEC_PI, FEEC_PJ, FEEC_PADS = (2, 1, 1), (1, 2, 1), (2, 3, 2)
+FEEC_TOLERANCES = {"rtol": 1e-12, "atol": 1e-13}
+
+
+def feec_grid(rng, dims, degree):
+    """Spans, quadrature weights and random basis values of the directions `dims`, for splines of degrees `degree`
+    (one per entry of `dims`)."""
+    sizes = [(FEEC_ELEMENTS[d], FEEC_QUADS[d]) for d in dims]
+    spans = [xp.asarray(np.arange(n, dtype=np.int64) + p) for (n, _), p in zip(sizes, degree)]
+    wts = [xp.asarray(rng.random((n, q))) for n, q in sizes]
+    # two derivatives, as in the quadrature grids: the kernels take the values, index 0
+    bases = [xp.asarray(rng.random((n, p + 1, 2, q))) for (n, q), p in zip(sizes, degree)]
+    return spans, wts, bases
+
+
+def feec_weight(rng, dims):
+    """Random function values at the quadrature points (flattened per direction)."""
+    return xp.asarray(rng.normal(size=tuple(FEEC_ELEMENTS[d] * FEEC_QUADS[d] for d in dims)))
+
+
+def feec_rows(dims, degree, pads):
+    """Shape of the vector data (the rows of the matrix data), with ghost regions."""
+    return tuple(FEEC_ELEMENTS[d] + p + 2 * pad for d, p, pad in zip(dims, degree, pads))
+
+
+def feec_mat_args(ndim):
+    """Arguments of kernel_1d_mat and kernel_2d_mat; `case` is the start index of the rows in direction 1 (1: the first
+    row is a ghost row, local index -1)."""
+
+    def build(case):
+        rng = np.random.default_rng(40 + case)
+        dims = range(ndim)
+        pi, pj, pads, starts = FEEC_PI[:ndim], FEEC_PJ[:ndim], FEEC_PADS[:ndim], (case, 0)[:ndim]
+        spans, wts, bi = feec_grid(rng, dims, pi)
+        _, _, bj = feec_grid(rng, dims, pj)
+        # added to, not overwritten
+        data = xp.asarray(rng.normal(size=feec_rows(dims, pi, pads) + tuple(2 * pad + 1 for pad in pads)))
+        return (*spans, *pi, *pj, *starts, *pads, *wts, *bi, *bj, feec_weight(rng, dims), data)
+
+    return build
+
+
+def feec_vec_args(ndim):
+    """Arguments of kernel_1d_vec, kernel_2d_vec, kernel_3d_vec and kernel_3d_diag; `case` as in feec_mat_args."""
+
+    def build(case):
+        rng = np.random.default_rng(50 + case)
+        dims = range(ndim)
+        pi, pads, starts = FEEC_PI[:ndim], FEEC_PADS[:ndim], (case, 0, 0)[:ndim]
+        spans, wts, bi = feec_grid(rng, dims, pi)
+        data = xp.asarray(rng.normal(size=feec_rows(dims, pi, pads)))  # added to, not overwritten
+        return (*spans, *pi, *starts, *pads, *wts, *bi, feec_weight(rng, dims), data)
+
+    return build
+
+
+def feec_eval_args(ndim):
+    """Arguments of kernel_1d_eval, kernel_2d_eval and kernel_3d_eval; `case` as in feec_mat_args. The output is larger
+    than the quadrature grid by one entry per direction, which the kernels set to zero."""
+
+    def build(case):
+        rng = np.random.default_rng(60 + case)
+        dims = range(ndim)
+        pi, pads, starts = FEEC_PI[:ndim], FEEC_PADS[:ndim], (case, 0, 0)[:ndim]
+        spans, _, bi = feec_grid(rng, dims, pi)
+        coeffs_data = xp.asarray(rng.normal(size=feec_rows(dims, pi, pads)))
+        values = xp.asarray(rng.normal(size=tuple(FEEC_ELEMENTS[d] * FEEC_QUADS[d] + 1 for d in dims)))
+        return (*spans, *pi, *starts, *pads, *bi, coeffs_data, values)
+
+    return build
+
+
+def kernel_3d_matrixfree_args(case):
+    """Different degrees and paddings of the domain and the codomain; `case` = (start index of the codomain, of the
+    domain) in direction 1."""
+    rng = np.random.default_rng(70 + 2 * case[0] + case[1])
+    dims, padsj = range(3), (1, 2, 3)
+    spansi, wts, bi = feec_grid(rng, dims, FEEC_PI)
+    spansj, _, bj = feec_grid(rng, dims, FEEC_PJ)
+    return (
+        *spansi,
+        *spansj,
+        *FEEC_PI,
+        *FEEC_PJ,
+        *(case[0], 0, 0),
+        *(case[1], 0, 0),
+        *FEEC_PADS,
+        *padsj,
+        *wts,
+        *bi,
+        *bj,
+        feec_weight(rng, dims),
+        xp.asarray(rng.normal(size=feec_rows(dims, FEEC_PI, FEEC_PADS))),  # added to, not overwritten
+        xp.asarray(rng.normal(size=feec_rows(dims, FEEC_PJ, padsj))),
+    )
+
+
+def surface_kernel_3d_mat_args(case):
+    """`case` = (normal direction, first or last basis function of that direction, start index in direction 0)."""
+    normal_dir, at_end, start = case
+    rng = np.random.default_rng(80 + 10 * normal_dir + 2 * at_end + start)
+    dims = [d for d in range(3) if d != normal_dir]
+    spans, wts, bi = feec_grid(rng, dims, [FEEC_PI[d] for d in dims])
+    _, _, bj = feec_grid(rng, dims, [FEEC_PJ[d] for d in dims])
+    boundary_index = FEEC_ELEMENTS[normal_dir] + FEEC_PI[normal_dir] - 1 if at_end else 0
+    rows = feec_rows(range(3), FEEC_PI, FEEC_PADS)
+    data = xp.asarray(rng.normal(size=rows + tuple(2 * pad + 1 for pad in FEEC_PADS)))  # added to, not overwritten
+    return (
+        *spans,
+        *FEEC_PI,
+        *FEEC_PJ,
+        *(start, 0, 0),
+        *FEEC_PADS,
+        *wts,
+        *bi,
+        *bj,
+        boundary_index,
+        normal_dir,
+        feec_weight(rng, dims),
+        data,
+    )
+
+
+def surface_kernel_3d_vec_args(case):
+    """`case` = (global index of the surface in direction 0, start index in direction 1)."""
+    boundary_index, start = case
+    rng = np.random.default_rng(110 + 2 * boundary_index + start)
+    dims = (1, 2)
+    spans, wts, bi = feec_grid(rng, dims, FEEC_PI[1:])
+    data = xp.asarray(rng.normal(size=feec_rows(range(3), FEEC_PI, FEEC_PADS)))  # added to, not overwritten
+    return (
+        *spans,
+        *FEEC_PI,
+        *(0, start, 0),
+        *FEEC_PADS,
+        *wts,
+        *bi,
+        boundary_index,
+        feec_weight(rng, dims),
+        data,
+    )
+
+
+def assemble_dofs_direction(rng, kind):
+    """One direction of the assemble_dofs kernels: the 5 DOFs (rows) 1, ..., 5 of a periodic space with 8 basis
+    functions of degree 2.
+
+    `kind` is "interpolation" (one point per DOF), "histopolation" (three points per cell, all cells split in two, as
+    for an even degree) or "larger_output" (as "interpolation", with more output than input basis functions and output
+    splines of degree 1, i.e. another cut-off for the column index).
+    """
+    n_dofs, start, dim_in, p = 5, 1, 8, 2
+    n_sub, nq = (2, 3) if kind == "histopolation" else (1, 1)
+    sub = np.tile(np.arange(n_sub, dtype=np.int64), n_dofs)
+    dof = np.repeat(np.arange(start, start + n_dofs), n_sub)
+    # the non-zero basis functions are dof - 1, dof, dof + 1; for "larger_output" they are dof, dof + 1, dof + 2, where
+    # the cut-off 1 moves the last one to another column
+    span = np.repeat((dof + (2 if kind == "larger_output" else 1))[:, None], nq, axis=1)
+    # periodic images, so that both corrections of the column index are used
+    span[dof == start] += dim_in
+    span[dof == start + n_dofs - 1] -= dim_in
+    if nq > 1:
+        span[0, -1] += 1  # the span may change inside an interval
+    return {
+        "wts": rng.random((sub.size, nq)),
+        "span": span.astype(np.int64),
+        "basis": rng.random((sub.size, nq, p + 1)),
+        "sub": sub,
+        "dim_in": dim_in,
+        "dim_out": dim_in + 1 if kind == "larger_output" else dim_in,
+        "p_out": 1 if kind == "larger_output" else p,
+        "points": sub.size * nq,
+        "rows": n_dofs,
+        "start": start,
+    }
+
+
+ASSEMBLE_DOFS_KINDS = ("interpolation", "histopolation", "larger_output")
+
+
+def assemble_dofs_args(kinds):
+    """Arguments of assemble_dofs_for_weighted_basisfuns_{1,2,3}d, with one kind of :func:`assemble_dofs_direction` per
+    direction. The output starts with random values, which the kernels overwrite."""
+    rng = np.random.default_rng(120 + sum(3**n * ASSEMBLE_DOFS_KINDS.index(kind) for n, kind in enumerate(kinds)))
+    ndim = len(kinds)
+    dirs = [assemble_dofs_direction(rng, kind) for kind in kinds]
+    starts = np.array([d["start"] for d in dirs], dtype=np.int64)
+    ends = starts + np.array([d["rows"] - 1 for d in dirs], dtype=np.int64)
+    # the paddings of the input space (columns) hold the largest index difference after the correction, 2 - 8 = -6
+    pads_in, pads_out = np.full(ndim, 6, dtype=np.int64), np.full(ndim, 1, dtype=np.int64)
+    if ndim == 3:
+        pads_in[1:] = 2  # smaller matrix; no "larger_output" in these directions
+    mat = rng.normal(size=(*(d["rows"] + 2 * pad for d, pad in zip(dirs, pads_out)), *(2 * pads_in + 1)))
+    return (
+        xp.asarray(mat),
+        *(xp.asarray(index) for index in (starts, ends, pads_in, starts, ends, pads_out)),
+        xp.asarray(rng.normal(size=tuple(d["points"] for d in dirs))),
+        *(xp.asarray(d[key]) for key in ("wts", "span", "basis", "sub") for d in dirs),
+        *(d[key] for key in ("dim_in", "dim_out", "p_out") for d in dirs),
+    )
+
+
+def hybrid_weight_args(domain):
+    """Every mapping on 2 x 1 x 2 elements; the density is below the threshold 0.001 at some points."""
+    rng = np.random.default_rng(130)
+    ne, nq, pads = (2, 1, 2), (2, 3, 2), (1, 2, 1)
+    pts = [xp.asarray(rng.uniform(0.1, 0.9, (n, q))) for n, q in zip(ne, nq)]
+    spans = [xp.asarray(np.arange(n, dtype=np.int64)) for n in ne]
+    wts = [xp.asarray(rng.random((n, q))) for n, q in zip(ne, nq)]
+    data = [xp.asarray(rng.normal(size=tuple(n * q for n, q in zip(ne, nq)))) for _ in range(3)]
+    n_data = rng.uniform(0.5, 1.5, tuple(n + 2 * pad for n, pad in zip(ne, pads)) + nq)
+    n_data[..., 0, 1, :] = 1e-4
+    return (*pads, *pts, *spans, *nq, *wts, *data, xp.asarray(n_data), geometry_domain(domain).args_domain)
+
+
 PARITY_CASES = {
     # atomic additions: the summation order over elements differs from pyccel
     "kernel_3d_mat": ParityCases((0, 1), kernel_3d_mat_args, rtol=1e-12, atol=1e-13, n_threads=kernel_3d_mat_threads),
@@ -2328,4 +2558,68 @@ PARITY_CASES = {
     ),
     # one thread per marker, a row of the saved orbits
     "calculate_guiding_center_from_6d": ParityCases((7, 8), calculate_guiding_center_from_6d_args, atol=1e-13),
+    # feec
+    # FEEC assembly: atomic additions, the summation order differs from pyccel
+    "kernel_1d_mat": ParityCases((0, 1), feec_mat_args(1), n_threads=feec_threads("kernel_1d_mat"), **FEEC_TOLERANCES),
+    "kernel_2d_mat": ParityCases((0, 1), feec_mat_args(2), n_threads=feec_threads("kernel_2d_mat"), **FEEC_TOLERANCES),
+    "kernel_1d_vec": ParityCases((0, 1), feec_vec_args(1), n_threads=feec_threads("kernel_1d_vec"), **FEEC_TOLERANCES),
+    "kernel_2d_vec": ParityCases((0, 1), feec_vec_args(2), n_threads=feec_threads("kernel_2d_vec"), **FEEC_TOLERANCES),
+    "kernel_3d_vec": ParityCases((0, 1), feec_vec_args(3), n_threads=feec_threads("kernel_3d_vec"), **FEEC_TOLERANCES),
+    "kernel_3d_diag": ParityCases(
+        (0, 1), feec_vec_args(3), n_threads=feec_threads("kernel_3d_diag"), **FEEC_TOLERANCES
+    ),
+    "kernel_3d_matrixfree": ParityCases(
+        ((0, 0), (1, 0), (0, 1)),
+        kernel_3d_matrixfree_args,
+        n_threads=feec_threads("kernel_3d_matrixfree"),
+        **FEEC_TOLERANCES,
+    ),
+    "surface_kernel_3d_mat": ParityCases(
+        [(normal_dir, at_end, start) for normal_dir in range(3) for at_end in (False, True) for start in (0, 1)],
+        surface_kernel_3d_mat_args,
+        n_threads=feec_threads("surface_kernel_3d_mat"),
+        **FEEC_TOLERANCES,
+    ),
+    "surface_kernel_3d_vec": ParityCases(
+        ((0, 0), (4, 0), (0, 1)),
+        surface_kernel_3d_vec_args,
+        n_threads=feec_threads("surface_kernel_3d_vec"),
+        **FEEC_TOLERANCES,
+    ),
+    # one thread per output entry
+    "kernel_1d_eval": ParityCases(
+        (0, 1), feec_eval_args(1), n_threads=feec_threads("kernel_1d_eval"), **FEEC_TOLERANCES
+    ),
+    "kernel_2d_eval": ParityCases(
+        (0, 1), feec_eval_args(2), n_threads=feec_threads("kernel_2d_eval"), **FEEC_TOLERANCES
+    ),
+    "kernel_3d_eval": ParityCases(
+        (0, 1), feec_eval_args(3), n_threads=feec_threads("kernel_3d_eval"), **FEEC_TOLERANCES
+    ),
+    "assemble_dofs_for_weighted_basisfuns_1d": ParityCases(
+        [(kind,) for kind in ASSEMBLE_DOFS_KINDS],
+        assemble_dofs_args,
+        n_threads=feec_threads("assemble_dofs_for_weighted_basisfuns_1d"),
+        **FEEC_TOLERANCES,
+    ),
+    "assemble_dofs_for_weighted_basisfuns_2d": ParityCases(
+        [(kind, ASSEMBLE_DOFS_KINDS[n - 1]) for n, kind in enumerate(ASSEMBLE_DOFS_KINDS)],
+        assemble_dofs_args,
+        n_threads=feec_threads("assemble_dofs_for_weighted_basisfuns_2d"),
+        **FEEC_TOLERANCES,
+    ),
+    "assemble_dofs_for_weighted_basisfuns_3d": ParityCases(
+        (
+            ("interpolation", "histopolation", "interpolation"),
+            ("histopolation", "interpolation", "histopolation"),
+            ("larger_output", "histopolation", "histopolation"),
+        ),
+        assemble_dofs_args,
+        n_threads=feec_threads("assemble_dofs_for_weighted_basisfuns_3d"),
+        **FEEC_TOLERANCES,
+    ),
+    # one thread per quadrature point, every mapping
+    "hybrid_weight": ParityCases(
+        range(N_GEOMETRY_DOMAINS), hybrid_weight_args, n_threads=feec_threads("hybrid_weight"), **GEOMETRY_TOLERANCES
+    ),
 }
