@@ -1023,3 +1023,19 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
   branch (`_u_diff` is computed but not passed), so the `const_factor` term never acts on the markers.
 - Parity cases use B nearly parallel to b_0: with independent random fields b_0 . G^{-1} B can pass through zero on
   anisotropic mappings, which would amplify round-off in the later Runge-Kutta stages.
+
+**Hybrid 5D accumulation (current coupling), 12 kernels.** `cc_lin_mhd_5d_{D,curlb,gradB_dg_init,gradB_dg}` and their
+`_1form` variants, `cc_lin_mhd_5d_{D_mf,curlb_mf,gradB}_1form` and `cc_lin_mhd_5d_M`.
+
+- One thread per marker; `Accumulator`, `AccumulatorVector` and `CurrentCoupling5DDensity` pass
+  `n_threads=args_markers.n_markers`. Matrix and vector data are written by the fillers of `particle_to_mat_kernels.cuh`
+  with atomic additions; `cc_lin_mhd_5d_D_mf_1form` writes only the columns of its own marker. No new device helper.
+- The `b_prod` matrices are zeroed per thread (pyccel zeroes them once; only their diagonal keeps the zeros).
+- `cc_lin_mhd_5d_gradB_dg(_1form)`: the parameter `const` is renamed to `const_factor` in both versions (C++ keyword).
+  The midpoint is `x - floor(x)`, the Fortran `MODULO` of pyccel (as in `eval_gradB_ediff`).
+- `CurrentCoupling5DDensity` passes `epsilon` as a Python float (a 0-d array on CuPy is rejected by a CUDA `double`), as
+  the curl-B and grad-B propagators do. No propagator had a CuPy restriction because of these kernels.
+- The parity cases of the `_1form` kernels use a larger b_0 and a smaller curl b_0, so that B*_parallel, by which they
+  divide, stays away from zero with the inverse metric.
+- Found, not changed: `cc_lin_mhd_5d_M` takes six matrix blocks that it never fills, and no propagator calls it.
+  `cc_lin_mhd_5d_gradB(_1form)` skip refilled markers (`markers[first_pusher_idx] == -1`), the `_dg` kernels do not.

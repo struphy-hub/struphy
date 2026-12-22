@@ -65,7 +65,7 @@ def cc_lin_mhd_5d_gradB_dg(
     grad_PBeq2: "float[:,:,:]",
     grad_PBeq3: "float[:,:,:]",
     basis_u: "int",
-    const: "float",
+    const_factor: "float",
 ):
     r"""TODO"""
 
@@ -190,7 +190,7 @@ def cc_lin_mhd_5d_gradB_dg(
 
             # beq * dg term contribution
             linalg_kernels.matrix_vector(tmp, eta_diff, tmp_v)
-            filling_v[:] += tmp_v / abs_b_star_para * const
+            filling_v[:] += tmp_v / abs_b_star_para * const_factor
 
             # b * gradPBeq contribution
             linalg_kernels.matrix_matrix(b_prod, norm_b_prod, tmp)
@@ -203,7 +203,7 @@ def cc_lin_mhd_5d_gradB_dg(
 
             # b * dg term contribution
             linalg_kernels.matrix_vector(tmp, eta_diff, tmp_v)
-            filling_v[:] += tmp_v / abs_b_star_para * const
+            filling_v[:] += tmp_v / abs_b_star_para * const_factor
 
             # call the appropriate matvec filler
             particle_to_mat_kernels.vec_fill_v0vec(
@@ -225,7 +225,7 @@ def cc_lin_mhd_5d_gradB_dg(
             # beq * dg term contribution
             linalg_kernels.matrix_vector(tmp, eta_diff, tmp_v)
 
-            filling_v[:] += tmp_v / abs_b_star_para / det_df * const
+            filling_v[:] += tmp_v / abs_b_star_para / det_df * const_factor
 
             # b * gradPBeq contribtuion
             linalg_kernels.matrix_matrix(b_prod, norm_b_prod, tmp)
@@ -241,7 +241,7 @@ def cc_lin_mhd_5d_gradB_dg(
             # b * dg term contribution
             linalg_kernels.matrix_vector(tmp, eta_diff, tmp_v)
 
-            filling_v[:] += tmp_v / abs_b_star_para / det_df * const
+            filling_v[:] += tmp_v / abs_b_star_para / det_df * const_factor
 
             # call the appropriate matvec filler
             particle_to_mat_kernels.vec_fill_v2(
