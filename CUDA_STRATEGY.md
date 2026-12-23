@@ -1006,3 +1006,19 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
 - **Tests.** The Newton kernels read ten free columns, more than `marker_arguments()` has, so
   `gc_iteration_arguments` builds a wider buffer. Its data keep the denominators (`eta_diff`, `B*_parallel`) away from
   zero, except for single markers that take the zero-difference branches. The evaluation cases skip components (-1).
+
+**Guiding-centre current-coupling pushers** (`push_gc_cc_J1_*`, `push_gc_cc_J2_*`, 11 kernels).
+
+- One thread per marker, no atomics: a thread reads and writes only its own marker column. Same arithmetic as pyccel.
+- The `_1form` kernels evaluate B as a 1-form and use `bv = G^{-1} B^1` and `B*_parallel / sqrt(g)`, as in pyccel.
+- `J2_stage_*` test `first_pusher_idx == -1` (`Hdiv` also `markers[0] == -1`) and apply the kinetic boundary conditions
+  in the kernel. `J2_dg_init_*` test `first_pusher_idx`, `J2_dg_*` test `markers[0]`; neither applies boundary
+  conditions (the propagator does at the end of the step).
+- `push_gc_cc_J2_dg_Hdiv(_1form)` evaluate at the mid-point wrapped into [0, 1) in periodic directions and folded into
+  [0, 1] in the others (`periodic`), as `eval_gradB_ediff`.
+- `CurrentCoupling5DGradB` calls its pushers and `eval_gradB_ediff` directly, not through `Pusher`, and now passes
+  `n_threads=args_markers.n_markers`: the inferred launch size is the first axis of the marker array, i.e. the number of
+  marker quantities, so only the first few markers would have been pushed on CuPy. The Butcher arrays go through
+  `xp.asarray`; `epsilon` and the discrete-gradient factor are Python floats (0-d arrays on CuPy otherwise).
+- Parity cases use B nearly parallel to b_0: with independent random fields b_0 . G^{-1} B can pass through zero on
+  anisotropic mappings, which would amplify round-off in the later Runge-Kutta stages.
