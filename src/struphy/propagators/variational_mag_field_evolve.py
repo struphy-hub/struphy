@@ -7,7 +7,6 @@ from feectools.linalg.basic import IdentityOperator
 from feectools.linalg.block import BlockLinearOperator, BlockVectorSpace
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.feec.preconditioner import MassMatrixPreconditioner
@@ -23,6 +22,7 @@ from struphy.linear_algebra.schur_solver import SchurSolverFull
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
+from struphy.propagators.utils import check_deprecated_model_option, warn_deprecated_model_option
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
@@ -109,16 +109,23 @@ class VariationalMagFieldEvolve(Propagator):
             assert new.space == "Hdiv"
             self._b = new
 
-    def __init__(self, divdiv_alpha: float = 0.0):
+    OptsModel = Literal["full", "full_p", "linear"]
+
+    def __init__(self, divdiv_alpha: float = 0.0, model: OptsModel = "full"):
         """
         Parameters
         ----------
         divdiv_alpha : float, default=0.0
             Coefficient of the div-div regularization of the kinetic energy (a parameter of the model, the same in
             all its variational propagators), see :func:`~struphy.feec.variational_utilities.kinetic_metric`.
+
+        model : {"full", "full_p", "linear"}, default="full"
+            Variant of the propagator, fixed by the model.
         """
         assert divdiv_alpha >= 0.0, f"divdiv_alpha must be non-negative, got {divdiv_alpha}."
+        check_option(model, self.OptsModel)
         self.variables = self.Variables()
+        self.model = model
         self.divdiv_alpha = divdiv_alpha
 
     @dataclass(repr=False)
@@ -127,8 +134,9 @@ class VariationalMagFieldEvolve(Propagator):
 
         Parameters
         ----------
-        model : {"full", "full_p", "linear"}, default="full"
-            Magnetic-field evolution model variant.
+        model : str, default=None
+            Deprecated and ignored: the variant is the constructor argument ``model``, set by the model. A value
+            that differs from it raises an error.
         solver : LiteralOptions.OptsSymmSolver, default="pcg"
             Linear solver for implicit substeps.
         precond : LiteralOptions.OptsMassPrecond, default="MassMatrixPreconditioner"
@@ -141,9 +149,8 @@ class VariationalMagFieldEvolve(Propagator):
             when it stagnates (with a warning).
         """
 
-        OptsModel = Literal["full", "full_p", "linear"]
         # propagator options
-        model: OptsModel = "full"
+        model: str = None
         solver: LiteralOptions.OptsSymmSolver = "pcg"
         precond: LiteralOptions.OptsMassPrecond = "MassMatrixPreconditioner"
         solver_params: SolverParameters = None
@@ -151,7 +158,7 @@ class VariationalMagFieldEvolve(Propagator):
 
         def __post_init__(self):
             # checks
-            check_option(self.model, self.OptsModel)
+            warn_deprecated_model_option(self)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsMassPrecond)
 
@@ -176,12 +183,11 @@ class VariationalMagFieldEvolve(Propagator):
 
     @profile
     def allocate(self):
-        self._model = self.options.model
+        check_deprecated_model_option(self)
+        self._model = self.model
         self._lin_solver = self.options.solver_params
         self._nonlin_solver = self.options.nonlin_solver
         self._linearize = self._nonlin_solver.linearize
-
-        self._info = self._nonlin_solver.info and (MPI.COMM_WORLD.Get_rank() == 0)
 
         # assembly of WMMnew happens in VariationalDensityEvolve
         self._Mrho = kinetic_metric(self.derham, self.mass_ops, self.basis_ops, self.divdiv_alpha)
@@ -221,7 +227,7 @@ class VariationalMagFieldEvolve(Propagator):
         self._linear_form_dl_db = b.space.zeros()
 
         if self._linearize:
-            self._extracted_b2 = self.derham.extraction_ops["2"].dot(self.projected_equil.b2)
+            self._extracted_b2 = self.projected_equil.b2
 
     def __call__(self, dt):
         # WMMnew is re-assembled in VariationalDensityEvolve: update the diagonal scaling of its preconditioner
@@ -231,9 +237,7 @@ class VariationalMagFieldEvolve(Propagator):
 
     def __call_newton(self, dt):
         """Solve the non linear system for updating the variables using Newton iteration method"""
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalMagFieldEvolve")
+        logger.debug("Newton iteration in VariationalMagFieldEvolve")
         # Compute implicit approximation of s^{n+1}
         un = self.variables.u.spline.vector
         bn = self.variables.b.spline.vector
@@ -311,8 +315,7 @@ class VariationalMagFieldEvolve(Propagator):
             # Get error
             stop = conv.stop(self._get_error_newton(mn_diff, bn_diff), it)
 
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
 
             if stop:
                 break
@@ -326,8 +329,7 @@ class VariationalMagFieldEvolve(Propagator):
 
             # normalized right-hand side: the tolerance of the linear solver is relative to the residual
             incr = dot_normalized(self._inv_Jacobian, self._tmp_f, self._tmp_incr)
-            if self._info:
-                logger.info(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
+            logger.debug(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
             un1 -= incr[0]
             bn1 -= incr[1]
 
@@ -357,7 +359,6 @@ class VariationalMagFieldEvolve(Propagator):
             pc=self.pc_Mv,
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
         )
 
         Jacs = BlockVectorSpace(
@@ -398,7 +399,6 @@ class VariationalMagFieldEvolve(Propagator):
             pc=self._Mrho_inv,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 

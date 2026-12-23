@@ -1,8 +1,8 @@
 """Post-process and plot the CurlCurl gaussian_cube example.
 
-Run as ``python pproc_gaussian_cube.py [sim_folder] [variant flags of params_gaussian_cube.py]``. The variant flags must be
+Run as ``python pproc_gaussian_cube.py [path_out] [variant flags of params_gaussian_cube.py]``. The variant flags must be
 those of the run; the exact solution and the run parameters are taken from ``params_gaussian_cube.py``, which reads them.
-Figures, errors and the resolution are written into ``<sim_folder>/results``, where the profiling packaging picks
+Figures, errors and the resolution are written into ``<path_out>/results``, where the profiling packaging picks
 them up and uploads them with the run.
 ``submit_gaussian_cube.py`` calls this script after each simulation.
 """

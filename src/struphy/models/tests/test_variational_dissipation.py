@@ -1,9 +1,11 @@
+import os
+
 import numpy as np
 import pytest
 from maybempi import MPI
 
 from struphy import EnvironmentOptions, FieldsBackground, Simulation, Time, domains, equils, grids, perturbations
-from struphy.models import VariationalMHD, VariationalPerturbativeMHD_with_q
+from struphy.models import VariationalPerturbativeMHD_with_q, ViscoResistiveMHD
 from struphy.models.variables import FEECVariable
 
 
@@ -11,7 +13,7 @@ def _run(model, tmp_path):
     sim = Simulation(
         model=model,
         # tmp_path differs per rank: all ranks write to the folder of rank 0
-        env=EnvironmentOptions(out_folders=MPI.COMM_WORLD.bcast(str(tmp_path), root=0), sim_folder="sim"),
+        env=EnvironmentOptions(path_out=os.path.join(MPI.COMM_WORLD.bcast(str(tmp_path), root=0), "sim")),
         time_opts=Time(dt=0.01, Tend=0.01),
         domain=domains.Cuboid(),
         equil=equils.HomogenSlab(),
@@ -20,7 +22,7 @@ def _run(model, tmp_path):
     sim.allocate()
     variables = [
         v
-        for species in (model.mhd, getattr(model, "em_fields", None))
+        for species in (getattr(model, "fluid", None) or model.mhd, getattr(model, "em_fields", None))
         if species is not None
         for v in vars(species).values()
         if isinstance(v, FEECVariable)
@@ -47,11 +49,11 @@ def test_linear_q_viscosity_resistivity(fast, tmp_path):
     """Non-zero mu/eta enters the Newton iteration of VariationalViscosity/Resistivity (issue #422)."""
     model = VariationalPerturbativeMHD_with_q(linear=True)
     props = model.propagators
-    props.variat_dens.options = props.variat_dens.Options(model="linear_q")
-    props.variat_alfven.options = props.variat_alfven.Options(model="linear")
-    props.variat_sound.options = props.variat_sound.Options(model="linear_q")
-    props.variat_viscous.options = props.variat_viscous.Options(model="linear_q", mu=0.1, fast=fast)
-    props.variat_resist.options = props.variat_resist.Options(model="linear_q", eta=0.1, fast=fast)
+    props.variat_dens.options = props.variat_dens.Options()
+    props.variat_alfven.options = props.variat_alfven.Options()
+    props.variat_sound.options = props.variat_sound.Options()
+    props.variat_viscous.options = props.variat_viscous.Options(mu=0.1, fast=fast)
+    props.variat_resist.options = props.variat_resist.Options(eta=0.1, fast=fast)
     model.mhd.density.add_background(FieldsBackground())
     model.mhd.sqrt_p.add_background(FieldsBackground())
     model.mhd.sqrt_p.add_perturbation(perturbations.ModesCos(ls=(1,), amps=(0.1,)))
@@ -62,12 +64,12 @@ def test_linear_q_viscosity_resistivity(fast, tmp_path):
 @pytest.mark.fluid
 def test_full_viscosity_resistivity(tmp_path):
     """model="full" evaluates the density 3-form in VariationalViscosity (issue #446)."""
-    model = VariationalMHD()
+    model = ViscoResistiveMHD()
     props = model.propagators
-    props.variat_dens.options = props.variat_dens.Options(model="full")
-    props.variat_viscous.options = props.variat_viscous.Options(model="full", mu=0.1, mu_a=0.1)
-    props.variat_resist.options = props.variat_resist.Options(model="full", eta=0.1, eta_a=0.1)
-    model.mhd.density.add_background(FieldsBackground())
-    model.mhd.entropy.add_background(FieldsBackground())
-    model.mhd.entropy.add_perturbation(perturbations.ModesCos(ls=(1,), amps=(0.1,)))
+    props.variat_dens.options = props.variat_dens.Options()
+    props.variat_viscous.options = props.variat_viscous.Options(mu=0.1, mu_a=0.1)
+    props.variat_resist.options = props.variat_resist.Options(eta=0.1, eta_a=0.1)
+    model.fluid.density.add_background(FieldsBackground())
+    model.fluid.entropy.add_background(FieldsBackground())
+    model.fluid.entropy.add_perturbation(perturbations.ModesCos(ls=(1,), amps=(0.1,)))
     _run(model, tmp_path)

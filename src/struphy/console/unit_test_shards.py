@@ -27,6 +27,7 @@ UNIT_TEST_SHARDS = {
         "linear_algebra/tests/",
         "post_processing/tests/",
         "simulation/tests/",
+        "physics/tests/",
         "utils/tests/",
         "models/tests/test_diagnostics_on_device.py",
         "models/tests/test_estimate_mem.py",

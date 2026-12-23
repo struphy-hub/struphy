@@ -9,10 +9,9 @@ from feectools.linalg.basic import IdentityOperator
 from feectools.linalg.block import BlockLinearOperator, BlockVectorSpace
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
-from struphy.feec.preconditioner import MassMatrixPreconditioner
+from struphy.feec.preconditioner import MassMatrixPreconditioner, mass_matrix_preconditioner
 from struphy.feec.variational_utilities import (
     InternalEnergyEvaluator,
     KineticEnergyEvaluator,
@@ -25,7 +24,11 @@ from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
-from struphy.propagators.utils import HdivDensityOperators
+from struphy.propagators.utils import (
+    HdivDensityOperators,
+    check_deprecated_model_option,
+    warn_deprecated_model_option,
+)
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
@@ -56,7 +59,7 @@ class VariationalDensityEvolve(Propagator):
     (:class:`~struphy.feec.variational_utilities.L2_transport_operator` with ``u_space="Hdiv"``) and the kinetic energy
     density :math:`\hat{\mathbf u}^{2,n} \cdot G \hat{\mathbf u}^{2,n+1}/(2g)`
     (:class:`~struphy.feec.variational_utilities.KineticEnergyEvaluator` with ``u_space="Hdiv"``). Not available with
-    polar splines or ``divdiv_alpha > 0``.
+    ``divdiv_alpha > 0``.
 
     On the logical domain:
 
@@ -148,7 +151,19 @@ class VariationalDensityEvolve(Propagator):
             assert new.space in ("H1vec", "Hdiv")
             self._u = new
 
-    def __init__(self, s: FEECVariable = None, divdiv_alpha: float = 0.0):
+    OptsModel = Literal[
+        "pressureless",
+        "barotropic",
+        "full",
+        "full_p",
+        "full_q",
+        "linear",
+        "perturbative",
+        "linear_q",
+        "perturbative_q",
+    ]
+
+    def __init__(self, s: FEECVariable = None, divdiv_alpha: float = 0.0, model: OptsModel = "barotropic"):
         """
         Parameters
         ----------
@@ -159,11 +174,16 @@ class VariationalDensityEvolve(Propagator):
         divdiv_alpha : float, default=0.0
             Coefficient of the div-div regularization of the kinetic energy (a parameter of the model, the same in
             all its variational propagators), see :func:`~struphy.feec.variational_utilities.kinetic_metric`.
+
+        model : {"pressureless", "barotropic", "full", "full_p", "full_q", "linear", "perturbative", "linear_q", "perturbative_q"}, default="barotropic"
+            Density/thermodynamic variant, fixed by the model.
         """
         assert divdiv_alpha >= 0.0, f"divdiv_alpha must be non-negative, got {divdiv_alpha}."
+        check_option(model, self.OptsModel)
         self.variables = self.Variables()
         self.s = s
         self.divdiv_alpha = divdiv_alpha
+        self.model = model
 
     @dataclass(repr=False)
     class Options(OptionsBase):
@@ -171,8 +191,9 @@ class VariationalDensityEvolve(Propagator):
 
         Parameters
         ----------
-        model : {"pressureless", "barotropic", "full", "full_p", "full_q", "linear", "perturbative", "linear_q", "perturbative_q"}, default="barotropic"
-            Density/thermodynamic model variant.
+        model : str, default=None
+            Deprecated and ignored: the variant is the constructor argument ``model``, set by the model. A value
+            that differs from it raises an error.
         gamma : float, default=5/3
             Adiabatic index.
         solver : LiteralOptions.OptsSymmSolver, default="pcg"
@@ -188,7 +209,7 @@ class VariationalDensityEvolve(Propagator):
         weights : {"frozen", "midpoint"}, default=None
             Density weight of the transport operator: at :math:`t^n` (``"frozen"``, first order in time) or at
             :math:`t^{n+1/2}` (``"midpoint"``, symmetric step, second order in a Strang splitting). None gives
-            ``"midpoint"`` for ``model="perturbative"`` and ``"frozen"`` otherwise. Not used by the linear models
+            ``"midpoint"`` for the variant ``model="perturbative"`` and ``"frozen"`` otherwise. Not used by the linear models
             (``"linear"``, ``"linear_q"``), whose weight is the equilibrium density.
         solver_params : SolverParameters, default=None
             Linear-solver controls. The solves are done for normalized right-hand sides, so ``tol`` is relative.
@@ -199,20 +220,9 @@ class VariationalDensityEvolve(Propagator):
         """
 
         # specific literals
-        OptsModel = Literal[
-            "pressureless",
-            "barotropic",
-            "full",
-            "full_p",
-            "full_q",
-            "linear",
-            "perturbative",
-            "linear_q",
-            "perturbative_q",
-        ]
         OptsJacobianSolver = Literal["pbicgstab", "rpbicgstab", "gmres"]
         # propagator options
-        model: OptsModel = "barotropic"
+        model: str = None
         gamma: float = 5.0 / 3.0
         solver: LiteralOptions.OptsSymmSolver = "pcg"
         precond: LiteralOptions.OptsMassPrecond = "MassMatrixPreconditioner"
@@ -223,10 +233,9 @@ class VariationalDensityEvolve(Propagator):
 
         def __post_init__(self):
             # checks
-            check_option(self.model, self.OptsModel)
-            if self.weights is None:
-                self.weights = "midpoint" if self.model == "perturbative" else "frozen"
-            check_option(self.weights, LiteralOptions.OptsTimeWeights)
+            warn_deprecated_model_option(self)
+            if self.weights is not None:
+                check_option(self.weights, LiteralOptions.OptsTimeWeights)
             check_option(self.jacobian_solver, self.OptsJacobianSolver)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsMassPrecond)
@@ -252,17 +261,19 @@ class VariationalDensityEvolve(Propagator):
 
     @profile
     def allocate(self):
-        if self.options.model == "full":
+        check_deprecated_model_option(self)
+        if self.model == "full":
             assert self.s is not None
 
-        self._model = self.options.model
+        self._model = self.model
         self._gamma = self.options.gamma
         self._lin_solver = self.options.solver_params
         self._nonlin_solver = self.options.nonlin_solver
         self._linearize = self.options.nonlin_solver.linearize
-        self._midpoint = self.options.weights == "midpoint"
-
-        self._info = self.options.nonlin_solver.info and (MPI.COMM_WORLD.Get_rank() == 0)
+        weights = self.options.weights
+        if weights is None:
+            weights = "midpoint" if self._model == "perturbative" else "frozen"
+        self._midpoint = weights == "midpoint"
 
         self._u_space = self.variables.u.space
         if self._u_space == "Hdiv":
@@ -277,7 +288,6 @@ class VariationalDensityEvolve(Propagator):
                 self._tmp_rho_advection = rho.space.zeros()
                 return
             assert self.divdiv_alpha == 0.0, 'A velocity in "Hdiv" needs divdiv_alpha=0.'
-            assert not self.derham.polar_splines, 'A velocity in "Hdiv" is not available with polar splines.'
             # density-weighted 2-form mass matrix M^2_rho (assembled in _update_weighted_MM)
             self._hdiv_ops = HdivDensityOperators(self.derham, self.domain, self.mass_ops)
             self._Mrho = self._hdiv_ops.M_rho
@@ -286,7 +296,7 @@ class VariationalDensityEvolve(Propagator):
         self._u_form = self.derham.space_to_form[self._u_space]
         # "cg" takes no preconditioner; the density-weighted mass matrix also preconditions the regularized metric
         self._Mrho_pc = (
-            MassMatrixPreconditioner(self._Mrho if self._u_space == "Hdiv" else self.mass_ops.WMMnew, dim_reduce=None)
+            mass_matrix_preconditioner(self._Mrho if self._u_space == "Hdiv" else self.mass_ops.WMMnew)
             if self.options.solver in ("pcg", "pcg_sr")
             else None
         )
@@ -357,9 +367,7 @@ class VariationalDensityEvolve(Propagator):
     def __call_newton(self, dt):
         """Solve the non linear system for updating the variables using Newton iteration method"""
 
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalDensityEvolve")
+        logger.debug("Newton iteration in VariationalDensityEvolve")
 
         # Initial variables
         rhon = self.variables.rho.spline.vector
@@ -453,8 +461,7 @@ class VariationalDensityEvolve(Propagator):
             # Get error
             stop = conv.stop(self._get_error_newton(mn_diff, rhon_diff), it)
 
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
 
             if stop:
                 break
@@ -468,8 +475,7 @@ class VariationalDensityEvolve(Propagator):
 
             # normalized right-hand side: the tolerance of the linear solver is relative to the residual
             incr = dot_normalized(self._inv_Jacobian, self._tmp_f, self._tmp_incr)
-            if self._info:
-                logger.info(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
+            logger.debug(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
             if not np.isfinite(incr.inner(incr)):
                 raise RuntimeError(
                     f"VariationalDensityEvolve: the linear solver of the Newton system ({self.options.jacobian_solver}) "
@@ -509,10 +515,7 @@ class VariationalDensityEvolve(Propagator):
 
         # Inverse mass matrix of the velocity space (Mv or M2) needed to compute the error
         M_u = self.mass_ops.M2 if self._u_space == "Hdiv" else self.mass_ops.Mv
-        self.pc_Mv = preconditioner.MassMatrixPreconditioner(
-            M_u,
-            dim_reduce=None,
-        )
+        self.pc_Mv = preconditioner.mass_matrix_preconditioner(M_u)
         self._inv_Mv = inverse(
             M_u,
             self.options.solver,
@@ -520,7 +523,6 @@ class VariationalDensityEvolve(Propagator):
             **({"pc": self.pc_Mv} if self.options.solver in ("pcg", "pcg_sr") else {}),
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
             recycle=True,
         )
 
@@ -580,7 +582,6 @@ class VariationalDensityEvolve(Propagator):
             pc=None if jac_solver == "gmres" else self._Mrho_inv,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 

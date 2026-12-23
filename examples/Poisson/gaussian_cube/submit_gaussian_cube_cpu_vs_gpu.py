@@ -78,7 +78,7 @@ def main() -> None:
     )
 
     # 128^3 cells, 5 solves (see the module docstring); the CPU run takes a few minutes
-    param_flags = ["--num-elements", "128", "128", "128", "--steps", "5", "--gpu-timing"]
+    param_flags = ["--precond", "None", "--num-elements", "128", "128", "128", "--steps", "5", "--gpu-timing"]
     slurm_options = {"time": "00:30:00"}
 
     # CPU: 28 MPI ranks x 1 thread on a booster node, NumPy backend

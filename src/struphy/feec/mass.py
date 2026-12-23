@@ -8,7 +8,14 @@ import cunumpy as xp
 from feectools.api.settings import PSYDAC_BACKEND_GPYCCEL
 from feectools.fem.tensor import FemSpace, TensorFemSpace
 from feectools.fem.vector import VectorFemSpace
-from feectools.linalg.basic import IdentityOperator, InverseLinearOperator, LinearOperator, Vector
+from feectools.linalg.basic import (
+    IdentityOperator,
+    InverseLinearOperator,
+    LinearOperator,
+    ScaledLinearOperator,
+    SumLinearOperator,
+    Vector,
+)
 from feectools.linalg.block import BlockLinearOperator, BlockVector
 from feectools.linalg.solvers import inverse
 from feectools.linalg.stencil import StencilDiagonalMatrix, StencilMatrix, StencilVector
@@ -335,6 +342,35 @@ class WeightedMassOperators:
                 assemble=True,
             )
         return self._M3p_inv
+
+    @property
+    def M3p(self):
+        r"""
+        Pressure-weighted mass matrix for 3-forms:
+
+        .. math::
+
+            \mathbb M^{3}_{p_0,\, ijk,mno} =
+            \int \Lambda^3_{ijk}\,\Lambda^3_{mno}
+            \frac{p_0}{\sqrt{g}}\,\mathrm d\boldsymbol\eta.
+
+        Here :math:`p_0` is the equilibrium pressure. It approximates :math:`\mathbb M^3 (\mathbb M^3_{1/p_0})^{-1}
+        \mathbb M^3` (see :attr:`M3p_inv`), e.g. in the Kronecker preconditioner of the sound wave step.
+        """
+        if not hasattr(self, "_M3p"):
+            assert self.eq_mhd is not None, "M3p requires an MHD equilibrium."
+
+            def p0(e1, e2, e3):
+                return self.eq_mhd.p0(e1, e2, e3)
+
+            self._M3p = self.create_weighted_mass(
+                "L2",
+                "L2",
+                weights=(p0, "1/sqrt_g"),
+                name="M3p",
+                assemble=True,
+            )
+        return self._M3p
 
     @property
     def M3q0(self):
@@ -2195,6 +2231,31 @@ class WeightedMassOperator(LinearOperator):
     def weights(self):
         return self._weights
 
+    def weight_values(self, a: int, b: int) -> xp.ndarray | None:
+        """Weight of the block ``(a, b)`` at the local quadrature points, as in :meth:`assemble`: the block weight
+        of :attr:`weights` times the current values of the :attr:`spline_functions` (e.g. a density, which
+        :attr:`weights` does not contain). None if the block has no weight.
+
+        Parameters
+        ----------
+        a, b : int
+            Row (codomain) and column (domain) component of the block.
+        """
+        loc_weight = self._weights[a][b]
+        if loc_weight is None:
+            return None
+        mat_w = self._evaluate_weight(loc_weight, self._quad_pts(self.codomain_symbolic_name, a), copy=True)
+        for name, spline in self.spline_functions.items():
+            values = spline.eval_tp_fixed_loc(
+                self._spline_spans[name],
+                self._spline_bases[name],
+                out=self._spline_values[name],
+            )
+            # as in assemble: a spline weight that vanishes everywhere is not multiplied
+            if not xp.all(xp.abs(values) < 1e-14):
+                mat_w *= values
+        return mat_w
+
     def dot(self, v, out=None, apply_bc=True):
         """Dot product of the operator with a vector.
 
@@ -2854,6 +2915,69 @@ class WeightedMassOperator(LinearOperator):
         return info(self, use_rst=use_rst)
 
 
+def mass_terms(op: LinearOperator) -> list[tuple[float, WeightedMassOperator]]:
+    """``op`` (a WeightedMassOperator, or a sum or multiple of such) as list of ``(coefficient, operator)``."""
+    if isinstance(op, WeightedMassOperator):
+        return [(1.0, op)]
+    if isinstance(op, ScaledLinearOperator):
+        return [(op.scalar * c, t) for c, t in mass_terms(op.operator)]
+    if isinstance(op, SumLinearOperator):
+        return [term for a in op.addends for term in mass_terms(a)]
+    raise TypeError(f"Expected a WeightedMassOperator or a sum/multiple of such, got {type(op).__name__}.")
+
+
+def fused_mass_operator(op: LinearOperator, name: str | None = None) -> LinearOperator:
+    r"""
+    A sum or multiple of weighted mass operators with the same domain and codomain (e.g.
+    ``chi * (M1_MHDeq - M1para_MHDeq) + c * M1para``) as **one** :class:`WeightedMassOperator`, whose (block) stencil
+    matrix is the sum of the scaled matrices: one matrix-vector product instead of one per term. The result is a
+    snapshot; it does not follow later changes of the terms. Its weights (and spline functions, symmetry, ...) are
+    those of the first term and do not describe the summed matrix, so it must not be passed where the weights are
+    read (e.g. as ``mid`` or ``stab`` of the Kronecker preconditioners), and ``assemble``, ``weight_values`` and
+    ``to_dict`` must not be used on it: use it for applying the operator only. The terms must share the boundary and
+    extraction operators.
+
+    Collective on the communicator of the Derham (copying a mass operator evaluates its weights); call it on all
+    ranks.
+
+    Returns ``op`` itself if it is a single unscaled operator, if it is not such a sum, or if a term is matrix-free
+    (no assembled matrix).
+
+    Parameters
+    ----------
+    op : LinearOperator
+        A WeightedMassOperator, or a sum or multiple of such.
+
+    name : str | None
+        Name of the fused operator (default: the name of the first term).
+    """
+    try:
+        terms = mass_terms(op)
+    except TypeError:
+        return op
+    if len(terms) == 1 and terms[0][0] == 1.0:
+        return op
+    if any(t._matrix_free for _, t in terms):
+        return op
+    (c0, t0), rest = terms[0], terms[1:]
+    fused = t0.copy()
+    if name is not None:
+        fused._name = name
+    if c0 != 1.0:
+        fused *= c0
+    for c, t in rest:
+        assert t.domain is fused.domain and t.codomain is fused.codomain, "The terms must share domain and codomain."
+        for attr in ("_V_boundary_op", "_W_boundary_op", "_V_extraction_op", "_W_extraction_op"):
+            assert getattr(t, attr) is getattr(t0, attr), f"The terms must share {attr.lstrip('_')}."
+        if c == 1.0:
+            fused += t  # adds the matrix of t, t is not changed
+        else:
+            scaled = t.copy()
+            scaled *= c
+            fused += scaled
+    return fused
+
+
 class MassWithoutBoundaryOps(LinearOperator):
     """A :class:`WeightedMassOperator` applied without its boundary operators: ``E_W M E_V^T`` instead of
     ``B_W E_W M E_V^T B_V^T`` (:meth:`WeightedMassOperator.dot` with ``apply_bc=False``).
@@ -3284,7 +3408,6 @@ class L2Projector:
             pc=pc,
             tol=solver_params.tol,
             maxiter=solver_params.maxiter,
-            verbose=solver_params.verbose,
         )
 
     @property

@@ -3,21 +3,23 @@
 Numerics
 ========
 
-Struphy discretization is performed according to the GEMPIC (Geometric Electro-Magnetic Particle-In-Cell) framework.
-Relevant publications are (and the references therein):
+Struphy discretizes plasma models with **structure-preserving** methods: the discrete equations keep the
+conservation laws, constraints (such as :math:`\nabla \cdot \mathbf B = 0`) and the Hamiltonian or variational
+structure of the continuous models, so that long simulations remain stable and physically consistent.
+Electromagnetic fields and fluids are discretized with geometric finite elements from finite element exterior calculus
+(FEEC) :footcite:p:`Arnold2006`, using spline spaces on a mapped unit cube :footcite:p:`Buffa2011`;
+kinetic species are discretized with particle-in-cell (PIC) methods, coupled to the fields in the GEMPIC framework
+:footcite:p:`Kraus2017`, which Struphy extends to MHD-kinetic hybrid models
+:footcite:p:`Holderied2021,Possanner2023`; fluids can also be discretized with smoothed particle hydrodynamics (SPH)
+derived from a Lagrangian :footcite:p:`Price2012`. The references below, and the references therein, describe the
+framework.
 
-    1. M. Kraus, K. Kormann, P. J. Morrison, E. Sonnendrücker, "GEMPIC: Geometric ElectroMagnetic
-    Particle-In-Cell Methods", `Journal of Plasma Physics 83.4 (2017) <https://www.cambridge.org/core/journals/journal-of-plasma-physics/article/gempic-geometric-electromagnetic-particleincell-methods/C32D97F1B5281878F094B7E5075D291A>`_
-    
-    2. A. Buffa, J. Rivas , G. Sangalli , R. Vasquez, 
-    "Isogeometric discrete differential forms in three dimensions", `SIAM J. Numer. Anal. Vol. 49, No. 2 (2011) <https://epubs.siam.org/doi/10.1137/100786708>`_
+.. footbibliography::
 
-    3. F. Holderied, S. Possanner, X. Wang, "MHD-kinetic hybrid code based on structure-preserving 
-    finite elements with particles-in-cell", `J. Comp. Phys. 433 (2021) 110143 <https://www.sciencedirect.com/science/article/pii/S0021999121000358?via%3Dihub>`_
-
-In Struphy, kinetic equations are discretized with the :ref:`particle_discrete`. Equations for electromagnetic fields and/or fluid species 
-are discretized with :ref:`geomFE`. In what follows we provide a brief introduction to these methods. In section :ref:`disc_example`
-we detail the discretization of the Vlasov-Maxwell system implemented in Struphy. 
+The following pages introduce these methods: :ref:`particle_discrete` for kinetic equations, :ref:`geomFE` for
+fields and fluids, and :ref:`smoothed particle hydrodynamics <sph_method>` as a second option for fluids.
+The time integrators are listed in :ref:`time_discret`, and :ref:`disc_example` shows all steps of the discretization
+of the Vlasov-Maxwell system as implemented in Struphy.
 
 .. toctree::
    :maxdepth: 1
@@ -28,10 +30,3 @@ we detail the discretization of the Vlasov-Maxwell system implemented in Struphy
    subsections/numerics-sph
    subsections/numerics-time-discrete
    ../markdown/vlasov-maxwell
-
-
-
-
-
-
-

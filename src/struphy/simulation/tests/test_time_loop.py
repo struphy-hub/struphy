@@ -1,4 +1,5 @@
 import math
+import os
 
 import pytest
 
@@ -9,7 +10,7 @@ from struphy.models import Maxwell
 def _run(out_folder: str, sim_folder: str, dt: float, Tend: float, one_time_step: bool = False) -> Simulation:
     sim = Simulation(
         model=Maxwell(),
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder=sim_folder),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, sim_folder)),
         time_opts=Time(dt=dt, Tend=Tend),
         domain=domains.Cuboid(),
         grid=grids.TensorProductGrid(num_elements=(1, 1, 4)),

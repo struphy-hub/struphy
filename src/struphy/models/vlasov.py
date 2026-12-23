@@ -273,7 +273,9 @@ class Vlasov(StruphyModel):
 
         .. math::
 
-            \frac{\partial f}{\partial t} + \mathbf{v} \cdot \nabla f + \left( \mathbf{v} \times \mathbf{B}_0 \right) \cdot \frac{\partial f}{\partial \mathbf{v}} = 0
+            \frac{\partial f}{\partial t} + \mathbf{v} \cdot \nabla f + \frac{1}{\varepsilon} \left( \mathbf{v} \times \mathbf{B}_0 \right) \cdot \frac{\partial f}{\partial \mathbf{v}} = 0
+
+        with :math:`\varepsilon = \pm 1` the sign of the charge (see the normalization).
         """
 
     @classmethod
@@ -282,7 +284,10 @@ class Vlasov(StruphyModel):
 
         .. math::
 
-            \hat v = \hat\Omega_c \hat x.
+            \hat v = |\hat\Omega_c| \hat x\,,\qquad \hat t = \frac{1}{|\hat\Omega_c|}\,,
+
+        so that :math:`\varepsilon = 1/(\hat\Omega_c \hat t) = \pm 1` carries the sign of the charge (see
+        :ref:`equation_params`).
         """
 
     @classmethod

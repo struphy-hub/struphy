@@ -30,7 +30,7 @@ def test_curl_curl_1d(mpi_out_folder: str, hfun, do_plot=False):
     # environment options
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "CurlCurl")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder=f"time_source_1d_{hfun}")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, f"time_source_1d_{hfun}"))
 
     # time stepping
     time_opts = Time(dt=0.1, Tend=1.0)

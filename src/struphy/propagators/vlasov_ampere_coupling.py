@@ -181,8 +181,6 @@ class VlasovAmpereCoupling(Propagator):
         self._c1 = alpha**2 / epsilon
         self._c2 = 1.0 / epsilon
 
-        self._info = self.options.solver_params.info
-
         # Initialize Accumulator object
         particles = self.variables.ions.particles
 
@@ -326,10 +324,10 @@ class VlasovAmpereCoupling(Propagator):
         max_de = self.update_feec_variables(e=self._e_tmp)["e"]
 
         # Print out max differences for weights and e-field
-        if self._info:
-            logger.info(f"Status      for VlasovMaxwell: {info['success']}")
-            logger.info(f"Iterations  for VlasovMaxwell: {info['niter']}")
-            logger.info(f"Maxdiff e1  for VlasovMaxwell: {max_de}")
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug(f"Status      for VlasovMaxwell: {info['success']}")
+            logger.debug(f"Iterations  for VlasovMaxwell: {info['niter']}")
+            logger.debug(f"Maxdiff e1  for VlasovMaxwell: {max_de}")
             particles = self.variables.ions.particles
             # the velocities before the push are saved at first_pusher_idx + 3 (see Pusher._push);
             # gather only the six rows (quantities) needed, not all quantities of the markers
@@ -337,5 +335,5 @@ class VlasovAmpereCoupling(Propagator):
             v_new = particles.markers[3:6, not_holes]
             v_old = particles.markers[particles.first_pusher_idx + 3 : particles.first_pusher_idx + 6, not_holes]
             max_diff = xp.max(xp.abs(xp.linalg.norm(v_new, axis=0) - xp.linalg.norm(v_old, axis=0)))
-            logger.info(f"Maxdiff |v| for VlasovMaxwell: {max_diff}")
-            logger.info("")
+            logger.debug(f"Maxdiff |v| for VlasovMaxwell: {max_diff}")
+            logger.debug("")

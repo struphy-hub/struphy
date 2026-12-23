@@ -2,6 +2,8 @@
 PerturbativeMHDWithQDriftkineticCC) with the inertia of the total density (``rho_field`` of CurrentCoupling6DDensity,
 CurrentCoupling6DCurrent, PressureCoupling6D, ShearAlfvenCurrentCoupling5D and CurrentCoupling5DDensity/GradB/Curlb)."""
 
+import os
+
 import cunumpy as xp
 import pytest
 from maybempi import MPI
@@ -116,7 +118,7 @@ def _allocate(tmp_path, model, name, use_perp_model: bool = True):
             prop.options = prop.Options(solver_params=TOL, **perp)
     Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder=name),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), name)),
         time_opts=Time(dt=0.05, Tend=0.05),
         domain=domains.Colella(Lx=1.0, Ly=1.0, alpha=0.1, Lz=1.0),
         equil=equils.HomogenSlab(B0x=0.2, B0z=1.0, beta=1.0, n0=1.0),
@@ -235,7 +237,7 @@ def _allocate_dk(tmp_path, model, name, nonlinear=True, torus=False):
         )
     Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder=name),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), name)),
         time_opts=Time(dt=0.05, Tend=0.05),
         **geometry,
     ).allocate()

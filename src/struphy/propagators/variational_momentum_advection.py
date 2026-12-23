@@ -5,11 +5,10 @@ from typing import Literal
 import cunumpy as xp
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 from scope_profiler import ProfileManager
 
 from struphy.feec import preconditioner
-from struphy.feec.preconditioner import MassMatrixPreconditioner
+from struphy.feec.preconditioner import MassMatrixPreconditioner, mass_matrix_preconditioner
 from struphy.feec.variational_utilities import (
     BracketOperator,
     HdivBracketMomentumDerivative,
@@ -100,7 +99,7 @@ class VariationalMomentumAdvection(Propagator):
     :class:`~struphy.feec.variational_utilities.HdivBracketMomentumDerivative`), followed by one linear solve with the
     momentum of the last iterate. Since :math:`\mathbb B` is skew-symmetric for any momentum, both conserve the kinetic energy
     :math:`\frac 12 \mathbf u^\top \mathbb M^2_\rho \mathbf u` exactly (up to the solver tolerances).
-    Not available with polar splines or ``divdiv_alpha > 0``.
+    Not available with ``divdiv_alpha > 0``.
     """
 
     class Variables:
@@ -205,8 +204,6 @@ class VariationalMomentumAdvection(Propagator):
         self._lin_solver = self.options.solver_params
         self._nonlin_solver = self.options.nonlin_solver
 
-        self._info = self._nonlin_solver.info and (MPI.COMM_WORLD.Get_rank() == 0)
-
         self._u_space = self.variables.u.space
         if self._u_space == "Hdiv":
             self._allocate_hdiv()
@@ -224,9 +221,7 @@ class VariationalMomentumAdvection(Propagator):
             )
         # "cg" takes no preconditioner
         self._Mrho_pc = (
-            MassMatrixPreconditioner(self.mass_ops.WMMnew, dim_reduce=None)
-            if self.options.solver in ("pcg", "pcg_sr")
-            else None
+            mass_matrix_preconditioner(self.mass_ops.WMMnew) if self.options.solver in ("pcg", "pcg_sr") else None
         )
         self._Mrho_inv = inverse(
             self._Mrho,
@@ -259,14 +254,12 @@ class VariationalMomentumAdvection(Propagator):
             "gmres",
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 
     def _allocate_hdiv(self):
         """Velocity in Hdiv: density-weighted 2-form mass matrix, bracket and linear solvers."""
         assert self.divdiv_alpha == 0.0, 'A velocity in "Hdiv" needs divdiv_alpha=0.'
-        assert not self.derham.polar_splines, 'A velocity in "Hdiv" is not available with polar splines.'
 
         self._velocity_mass = VelocityMass(
             self.derham, self.domain, self.mass_ops, self.projected_equil, rho_field=self._rho
@@ -274,9 +267,7 @@ class VariationalMomentumAdvection(Propagator):
         M = self._velocity_mass.M_rho
         # "cg" takes no preconditioner; the diagonal scaling of the Kronecker preconditioner is refreshed in
         # __call__ when the density changes
-        self._Mrho_pc = (
-            MassMatrixPreconditioner(M, dim_reduce=None) if self.options.solver in ("pcg", "pcg_sr") else None
-        )
+        self._Mrho_pc = mass_matrix_preconditioner(M) if self.options.solver in ("pcg", "pcg_sr") else None
         self._Mrho_inv = inverse(
             M,
             self.options.solver,
@@ -295,7 +286,6 @@ class VariationalMomentumAdvection(Propagator):
             "gmres",
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 
@@ -310,7 +300,6 @@ class VariationalMomentumAdvection(Propagator):
                 "gmres",
                 tol=self._lin_solver.tol,
                 maxiter=self._lin_solver.maxiter,
-                verbose=self._lin_solver.verbose,
                 recycle=True,
             )
 
@@ -347,9 +336,7 @@ class VariationalMomentumAdvection(Propagator):
             un1 = self._newton_hdiv(un, un1, M, dt)
         elif self.options.bracket_momentum == "n+1/2":
             tol = self._nonlin_solver.tol
-            if self._info:
-                logger.info("")
-                logger.info("Picard iteration in VariationalMomentumAdvection (Hdiv, momentum at t^{n+1/2})")
+            logger.debug("Picard iteration in VariationalMomentumAdvection (Hdiv, momentum at t^{n+1/2})")
             for it in range(self._nonlin_solver.maxiter):
                 un1_old = un1.copy(out=self._tmp_un1_old)
                 un12 = un.copy(out=self._tmp_un12)
@@ -360,8 +347,7 @@ class VariationalMomentumAdvection(Propagator):
                 diff = un1.copy(out=self._tmp_diff)
                 diff -= un1_old
                 err = diff.inner(M.dot(diff, out=self._tmp_Mdiff)) ** 0.5
-                if self._info:
-                    logger.info(f"iteration : {it} error : {err}")
+                logger.debug(f"iteration : {it} error : {err}")
                 if err < tol or xp.isnan(err):
                     break
             if it == self._nonlin_solver.maxiter - 1 or xp.isnan(err):
@@ -378,9 +364,7 @@ class VariationalMomentumAdvection(Propagator):
         tol = self._nonlin_solver.tol
         self._dt2_brack._scalar = -dt / 2
         self._dt2_dm._scalar = -dt / 2
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalMomentumAdvection (Hdiv, momentum at t^{n+1/2})")
+        logger.debug("Newton iteration in VariationalMomentumAdvection (Hdiv, momentum at t^{n+1/2})")
         err = tol + 1.0
         for it in range(self._nonlin_solver.maxiter):
             un12 = un.copy(out=self._tmp_un12)
@@ -397,15 +381,13 @@ class VariationalMomentumAdvection(Propagator):
             F -= Bu
             pc_F = self._Mrho_inv.dot(F, out=self._tmp_pc_F)
             err = pc_F.inner(F) ** 0.5
-            if self._info:
-                logger.info(f"iteration : {it} error : {err}")
+            logger.debug(f"iteration : {it} error : {err}")
             if err < tol or xp.isnan(err):
                 break
 
             self._brack_dm.set_velocity(un12)
             update = self.inv_jac.dot(pc_F, out=self._tmp_update)
-            if self._info:
-                logger.info(f"information on the linear solver : {self.inv_jac._info}")
+            logger.debug(f"information on the linear solver : {self.inv_jac._info}")
             un1 -= update
 
         if it == self._nonlin_solver.maxiter - 1 or xp.isnan(err):
@@ -429,8 +411,7 @@ class VariationalMomentumAdvection(Propagator):
         with ProfileManager.profile_region(self._solve_region, functions=[self._Mrho_inv.dot]):
             pc_rhs = self._Mrho_inv.dot(rhs, out=self._tmp_pc_rhs)
         un1 = self.inv_derivative.dot(pc_rhs, out=self._tmp_un1)
-        if self._info:
-            logger.info(f"information on the linear solver : {self.inv_derivative._info}")
+        logger.debug(f"information on the linear solver : {self.inv_derivative._info}")
         return un1
 
     def __call__(self, dt):
@@ -457,9 +438,7 @@ class VariationalMomentumAdvection(Propagator):
         err = tol + 1
         # Jacobian matrix for Newton solve
         self._dt2_brack._scalar = dt / 2
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalMomentumAdvection")
+        logger.debug("Newton iteration in VariationalMomentumAdvection")
 
         for it in range(self.options.nonlin_solver.maxiter):
             un12 = un.copy(out=self._tmp_un12)
@@ -479,8 +458,7 @@ class VariationalMomentumAdvection(Propagator):
             # Get error and stop if small enough
             err = self._get_error_newton(diff)
 
-            if self._info:
-                logger.info(f"iteration : {it} error : {err}")
+            logger.debug(f"iteration : {it} error : {err}")
             if err < tol**2 or xp.isnan(err):
                 break
 
@@ -488,8 +466,7 @@ class VariationalMomentumAdvection(Propagator):
             with ProfileManager.profile_region(self._solve_region, functions=[self._Mrho_inv.dot]):
                 pc_diff = self._Mrho_inv.dot(diff, out=self._tmp__pc_diff)
             update = self.inv_derivative.dot(pc_diff, out=self._tmp_update)
-            if self._info:
-                logger.info(f"information on the linear solver : {self.inv_derivative._info}")
+            logger.debug(f"information on the linear solver : {self.inv_derivative._info}")
             un1 -= update
             mn1 = self._Mrho.dot(un1, out=self._tmp_mn1)
 
@@ -550,9 +527,8 @@ class VariationalMomentumAdvection(Propagator):
     def _initialize_mass(self):
         """Initialization of the mass matrix solver"""
         # Inverse mass matrix needed to compute the error
-        self.pc_Mv = preconditioner.MassMatrixPreconditioner(
+        self.pc_Mv = preconditioner.mass_matrix_preconditioner(
             self.mass_ops.Mv,
-            dim_reduce=None,
         )
         self._inv_Mv = inverse(
             self.mass_ops.Mv,
@@ -561,7 +537,6 @@ class VariationalMomentumAdvection(Propagator):
             **({"pc": self.pc_Mv} if self.options.solver in ("pcg", "pcg_sr") else {}),
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
         )
 
     def _get_error_newton(self, mn_diff):

@@ -1,8 +1,8 @@
 """Post-process the Vlasov maxwellian_uniform_field example: the long-time equilibrium diagnostics.
 
-Run as ``python pproc_maxwellian_uniform_field.py [sim_folder] [variant flags of params_maxwellian_uniform_field.py]``. The variant flags must be those
+Run as ``python pproc_maxwellian_uniform_field.py [path_out] [variant flags of params_maxwellian_uniform_field.py]``. The variant flags must be those
 of the run; the exact profile and the run parameters are taken from ``params_maxwellian_uniform_field.py``, which reads them. The
-diagnostics of ``struphy.post_processing.particle_diagnostics`` are written into ``<sim_folder>/results``, where the profiling
+diagnostics of ``struphy.post_processing.particle_diagnostics`` are written into ``<path_out>/results``, where the profiling
 packaging picks them up and uploads them with the run (``submit_maxwellian_uniform_field.py`` calls this script after each simulation).
 """
 

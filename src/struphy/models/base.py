@@ -458,20 +458,22 @@ class StruphyModel(metaclass=StruphyModelMeta):
         return cls.propagators_doc()
 
     @classmethod
-    def propagators_in_splitting_order(cls) -> dict[str, Propagator]:
+    def propagators_in_splitting_order(cls, **kwargs) -> dict[str, Propagator]:
         """The propagators of the model in splitting order, as ``{attribute name: propagator}``.
 
-        ``Propagators`` is instantiated with its default arguments (light-weight, nothing is allocated).
+        ``Propagators`` is instantiated with its default arguments, or with ``kwargs`` (e.g. a model flag that changes
+        the time stepping); this is light-weight, nothing is allocated.
         """
-        propagators = cls.Propagators()
+        propagators = cls.Propagators(**kwargs)
         apply_splitting_order(propagators)
         return dict(vars(propagators))
 
     @classmethod
-    def propagators_links(cls) -> str:
-        """Numbered reST list of the propagator classes of the model in splitting order."""
+    def propagators_links(cls, **kwargs) -> str:
+        """Numbered reST list of the propagator classes of the model in splitting order (``kwargs`` are passed to
+        ``Propagators``, see :meth:`propagators_in_splitting_order`)."""
         lines = []
-        for n, (name, prop) in enumerate(cls.propagators_in_splitting_order().items(), start=1):
+        for n, (name, prop) in enumerate(cls.propagators_in_splitting_order(**kwargs).items(), start=1):
             prop_cls = type(prop)
             lines += [f"{n}. ``{name}``: :class:`~{prop_cls.__module__}.{prop_cls.__name__}`"]
         return "\n".join(lines)
@@ -855,26 +857,8 @@ class StruphyModel(metaclass=StruphyModelMeta):
                     bin_plot.df[:] = df_slice
 
                 for kd_plot in species.saving_params.kernel_density_plots:
-                    h1 = 1 / obj.boxes_per_dim[0]
-                    h2 = 1 / obj.boxes_per_dim[1]
-                    h3 = 1 / obj.boxes_per_dim[2]
-
-                    ndim = sum(int(d) > 1 for d in obj.boxes_per_dim)
-                    if ndim == 0:
-                        kernel_type = "gaussian_3d"
-                    else:
-                        kernel_type = "gaussian_" + str(ndim) + "d"
-
-                    pts = kd_plot.plot_pts
-                    n_sph = obj.eval_density(
-                        *pts,
-                        h1=h1,
-                        h2=h2,
-                        h3=h3,
-                        kernel_type=kernel_type,
-                        fast=True,
-                    )
-                    kd_plot.n_sph[:] = n_sph
+                    # physical density with the smoothing kernel of the species
+                    kd_plot.n_sph[:] = obj.eval_density(*kd_plot.plot_pts, fast=True)
 
     def generate_default_parameter_file(
         self,
@@ -947,6 +931,9 @@ class StruphyModel(metaclass=StruphyModelMeta):
                 particle_params += "boundary_params = BoundaryParameters()\n"
                 particle_params += "sorting_params = SortingParameters()\n"
                 particle_params += "saving_params = SavingParameters()\n"
+                is_sph = any(isinstance(v, SPHVariable) for v in species.variables.values())
+                if is_sph:
+                    particle_params += "sph_params = SPHParameters()\n"
                 particle_params += f"model.{sn}.set_markers(loading_params=loading_params,\n"
                 txt = "weights_params=weights_params,\n"
                 particle_params += indent(txt, " " * len(f"model.{sn}.set_markers("))
@@ -956,6 +943,9 @@ class StruphyModel(metaclass=StruphyModelMeta):
                 particle_params += indent(txt, " " * len(f"model.{sn}.set_markers("))
                 txt = "saving_params=saving_params,\n"
                 particle_params += indent(txt, " " * len(f"model.{sn}.set_markers("))
+                if is_sph:
+                    txt = "sph_params=sph_params,\n"
+                    particle_params += indent(txt, " " * len(f"model.{sn}.set_markers("))
                 txt = ")\n"
                 particle_params += indent(txt, " " * len(f"model.{sn}.set_markers("))
 
@@ -1063,6 +1053,7 @@ set_logging_level(logging.WARNING)\n""")
     WeightsParameters,
     SortingParameters,
     SavingParameters,
+    SPHParameters,
     maxwellians,
 )\n""")
 
@@ -1222,11 +1213,19 @@ You can now launch a simulation with 'python params_{self.__class__.__name__}.py
     def _serialize_propagator_option(self, value):
         """Convert nested option dataclasses and variable references to JSON data."""
         if is_dataclass(value) and not isinstance(value, type):
-            return {
-                field.name: self._serialize_propagator_option(getattr(value, field.name))
-                for field in fields(value)
-                if field.init
-            }
+            out = {}
+            for field in fields(value):
+                if not field.init:
+                    continue
+                if field.metadata.get("serialize", True) is False:
+                    # e.g. a callable filter mask: not restorable from the metadata
+                    if getattr(value, field.name) is not None:
+                        logger.warning(
+                            f"{type(value).__name__}.{field.name} is not serialized (run metadata, restarts)."
+                        )
+                    continue
+                out[field.name] = self._serialize_propagator_option(getattr(value, field.name))
+            return out
         if isinstance(value, dict):
             variable_names = {
                 id(variable): f"{species_name}.{variable_name}"
@@ -1244,22 +1243,29 @@ You can now launch a simulation with 'python params_{self.__class__.__name__}.py
     @classmethod
     def from_dict(cls, dct) -> "StruphyModel":
         """Deserialize a model from :meth:`to_dict`."""
-        from struphy.models.utils import get_model_by_name
+        from struphy.models.utils import get_model_by_name, renamed_model_name
         from struphy.particles.parameters import (
             BoundaryParameters,
             LoadingParameters,
             SavingParameters,
             SortingParameters,
+            SPHParameters,
             WeightsParameters,
         )
 
-        model_cls = get_model_by_name(dct["model"])
-        params = {}
-        for key, value in dct.get("params", {}).items():
-            if isinstance(value, dict) and set(value) == {"BaseUnits"}:
-                value = BaseUnits.from_dict(value["BaseUnits"])
-            params[model_cls._renamed_params.get(key, key)] = value
-        _drop_removed_model_flags(dct["model"], params)
+        params = dict(dct.get("params", {}))
+        # models replaced by an ideal model and its dissipative child, chosen with the removed flags
+        model_name = renamed_model_name(dct["model"], params)
+        model_cls = get_model_by_name(model_name)
+        params = {
+            model_cls._renamed_params.get(key, key): (
+                BaseUnits.from_dict(value["BaseUnits"])
+                if isinstance(value, dict) and set(value) == {"BaseUnits"}
+                else value
+            )
+            for key, value in params.items()
+        }
+        _drop_removed_model_flags(model_name, params)
         model = model_cls(**params)
 
         parameter_types = {
@@ -1268,6 +1274,7 @@ You can now launch a simulation with 'python params_{self.__class__.__name__}.py
             "boundary_params": BoundaryParameters,
             "sorting_params": SortingParameters,
             "saving_params": SavingParameters,
+            "sph_params": SPHParameters,
         }
         for species_name, species_data in dct.get("species", {}).items():
             species = model.species.get(model._renamed_species.get(species_name, species_name))
