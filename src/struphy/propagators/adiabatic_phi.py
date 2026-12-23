@@ -82,8 +82,6 @@ class AdiabaticPhi(Propagator):
             "type": ("pcg", "MassMatrixPreconditioner"),
             "tol": 1e-8,
             "maxiter": 3000,
-            "info": False,
-            "verbose": False,
             "recycle": False,
         }
 
@@ -124,7 +122,6 @@ class AdiabaticPhi(Propagator):
             x0=self.x0,
             tol=params["tol"],
             maxiter=params["maxiter"],
-            verbose=params["verbose"],
             recycle=params["recycle"],
         )
 
@@ -188,8 +185,7 @@ class AdiabaticPhi(Propagator):
             out = self._solver.solve(self._rhs, out=self._tmp)
         info = self._solver._info
 
-        if self._lin_solver["info"]:
-            logger.info(info)
+        logger.debug(info)
 
         dphi = self.feec_vars_update(out)
 
@@ -203,8 +199,6 @@ class AdiabaticPhi(Propagator):
             ],
             "tol": 1.0e-8,
             "maxiter": 3000,
-            "info": False,
-            "verbose": False,
             "recycle": True,
         }
         return dct

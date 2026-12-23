@@ -1,9 +1,9 @@
 """Post-process the Vlasov-Maxwell weak Landau damping profiling case: the scope-profiler report and cost summary.
 
-Run as ``python pproc_weak_Landau_damping.py [sim_folder]``, on the same cunumpy backend as the run (the environment
+Run as ``python pproc_weak_Landau_damping.py [path_out]``, on the same cunumpy backend as the run (the environment
 variable CUNUMPY_BACKEND, which the profiling driver exports in the job script). The resolution of the run is taken
 from ``params_weak_Landau_damping.py``, the timings from the run's ``profiling_data.h5``. The scope-profiler HTML report
-and ``summary.json`` are written into ``<sim_folder>/results``, where the profiling packaging picks them up and
+and ``summary.json`` are written into ``<path_out>/results``, where the profiling packaging picks them up and
 uploads them next to the run's profiling data (``submit_weak_Landau_damping.py`` calls this script after
 each simulation).
 """

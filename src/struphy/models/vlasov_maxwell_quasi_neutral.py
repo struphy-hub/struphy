@@ -35,7 +35,7 @@ class VlasovMaxwellQuasiNeutral(Vlasov):
         kappa, alpha is not adapted.
     epsilon: float, optional
         Normalized cyclotron period: 1 / (cyclotron frequency × time unit). If None, computed from units and charge/mass
-        numbers (equal to 1 in this model's normalization).
+        numbers (equal to +1 or -1, the sign of the charge, in this model's normalization).
     lam: float, optional
         Cyclotron frequency × length unit / speed of light (coefficient lam^2 of the displacement current; 0 is the
         quasi-neutral limit). If None, computed from units and charge/mass numbers.
@@ -177,13 +177,13 @@ class VlasovMaxwellQuasiNeutral(Vlasov):
 
         .. math::
 
-            \frac{\partial f}{\partial t} + \mathbf{v} \cdot \nabla f + \left( \mathbf{E} + \mathbf{v} \times \left( \mathbf{B} + \mathbf{B}_0 \right) \right) \cdot \frac{\partial f}{\partial \mathbf{v}} = 0
+            \frac{\partial f}{\partial t} + \mathbf{v} \cdot \nabla f + \frac{1}{\varepsilon} \left( \mathbf{E} + \mathbf{v} \times \left( \mathbf{B} + \mathbf{B}_0 \right) \right) \cdot \frac{\partial f}{\partial \mathbf{v}} = 0
 
         Ampère's law:
 
         .. math::
 
-            -\lambda^2 \frac{\partial \mathbf{E}}{\partial t} + \nabla \times \mathbf{B} = \kappa^2 \int_{\mathbb{R}^3} \mathbf{v} f \, \text{d}^3 \mathbf{v}
+            -\lambda^2 \frac{\partial \mathbf{E}}{\partial t} + \nabla \times \mathbf{B} = \varepsilon \kappa^2 \int_{\mathbb{R}^3} \mathbf{v} f \, \text{d}^3 \mathbf{v}
 
         Faraday's law:
 
@@ -193,21 +193,22 @@ class VlasovMaxwellQuasiNeutral(Vlasov):
 
         For :math:`\lambda = 0` (quasi-neutral limit) Ampère's law becomes :math:`\nabla \times \mathbf B =
         \kappa^2 \int \mathbf v f \, \textrm d^3 \mathbf v`, which implies :math:`\nabla \cdot \mathbf J = 0`; the electric field is then determined by this
-        constraint, not by its own evolution. The coefficients of the coupling terms can be changed by the options
+        constraint, not by its own evolution. Here :math:`\varepsilon = \pm 1` is the sign of the charge (see the
+        normalization). The coefficients of the coupling terms can be changed by the options
         ``lam``, ``c1``, ``c2``, ``c3`` of the propagator
         :class:`~struphy.propagators.vlasov_maxwell_coupling.VlasovMaxwellCoupling`.
 
-        At initial time the weak Poisson equation (Gauss' law :math:`\lambda^2 \nabla \cdot \mathbf E = \kappa^2 \rho`)
+        At initial time the weak Poisson equation (Gauss' law :math:`\lambda^2 \nabla \cdot \mathbf E = \varepsilon \kappa^2 \rho`)
         is solved once for :math:`\lambda > 0`,
 
         .. math::
 
-            \lambda^2 \int_{\Omega} \nabla \psi^{\top} \cdot \nabla \phi \, \textrm{d} \mathbf{x} = \kappa^2 \int_{\Omega} \int_{\mathbb{R}^3} \psi \, (f - f_0) \, \text{d}^3 \mathbf{v} \, \textrm{d} \mathbf{x} \qquad \forall \ \psi \in H^1
+            \lambda^2 \int_{\Omega} \nabla \psi^{\top} \cdot \nabla \phi \, \textrm{d} \mathbf{x} = \varepsilon \kappa^2 \int_{\Omega} \int_{\mathbb{R}^3} \psi \, (f - f_0) \, \text{d}^3 \mathbf{v} \, \textrm{d} \mathbf{x} \qquad \forall \ \psi \in H^1
             \\[2mm]
             \mathbf{E}(t=0) = -\nabla \phi(t=0)
 
         (for :math:`\lambda = 0` the initial electric field does not enter the time stepping). Moreover, it is assumed
-        that :math:`\nabla \times \mathbf{B}_0 = \kappa^2 \int_{\mathbb{R}^3} \mathbf{v} f_0 \, \text{d}^3 \mathbf{v}`,
+        that :math:`\nabla \times \mathbf{B}_0 = \varepsilon \kappa^2 \int_{\mathbb{R}^3} \mathbf{v} f_0 \, \text{d}^3 \mathbf{v}`,
         where :math:`\mathbf{B}_0` is the static equilibrium magnetic field.
         """
 
@@ -217,7 +218,7 @@ class VlasovMaxwellQuasiNeutral(Vlasov):
 
         .. math::
 
-            \hat v = \hat\Omega_c \hat x,\qquad \hat t = \frac{1}{\hat\Omega_c},\qquad \hat E = \hat B \hat v,\qquad \hat\phi = \hat E \hat x.
+            \hat v = |\hat\Omega_c| \hat x,\qquad \hat t = \frac{1}{|\hat\Omega_c|},\qquad \hat E = \hat B \hat v,\qquad \hat\phi = \hat E \hat x.
 
         The species parameters (see :ref:`equation_params`) are
 
@@ -226,10 +227,12 @@ class VlasovMaxwellQuasiNeutral(Vlasov):
             \lambda = \frac{\hat\Omega_c \hat x}{c}\,,\qquad \kappa = \frac{\hat\Omega_p \hat x}{c} = \alpha \lambda\,,
 
         where :math:`c/\hat\Omega_c` and :math:`c/\hat\Omega_p` are the inertial lengths (:math:`\lambda` carries the
-        sign of the charge, like :math:`\hat\Omega_c`; only :math:`\lambda^2` enters). The Vlasov equation and
-        Faraday's law then have no coefficients, and Ampère's law
+        sign of the charge, like :math:`\hat\Omega_c`; only :math:`\lambda^2` enters) and
+        :math:`\varepsilon = 1/(\hat\Omega_c \hat t) = \pm 1` is the sign of the charge. Faraday's law then has no
+        coefficients, the force in the Vlasov equation the factor :math:`1/\varepsilon`, and Ampère's law
         :math:`\frac{1}{c^2} \partial_t \mathbf E = \nabla \times \mathbf B - \mu_0 \mathbf J` becomes
-        :math:`\lambda^2 \partial_t \mathbf E = \nabla \times \mathbf B - \kappa^2 \mathbf J`. The quasi-neutral limit is
+        :math:`\lambda^2 \partial_t \mathbf E = \nabla \times \mathbf B - \varepsilon \kappa^2 \int \mathbf v f \,
+        \textrm d^3 \mathbf v`. The quasi-neutral limit is
         :math:`\lambda \to 0` at fixed :math:`\kappa`. With :math:`\lambda = \kappa = 1` the equations are those of :class:`~struphy.models.vlasov_maxwell_one_species.VlasovMaxwellOneSpecies`
         with :math:`\alpha = 1`, i.e. lengths in units of :math:`c/\hat\Omega_p` and :math:`\hat\Omega_c = \hat\Omega_p`."""
 

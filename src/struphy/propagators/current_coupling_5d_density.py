@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 from scope_profiler import ProfileManager
 
 from struphy.feec import preconditioner
@@ -196,9 +195,9 @@ class CurrentCoupling5DDensity(Propagator):
         self._velocity_mass, self._A = velocity_mass(self, self.options.u_space, self.rho_field)
 
         # magnetic equilibrium field (the field in the space of _b_form)
-        unit_b1 = self.projected_equil.unit_b1
-        curl_unit_b2 = self.projected_equil.curl_unit_b2
-        self._b_eq = getattr(self.projected_equil, "b" + self._b_form)
+        unit_b1 = self.projected_equil.tp.unit_b1
+        curl_unit_b2 = self.projected_equil.tp.curl_unit_b2
+        self._b_eq = getattr(self.projected_equil.tp, "b" + self._b_form)
 
         # scaling factor
         epsilon = self.energetic_ions.species.equation_params.epsilon
@@ -267,7 +266,6 @@ class CurrentCoupling5DDensity(Propagator):
             pc=pc,
             tol=self.options.solver_params.tol,
             maxiter=self.options.solver_params.maxiter,
-            verbose=self.options.solver_params.verbose,
         )
 
     def _b_tilde_coeffs(self, update_ghosts: bool = False):
@@ -322,8 +320,7 @@ class CurrentCoupling5DDensity(Propagator):
 
         diffs = self.update_feec_variables(u=_u)
 
-        if self.options.solver_params.info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for CurrentCoupling5DDensity: {info['success']}")
-            logger.info(f"Iterations for CurrentCoupling5DDensity: {info['niter']}")
-            logger.info(f"Maxdiff up for CurrentCoupling5DDensity: {diffs['u']}")
-            logger.info("")
+        logger.debug(f"Status     for CurrentCoupling5DDensity: {info['success']}")
+        logger.debug(f"Iterations for CurrentCoupling5DDensity: {info['niter']}")
+        logger.debug(f"Maxdiff up for CurrentCoupling5DDensity: {diffs['u']}")
+        logger.debug("")

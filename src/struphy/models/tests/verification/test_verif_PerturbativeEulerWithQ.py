@@ -98,7 +98,7 @@ def _simple_wave_run(
 
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folders, sim_folder="PerturbativeEulerWithQ"),
+        env=EnvironmentOptions(path_out=os.path.join(out_folders, "PerturbativeEulerWithQ")),
         time_opts=Time(dt=dt, Tend=Tend, split_algo="Strang"),
         domain=domains.Cuboid(),
         equil=equils.HomogenSlab(B0z=1.0, beta=2 * P0, n0=N0),
@@ -167,7 +167,7 @@ def test_small_amplitude_limit(
         )
         sim = Simulation(
             model=model,
-            env=EnvironmentOptions(out_folders=mpi_out_folder, sim_folder="PerturbativeEulerWithQ_small"),
+            env=EnvironmentOptions(path_out=os.path.join(mpi_out_folder, "PerturbativeEulerWithQ_small")),
             time_opts=Time(dt=0.05, Tend=0.2),
             domain=domains.Colella(Lx=1.0, Ly=1.0, alpha=0.1, Lz=1.0),
             equil=equil,

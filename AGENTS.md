@@ -28,6 +28,19 @@ Before creating, renaming or substantially changing a model or a propagator, **r
 
 They list the required structure, documentation, registration and tests; CI checks several of them.
 
+## Profiling cases
+
+Before adding or changing a profiling case (a `submit_*.py` script next to an example, run by the driver in
+`profiling/` and uploaded to struphy-hub/profiling-data), read the skill `.claude/skills/profiling-case/SKILL.md`.
+
+## Studies
+
+Studies (pages with runs, findings and videos on https://struphy-hub.github.io/struphy-studies/) are made in the
+repository struphy-hub/struphy-studies, see the skill `.claude/skills/create-study/SKILL.md`. Studies shared only with
+chosen collaborators go into a private repository created from the template struphy-hub/struphy-studies-template
+(same tools; single studies can be published into struphy-studies later). Each published study shows as its author
+the GitHub account that opened the pull request adding it.
+
 ## Code style
 
 - Format and lint with ruff before pushing (settings in `pyproject.toml`, line length 120), since CI runs
@@ -73,11 +86,13 @@ They list the required structure, documentation, registration and tests; CI chec
 - Markers must be registered in `pyproject.toml` (`--strict-markers`).
 - The weekly workflow `coverage.yml` reports the line coverage of the Python code by the unit tests (job summary and
   HTML artifact; kernels are compiled and not measured). Run it on a branch with `gh workflow run coverage.yml --ref <branch>`.
-- Tests that write output (`Simulation`, `EnvironmentOptions(out_folders=...)`) use the `mpi_out_folder` fixture
+- Tests that write output (`Simulation`, `EnvironmentOptions(path_out=...)`) use the `mpi_out_folder` fixture
   (`src/struphy/conftest.py`): a folder per test in `$STRUPHY_TEST_TMPDIR` (default: system temp dir), the same on all
   MPI ranks, removed unless the test failed on some rank (then kept, with its path in a warning). Don't write into the current
   working directory and don't remove output folders in the test itself. Don't combine it with pytest's `tmp_path`
-  for files that other ranks read (each rank has its own `tmp_path`).
+  for files that other ranks read (each rank has its own `tmp_path`). Its teardown is collective: no `Barrier()` (or
+  other collective) after checks on rank 0 only, since a failed check then hangs the run (mismatched collectives)
+  instead of failing it.
 - NumPy's global random generator is seeded before every test (per rank); use a seed for any other generator.
 - Failed scheduled runs and failed runs on `devel` open (or comment on) an issue labelled `ci-failure`.
   Close it once the workflow is green again.
@@ -101,6 +116,8 @@ They list the required structure, documentation, registration and tests; CI chec
 ## Performance pitfalls
 
 - When timing under MPI, limit BLAS threads (`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`, exported with `mpirun -x`).
+  `Simulation.run` does this for BLAS itself (`struphy.utils.threads.limit_blas_threads`, PR #749); scripts and
+  tests without a `Simulation` must call that function or set the variables.
   Oversubscribed threaded BLAS makes timings meaningless (issue #743).
 
 ## Usage guidelines (shipped with the package)

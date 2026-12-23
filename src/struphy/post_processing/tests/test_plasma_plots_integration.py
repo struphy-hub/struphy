@@ -48,7 +48,7 @@ def raw_run(tmp_path_factory):
     )
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(root), sim_folder="raw", save_step=1),
+        env=EnvironmentOptions(path_out=os.path.join(str(root), "raw"), save_step=1),
         time_opts=Time(dt=0.025, Tend=0.2),
         grid=grids.TensorProductGrid(num_elements=(1, 1, 8)),
         derham_opts=DerhamOptions(degree=(1, 1, 2)),

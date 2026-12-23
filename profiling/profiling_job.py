@@ -13,6 +13,9 @@ and drives the run itself, looping over whichever rank counts it wants to profil
   STRUPHY_PROFILING_LOCAL=1) — the caller doesn't need to know which. Pass `param_flags`
   to override the default commands (e.g. to add a case-specific flag such as an arbitrary
   `ppc`) before they're wrapped in a script.
+- With STRUPHY_PROFILING_SCRIPT_ONLY=1 (set by `write_scripts.py`), `launch` only writes the SLURM script of each run
+  (for the preset of the detected cluster or `slurm_preset`), without submitting it; nothing is compiled, cloned,
+  waited on or packaged.
   Under SLURM, the preset of the detected cluster is taken from `clusters.SLURM_PRESETS`
   on each call, unless `slurm_preset` names another one (e.g. a GPU partition);
   `slurm_options` overrides single pragmas of it.
@@ -48,7 +51,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from clusters import HARDWARE_INFO, SLURM_PRESETS, detect_machine_name
+from clusters import HARDWARE_INFO, SHARED_NODES, SLURM_PRESETS, detect_machine_name, mem_in_mb, profiling_base_dir
 from package_profiling_results import (
     RESULTS_DIR_NAME,
     _build_output_name,
@@ -65,13 +68,21 @@ from slurm_script_generator.squeue import SQueue, job_states
 from upload import _clone_profiling_data, _push_profiling_data
 
 from struphy import Compiler
-from utils import _git_commit, _git_commit_short, _make_unique_results_root, _slug
+from utils import _git_commit, _git_commit_short, _make_unique_results_root, _slug, node_hours
 
 script_dir = Path(__file__).resolve().parent
 repo_root = script_dir.parent
-profiling_results_base = repo_root / "_profiling_jobs"
+# job scripts, SLURM logs, runs and packaged cases: `$STRUPHY_PROFILING_DIR/struphy_profiling`, the scratch folder
+# of the cluster (`clusters.SCRATCH_DIRS`, e.g. /ptmp/<user>/struphy_profiling on Raven) or `<repo>/_profiling_jobs`
+profiling_results_base = profiling_base_dir(repo_root)
 
 default_cluster_name = "pitagora"
+
+
+def script_only() -> bool:
+    """Whether only the SLURM scripts are written, without submitting them (``STRUPHY_PROFILING_SCRIPT_ONLY=1``, set by
+    ``write_scripts.py``)."""
+    return os.environ.get("STRUPHY_PROFILING_SCRIPT_ONLY", "0").lower() in ("1", "true", "yes")
 
 
 def has_module_system() -> bool:
@@ -142,6 +153,58 @@ class ProfilingCase:
     def __post_init__(self) -> None:
         self.setup_run()
 
+    @classmethod
+    def from_case_info(cls, case_output_root: Path, output_root: Path) -> "ProfilingCase":
+        """Rebuild a case from the `profiling_case_info.json` its driver wrote, to package its runs afterwards.
+
+        For runs whose driver stopped before packaging them (e.g. the login session ended while the jobs were
+        queued), see `package_case.py`. Nothing is compiled, cloned or submitted (`setup_run` is not called). The
+        packaged folder gets the name the driver gave it: the timestamp is read from the name of the run folder
+        (`<timestamp>-<commit>[-<n>]`), which `setup_run` derived from the same `run_timestamp`.
+
+        Args:
+            case_output_root: The case folder `<run folder>/<label>` that holds `profiling_case_info.json`
+                and the `sim_<launch_id>` folders of the runs.
+            output_root: The folder the case is packaged into.
+        """
+        case_output_root = Path(case_output_root).resolve()
+        info = json.loads((case_output_root / "profiling_case_info.json").read_text(encoding="utf-8"))
+        compiler_info = info.get("compiler") or {}
+
+        case = cls.__new__(cls)
+        case.label = info.get("test_case_identifier", case_output_root.name)
+        case.name = info.get("test_case_name", case.label)
+        case.description = info.get("test_case_description", "")
+        case.physics_problem = info.get("physics_problem", "")
+        case.struphy_model_used = info.get("struphy_model_used", "")
+        case.params_source = Path(info["parameter_file"]) if info.get("parameter_file") else None
+        case.pproc_source = None
+        case.language = compiler_info.get("language", "fortran")
+        case.compiler = compiler_info.get("compiler", "GNU")
+        case.upload = False
+
+        case.venv_path = None
+        case.compiler_instance = None
+        case.run_commit = info.get("struphy_commit")
+        case.run_timestamp = datetime.strptime(
+            case_output_root.parent.name[: len("YYYYmmddTHHMMSSZ")],
+            "%Y%m%dT%H%M%SZ",
+        ).replace(tzinfo=UTC)
+        case.output_root = Path(output_root).resolve()
+        case.run_results_root = case_output_root.parent
+        case.case_output_root = case_output_root
+        case.use_slurm = info.get("scheduler", "slurm") == "slurm"
+        case.use_modules = None
+        case.launcher = None
+
+        case.destination_dir = None
+        case.packaged_runs = []
+        case.job_infos = list(info.get("jobs", []))
+        case.launch_count = len(case.job_infos)
+        case._case_info = info
+        case._packaged_launch_ids = []
+        return case
+
     def build_commands(
         self,
         ntasks: int,
@@ -157,8 +220,8 @@ class ProfilingCase:
         Args:
             ntasks: Number of MPI ranks to run `params_source` with.
             param_flags: Extra CLI flags appended to the `params_source` invocation,
-                e.g. `["--ppc", "10"]`. Omit for none. `--out-folder` and `--sim-folder`
-                are always passed on top of these. The `pproc_source` invocation gets
+                e.g. `["--ppc", "10"]`. Omit for none. `--path-out` is always passed on
+                top of these. The `pproc_source` invocation gets
                 the run's output folder and these flags.
             backend: cunumpy backend of the run, "numpy" (CPU) or "cupy" (GPU),
                 exported as CUNUMPY_BACKEND before the simulation.
@@ -171,11 +234,11 @@ class ProfilingCase:
         # Every run is identified by its launch id alone — nothing in the naming carries
         # the rank count, so two launches that share one stay separate. The rank count is
         # recorded in the run's `run_metadata.json`. `params_source` is passed the output
-        # folder via `--out-folder` and `--sim-folder`.
+        # folder via `--path-out`.
         sim_dir = output_root / f"sim_{self.launch_count:02d}"
         python = self.venv_path / "bin" / "python"
         param_flags = [shlex.quote(flag) for flag in (param_flags or [])]
-        flags = " ".join(["--out-folder", shlex.quote(str(output_root)), "--sim-folder", sim_dir.name, *param_flags])
+        flags = " ".join(["--path-out", shlex.quote(str(sim_dir)), *param_flags])
         pproc_commands = (
             [
                 "",
@@ -192,7 +255,8 @@ class ProfilingCase:
             *(
                 [
                     "module purge",
-                    "source ./setup/modules.sh load",
+                    # absolute: sbatch runs the script in the folder it was called from
+                    f'source "{repo_root / "setup" / "modules.sh"}" load',
                     "module list",
                 ]
                 if self.use_modules
@@ -200,6 +264,13 @@ class ProfilingCase:
             ),
             "set -e",
             f"source {activate_path!s}",
+            # Thread counts per MPI rank (unless set by the user): OpenMP kernels get the
+            # cores SLURM assigns to each task, threaded BLAS gets one thread, because the
+            # BLAS threads of all ranks would otherwise oversubscribe the cores (#743).
+            # SLURM does not set these variables, and `srun`/`mpirun` pass them to the ranks.
+            'export OMP_NUM_THREADS="${OMP_NUM_THREADS:-${SLURM_CPUS_PER_TASK:-1}}"',
+            'export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"',
+            'echo "OMP_NUM_THREADS=$OMP_NUM_THREADS OPENBLAS_NUM_THREADS=$OPENBLAS_NUM_THREADS"',
             # cunumpy reads its backend from this variable when it is imported, so it is exported before the run
             f"export CUNUMPY_BACKEND={backend}",
             'echo "----------------------------------------"',
@@ -267,7 +338,15 @@ class ProfilingCase:
                 `HARDWARE_INFO` entry is only needed when `num_nodes` is not given.
                 Ignored outside SLURM.
             slurm_options: SLURM pragmas that override those of the preset, e.g.
-                `{"time": "00:30:00"}`. Ignored outside SLURM.
+                `{"time": "00:30:00"}`. On clusters whose small jobs share nodes
+                (`clusters.SHARED_NODES`, e.g. Raven), jobs with more tasks per node
+                than shared nodes allow request the memory of the whole node unless
+                `mem` is given, and the extra key `mem_shared` sets the memory per
+                node of the shared jobs only (ignored on other clusters); a shared
+                job whose `mem` or `mem_shared` exceeds what shared jobs can request
+                allocates all cores of its node (`ntasks_per_node` = the cores of a
+                node) and runs its `num_tasks` ranks in it (`srun -n num_tasks`).
+                Ignored outside SLURM.
 
         Raises:
             ValueError: If `backend` is neither "numpy" nor "cupy", or if
@@ -276,7 +355,7 @@ class ProfilingCase:
         if backend not in ("numpy", "cupy"):
             raise ValueError(f"backend must be 'numpy' or 'cupy', got {backend!r}")
 
-        if not self.use_slurm:
+        if not self.use_slurm and not script_only():
             available = os.cpu_count() or 1
             if num_tasks > available:
                 print(f"Skipping '{self.label}' ({num_tasks} MPI ranks): exceeds the {available} local cores.")
@@ -286,6 +365,9 @@ class ProfilingCase:
         # the run directory that `build_commands` writes into.
         self.launch_count += 1
         script_path = profiling_results_base / f"job_profile_{self.label}_{self.launch_count:02d}.sh"
+        if script_only():
+            # in the (unique) run folder of this call, so that the scripts of separate calls do not overwrite each other
+            script_path = self.run_results_root / script_path.name
 
         # Build the commands to run this case with the given rank count, and write/submit
         case_commands = self.build_commands(num_tasks, param_flags, backend)
@@ -294,6 +376,11 @@ class ProfilingCase:
         if self.use_slurm:
             # The preset of this run: the caller's choice, or the one of the detected cluster.
             preset_name = slurm_preset or detect_machine_name()
+            if preset_name not in SLURM_PRESETS:
+                raise ValueError(
+                    f"No SLURM preset {preset_name!r} (detected cluster or slurm_preset); choose one of "
+                    f"{sorted(SLURM_PRESETS)} with --slurm-preset."
+                )
             if num_nodes is None:
                 # Compute the number of nodes needed to run `num_tasks` ranks, given the cluster's hardware.
                 cpus_per_node = HARDWARE_INFO[preset_name]["cpus_per_node"]
@@ -301,19 +388,62 @@ class ProfilingCase:
             if num_tasks % num_nodes != 0:
                 raise ValueError(f"num_tasks ({num_tasks}) is not evenly divisible by num_nodes ({num_nodes}).")
             cluster_preset = {**SLURM_PRESETS[preset_name], **(slurm_options or {})}
+            # `mem` and `mem_per_cpu` exclude each other in SLURM: the one of the run replaces the other of the preset
+            if "mem" in (slurm_options or {}):
+                cluster_preset.pop("mem_per_cpu", None)
+            elif "mem_per_cpu" in (slurm_options or {}):
+                cluster_preset.pop("mem", None)
+            # Memory per node on clusters whose small jobs share nodes (`clusters.SHARED_NODES`): `mem` of the run, else
+            # the whole node for exclusive jobs, else `mem_shared` of the run, else the `mem` of the preset.
+            # `mem_shared` is not a SLURM option and is ignored on the other clusters. A small job that needs more
+            # memory than a shared job can request allocates all cores of its node, which makes it exclusive
+            # (`#SBATCH --exclusive` is not accepted on Raven), and runs only its `num_tasks` ranks in it: the launch
+            # command is `srun -n num_tasks` (`build_commands`).
+            mem_shared = cluster_preset.pop("mem_shared", None)
+            tasks_per_node = num_tasks // num_nodes
+            shared_nodes = SHARED_NODES.get(preset_name)
+            if shared_nodes is not None:
+                cores_per_node = tasks_per_node * int(cluster_preset.get("cpus_per_task", 1))
+                exclusive = cores_per_node > shared_nodes["max_cores_per_node"]
+                mem = cluster_preset.get("mem") if "mem" in (slurm_options or {}) else mem_shared
+                if not exclusive and mem is not None and mem_in_mb(mem) > shared_nodes["max_mem_shared"]:
+                    cpus_per_task = int(cluster_preset.get("cpus_per_task", 1))
+                    tasks_per_node = HARDWARE_INFO[preset_name]["cpus_per_node"] // cpus_per_task
+                    exclusive = True
+                    # srun takes the tasks per node of the allocation by default: give it the ones of the run, so that
+                    # the ranks of a run on several nodes are spread over all of them
+                    launch = f"{self.launcher} -n {num_tasks} "
+                    case_commands = [
+                        line.replace(launch, f"{launch}--ntasks-per-node={num_tasks // num_nodes} ")
+                        for line in case_commands
+                    ]
+                if "mem" not in (slurm_options or {}) and (exclusive or mem_shared is not None):
+                    cluster_preset["mem"] = shared_nodes["mem_exclusive"] if exclusive else mem_shared
+                    if "mem_per_cpu" not in (slurm_options or {}):
+                        cluster_preset.pop("mem_per_cpu", None)
+            # SLURM logs with a relative path would land in the folder sbatch is called from: put them beside the
+            # job scripts instead
+            for key in ("output", "error"):
+                if key in cluster_preset and not Path(cluster_preset[key]).is_absolute():
+                    cluster_preset[key] = str(profiling_results_base / Path(cluster_preset[key]).name)
 
             # Build the slurm script
             script = SlurmScript(
                 # The job name is what `%x` expands to in the preset's output/error
                 # paths, so this also names the SLURM log files.
                 job_name=f"profiling_{self.label}_{self.launch_count:02d}",
-                ntasks_per_node=num_tasks // num_nodes,
+                ntasks_per_node=tasks_per_node,
                 custom_commands=case_commands,
                 **{**cluster_preset, "nodes": num_nodes},
             )
             script_text = str(script)
-            job_id = script.submit_job(str(script_path))
-            print(f"Submitted '{self.label}' ({num_tasks} MPI ranks) as job {job_id}.")
+            if script_only():
+                script.save(str(script_path))
+                job_id = None
+                print(f"Wrote the SLURM script of '{self.label}' ({num_tasks} MPI ranks): {script_path}")
+            else:
+                job_id = script.submit_job(str(script_path))
+                print(f"Submitted '{self.label}' ({num_tasks} MPI ranks) as job {job_id}.")
             script_dict = script.to_dict()
         else:
             job_id = None
@@ -370,6 +500,21 @@ class ProfilingCase:
                 "VIRTUAL_ENV is not set; activate a virtual environment before submitting the job.",
             )
         self.venv_path = Path(virtual_env)
+        profiling_results_base.mkdir(parents=True, exist_ok=True)
+
+        if script_only():
+            # only the SLURM scripts: no compilation, no packaging folder; the run folders are made by the scripts
+            self.run_commit = _git_commit(repo_root)
+            self.run_timestamp = datetime.now(UTC)
+            run_token = f"{self.run_timestamp.strftime('%Y%m%dT%H%M%SZ')}-{_git_commit_short(repo_root)}"
+            self.run_results_root = _make_unique_results_root(profiling_results_base, run_token)
+            self.run_results_root.mkdir(parents=True, exist_ok=True)
+            self.case_output_root = self.run_results_root / self.label
+            self.use_slurm = True
+            # the scripts are for a cluster: with the module lines also when written elsewhere (e.g. to check them)
+            self.use_modules = True
+            self.launcher = "srun"
+            return
 
         # Compile Struphy kernels with the case's language and compiler
         self.compiler_instance = Compiler(language=self.language, compiler=self.compiler)
@@ -377,8 +522,6 @@ class ProfilingCase:
             print("Compiling Struphy kernels ...")
             self.compiler_instance.compile()
         print("Done compiling Struphy kernels.")
-
-        profiling_results_base.mkdir(parents=True, exist_ok=True)
 
         # Results are packaged straight into a clone of the profiling-data repo, so
         # pushing a run is just a commit — there is no intermediate export folder to
@@ -440,7 +583,11 @@ class ProfilingCase:
     def _packaged_language_and_commit(self, case_info: dict) -> tuple[str, str]:
         """The Pyccel language and Struphy commit the packaged folder is named after."""
         testcase = self.case_output_root.name
-        case_language = case_info.get("pyccel_language") or self.compiler_instance.language
+        case_language = (
+            case_info.get("pyccel_language")
+            or (case_info.get("compiler") or {}).get("language")
+            or (self.compiler_instance.language if self.compiler_instance is not None else None)
+        )
         case_commit = case_info.get("struphy_commit") or self.run_commit
         if case_language is None:
             raise RuntimeError(
@@ -586,6 +733,10 @@ class ProfilingCase:
         if not profiling_data and not results_files:
             return False
 
+        # the node hours of the finished SLURM job (None for a local run or without accounting)
+        if job_info.get("job_id") is not None:
+            job_info["node_hours"] = next(iter(node_hours(job_info["job_id"]).values()), None)
+
         # Everything about this run goes into its own metadata file; the case metadata
         # only points at it.
         self.packaged_runs.append(
@@ -676,7 +827,12 @@ class ProfilingCase:
         """
         if _SWEEP_CASES is not None:
             _SWEEP_CASES.append(self)
+            if script_only():
+                return
             print(f"Submitted {len(self.job_infos)} run(s) of '{self.label}'; packaging deferred to the sweep.")
+            return
+        if script_only():
+            report_scripts([self])
             return
 
         self.package_case_start()
@@ -729,6 +885,10 @@ class ProfilingCase:
         if packaged_launch_ids:
             print(f"Packaged {len(packaged_launch_ids)} run(s) of '{self.label}' (ids {sorted(packaged_launch_ids)}):")
             print(f" - {self.destination_dir}")
+            usage = [info.get("node_hours") for info in self.job_infos if info["launch_id"] in packaged_launch_ids]
+            if any(hours is not None for hours in usage):
+                known = [hours for hours in usage if hours is not None]
+                print(f"Node hours: {sum(known):.2f} ({len(known)} of {len(usage)} runs from SLURM accounting)")
             if not self.upload:
                 print("Upload skipped; nothing was pushed to the profiling-data repo.")
                 print("Push this case later, exactly as packaged, without re-running it:")
@@ -753,11 +913,23 @@ _SWEEP_CASES: list | None = None
 _PREPARED_OUTPUT_ROOTS: set = set()
 
 
+def report_scripts(cases: list) -> None:
+    """Print the SLURM scripts written by the cases (``STRUPHY_PROFILING_SCRIPT_ONLY``) and how to submit them."""
+    scripts = [info["job_script_path"] for case in cases for info in case.job_infos]
+    print(f"\n{len(scripts)} SLURM script(s) written, nothing submitted. Submit with e.g.:")
+    for path in scripts:
+        print(f"    sbatch {path}")
+    print(
+        "The runs write to the folders named in the scripts (struphy.out, profiling data, results/); "
+        "the driver does not package or upload runs submitted this way."
+    )
+
+
 def begin_sweep() -> None:
     """Start collecting cases: from now on `ProfilingCase.finalize_run` only registers its case.
 
     Several drivers running at the same time would each prepare (delete or re-clone) the
-    shared packaging folder `_profiling_jobs/profiling-data` and push to it, so a sweep runs
+    shared packaging folder `<profiling_results_base>/profiling-data` and push to it, so a sweep runs
     all cases in one process instead: every case submits its jobs right away (SLURM runs them
     concurrently), and `finalize_all` packages them one at a time as they finish.
     """
@@ -819,6 +991,9 @@ def finalize_all(cases: list, poll_interval: float = 30.0) -> None:
     """
     if not cases:
         print("No cases to finalize.")
+        return
+    if script_only():
+        report_scripts(cases)
         return
     for case in cases:
         case.package_case_start()

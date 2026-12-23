@@ -6,7 +6,6 @@ from typing import Literal
 import cunumpy as xp
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.feec.mass import L2Projector
@@ -21,6 +20,7 @@ from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
+from struphy.propagators.utils import check_deprecated_model_option, warn_deprecated_model_option
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
@@ -104,7 +104,9 @@ class VariationalResistivity(Propagator):
             assert new.space == "Hdiv"
             self._b = new
 
-    def __init__(self, rho: FEECVariable = None, pt3: FEECVariable = None):
+    OptsModel = Literal["full", "full_p", "full_q", "linear_p", "linear_q", "perturbative_q"]
+
+    def __init__(self, rho: FEECVariable = None, pt3: FEECVariable = None, model: OptsModel = "full"):
         r"""
         Parameters
         ----------
@@ -118,8 +120,13 @@ class VariationalResistivity(Propagator):
             :math:`\hat p / (\gamma - 1)`, heated by :class:`~struphy.feec.variational_utilities.LinearPressureHeating`.
             If ``None``, the thermodynamic equation is skipped. For the other models the heating goes into the variable
             ``s``.
+
+        model : {"full", "full_p", "full_q", "linear_p", "linear_q", "perturbative_q"}, default="full"
+            Variant of the propagator, fixed by the model.
         """
+        check_option(model, self.OptsModel)
         self.variables = self.Variables()
+        self.model = model
         self.rho = rho
         self.pt3 = pt3
 
@@ -129,8 +136,9 @@ class VariationalResistivity(Propagator):
 
         Parameters
         ----------
-        model : {"full", "full_p", "full_q", "linear_p", "linear_q", "perturbative_q"}, default="full"
-            Thermodynamic model variant.
+        model : str, default=None
+            Deprecated and ignored: the variant is the constructor argument ``model``, set by the model. A value
+            that differs from it raises an error.
         gamma : float, default=5/3
             Adiabatic index.
         solver : LiteralOptions.OptsSymmSolver, default="pcg"
@@ -154,9 +162,8 @@ class VariationalResistivity(Propagator):
         """
 
         # specific literals
-        OptsModel = Literal["full", "full_p", "full_q", "linear_p", "linear_q", "perturbative_q"]
         # propagator options
-        model: OptsModel = "full"
+        model: str = None
         gamma: float = 5.0 / 3.0
         solver: LiteralOptions.OptsSymmSolver = "pcg"
         precond: LiteralOptions.OptsMassPrecond = "MassMatrixPreconditioner"
@@ -169,7 +176,7 @@ class VariationalResistivity(Propagator):
 
         def __post_init__(self):
             # checks
-            check_option(self.model, self.OptsModel)
+            warn_deprecated_model_option(self)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsMassPrecond)
 
@@ -194,7 +201,8 @@ class VariationalResistivity(Propagator):
 
     @profile
     def allocate(self):
-        self._model = self.options.model
+        check_deprecated_model_option(self)
+        self._model = self.model
         self._gamma = self.options.gamma
         self._eta = self.options.eta
         self._eta_a = self.options.eta_a
@@ -202,8 +210,6 @@ class VariationalResistivity(Propagator):
         self._nonlin_solver = self.options.nonlin_solver
         self._fast = self.options.fast
         self._linearize_current = self.options.linearize_current
-
-        self._info = self._nonlin_solver.info and (MPI.COMM_WORLD.Get_rank() == 0)
 
         # Femfields for the projector
         self.rhof = self.derham.create_spline_function("rhof", "L2")
@@ -242,7 +248,7 @@ class VariationalResistivity(Propagator):
         self.tot_rhs = s.space.zeros()
         if True:  # self._linearize_current:
             self._extracted_b2 = self.derham.boundary_ops["2"].dot(
-                self.derham.extraction_ops["2"].dot(self.projected_equil.b2),
+                self.projected_equil.b2,
             )
 
     def __call__(self, dt):
@@ -263,9 +269,7 @@ class VariationalResistivity(Propagator):
             self.update_feec_variables(s=sn, b=bn)
             return
 
-        if self._info:
-            logger.info("")
-            logger.info("Computing the dissipation in VariationalResistivity")
+        logger.debug("Computing the dissipation in VariationalResistivity")
 
         total_resistivity = self._update_artificial_resistivity(bn, dt)
 
@@ -285,8 +289,7 @@ class VariationalResistivity(Propagator):
             )
         else:
             bn1 = dot_normalized(self.evol_op, bn, self._tmp_bn1)
-        if self._info:
-            logger.info(f"information on the linear solver : {self.inv_lop._info}")
+        logger.debug(f"information on the linear solver : {self.inv_lop._info}")
 
         if self._model == "linear_p":
             # the dissipated magnetic energy goes into the auxiliary pressure
@@ -419,8 +422,7 @@ class VariationalResistivity(Propagator):
             # at least one iteration
             stop = conv.stop(self._get_error_newton(self.tot_rhs), it, min_iter=1)
 
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
 
             if stop:
                 break
@@ -453,8 +455,7 @@ class VariationalResistivity(Propagator):
             # normalized right-hand side: the tolerance of the linear solver is relative to the residual
             incr = dot_normalized(self.inv_jac, self.tot_rhs, self._tmp_sn_incr)
 
-            if self._info:
-                logger.info(f"information on the linear solver : {self.inv_jac._info}")
+            logger.debug(f"information on the linear solver : {self.inv_jac._info}")
 
             if self._model in ["perturbative_q", "linear_q"]:
                 pt3_vec = self.pt3.spline.vector
@@ -565,7 +566,6 @@ class VariationalResistivity(Propagator):
             pc=pc_M1,
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
         )
 
         pc_M3 = preconditioner.MassMatrixPreconditioner(
@@ -578,7 +578,6 @@ class VariationalResistivity(Propagator):
             pc=pc_M3,
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
         )
 
         M2 = self.mass_ops.M2
@@ -603,7 +602,6 @@ class VariationalResistivity(Propagator):
             pc=self.pc_jac,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=False,
             recycle=True,
         )
 
@@ -633,7 +631,6 @@ class VariationalResistivity(Propagator):
             pc=self.pc,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=False,
             recycle=True,
         )
 

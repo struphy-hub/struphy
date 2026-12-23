@@ -1,3 +1,5 @@
+import os
+
 import cunumpy as xp
 import pytest
 
@@ -47,7 +49,7 @@ def allocate_model(tmp_path, name, options, num_elements=(8, 8, 4), noise=False,
         )
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder=name),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), name)),
         time_opts=Time(dt=0.1, Tend=0.1),
         equil=equils.HomogenSlab(B0x=0.2, B0z=1.0),
         grid=grids.TensorProductGrid(num_elements=num_elements),

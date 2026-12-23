@@ -1,15 +1,20 @@
+import logging
+
 from struphy.io.options import BaseUnits
 from struphy.models.scalars import BilinearEnergyFEEC, FunctionScalarFEEC
 from struphy.models.variables import FEECVariable
 from struphy.models.variational_linear_mhd import VariationalLinearMHD
 from struphy.propagators.base import Propagator
 from struphy.propagators.utils import VelocityMass
+from struphy.propagators.variational_density_evolve import VariationalDensityEvolve
 from struphy.propagators.variational_linear_alfven_evolve import VariationalLinearAlfvenEvolve
 from struphy.propagators.variational_linear_sound_evolve import VariationalLinearSoundEvolve
 from struphy.propagators.variational_momentum_advection import VariationalMomentumAdvection
 from struphy.propagators.variational_nonlinear_pb_evolve import VariationalNonlinearPBEvolve
 from struphy.propagators.variational_resistivity import VariationalResistivity
 from struphy.propagators.variational_viscosity import VariationalViscosity
+
+logger = logging.getLogger("struphy")
 
 
 class VariationalPerturbativeMHD(VariationalLinearMHD):
@@ -77,18 +82,19 @@ class VariationalPerturbativeMHD(VariationalLinearMHD):
                 pt3=pt3,
                 **kwargs,
             )
+            self.variat_dens = VariationalDensityEvolve(model="perturbative")
             # the linear steps with the velocity mass matrix of the total density
             self.variat_lin_alfven = VariationalLinearAlfvenEvolve(bt2=bt2, rho=rho)
             self.variat_lin_sound = VariationalLinearSoundEvolve(
-                div_u=div_u, u2=u2, pt3=pt3, rho=rho, total_weight=True
+                div_u=div_u, u2=u2, pt3=pt3, rho=rho, total_weight=True, model="linear_p"
             )
             self.variat_mom = VariationalMomentumAdvection(rho=rho)
             self.variat_nonlinear = VariationalNonlinearPBEvolve(rho=rho)
             # the nonlinear model heats the pressure (full_p)
             if with_viscosity:
-                self.variat_viscous = VariationalViscosity(rho=rho)
+                self.variat_viscous = VariationalViscosity(rho=rho, model="full_p")
             if with_resistivity:
-                self.variat_resist = VariationalResistivity(rho=rho)
+                self.variat_resist = VariationalResistivity(rho=rho, model="full_p")
             order = ("variat_dens", "variat_mom", "variat_lin_alfven", "variat_lin_sound", "variat_nonlinear")
             order += tuple(n for n in ("variat_viscous", "variat_resist") if hasattr(self, n))
             self.splitting_order = order
@@ -130,19 +136,18 @@ class VariationalPerturbativeMHD(VariationalLinearMHD):
             return FunctionScalarFEEC(self._compute_en_U_hdiv)
         return BilinearEnergyFEEC(self.mhd.velocity, bilinear_form_name="WMMnew")
 
-    @property
-    def propagator_variants(self) -> dict:
-        """The values of the option ``model`` of the variational propagators of this model."""
-        return {
-            "variat_dens": "perturbative",
-            "variat_lin_sound": "linear_p",
-            "variat_viscous": "full_p",
-            "variat_resist": "full_p",
-        }
-
     def post_allocate(self):
         """:meta private:"""
         super().post_allocate()
+        # the L2 transport of the linear Alfven step (the sound step rejects it with total_weight=True): the nonlinear
+        # steps keep the commuting projectors, whose problem at a polar axis it is meant to avoid
+        if self.propagators.variat_lin_alfven.options.transport_projection == "L2":
+            logger.warning(
+                f'{self.__class__.__name__}: transport_projection="L2" of variat_lin_alfven is meant for the linear '
+                "model VariationalLinearMHD; the nonlinear steps of this model still use the commuting projectors. "
+                "With polar splines the momentum advection of this model does not work yet (no good representation "
+                "of the hat map of the commutator)."
+            )
         # velocity in Hdiv: mass matrix of the total density for the kinetic energy
         if self._u_space == "Hdiv":
             self._velocity_mass = VelocityMass(
@@ -281,4 +286,8 @@ class VariationalPerturbativeMHD(VariationalLinearMHD):
         - perturbations comparable to the equilibrium (the Picard iteration of the nonlinear step then needs small time
           steps)
         - kinetic or particle-resolved plasma effects
-        - entropy- or q-based thermodynamic formulations"""
+        - entropy- or q-based thermodynamic formulations
+        - polar splines: the momentum advection does not work yet, since there is no good representation of the hat
+          map of the commutator with polar splines
+        - exact energy balance of the dissipation with polar splines (the heating of the pressure is exact only if the
+          constants are in the space of 3-forms, which is not the case for polar splines)"""

@@ -1,3 +1,5 @@
+import os
+
 import cunumpy as xp
 import pytest
 
@@ -31,7 +33,7 @@ def _force(tmp_path, b_space):
     )
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder=f"sim_{b_space}"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), f"sim_{b_space}")),
         time_opts=Time(dt=0.1, Tend=0.1),
         equil=equils.ShearedSlab(q0=1.05, q1=1.8, R0=1.0),
         grid=grids.TensorProductGrid(num_elements=(16, 4, 1)),

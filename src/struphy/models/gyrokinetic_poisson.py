@@ -50,6 +50,9 @@ class GyrokineticPoisson(StruphyModel):
                 self.source = TimeDependentSource()
             self.gyrokinetic_poisson = GyrokineticPoissonSolve(rho=rho, epsilon=epsilon, Z=Z)
 
+    # attribute type for IDEs and type checkers (otherwise inferred from StruphyModel._setup)
+    propagators: Propagators
+
     ## abstract methods
 
     def __init__(
