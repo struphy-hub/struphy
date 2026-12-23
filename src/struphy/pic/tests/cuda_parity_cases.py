@@ -1613,6 +1613,73 @@ def dk_maxwell_mf_args(case):
     )
 
 
+# ---------------------------------------------------------------- splines
+
+EVALUATE_DEGREES = (2, 3, 1)
+EVALUATE_CELLS = 8
+
+
+def evaluate_spline_space(ndim):
+    """``*knots, *degrees, *ind, coeff`` of the serial evaluation kernels: degrees 2, 3, 1 on 8 cells, clamped knots.
+
+    The global indices of the last spline of each element wrap around, so ``ind`` is not just span - degree + i.
+    """
+    degrees = EVALUATE_DEGREES[:ndim]
+    knots = [np.r_[np.zeros(p), np.linspace(0, 1, EVALUATE_CELLS + 1), np.ones(p)] for p in degrees]
+    ind = [(np.arange(EVALUATE_CELLS)[:, None] + np.arange(p + 1)[None, :]) % (EVALUATE_CELLS + p - 1) for p in degrees]
+    coeff = np.random.default_rng(41).normal(size=tuple(EVALUATE_CELLS + p for p in degrees))
+    return (
+        *(xp.asarray(t) for t in knots),
+        *degrees,
+        *(xp.asarray(i.astype(np.int64)) for i in ind),
+        xp.asarray(coeff),
+    )
+
+
+def evaluate_points(ndim, layout):
+    """Evaluation points on 7 (x 5 (x 4)) values per axis, both boundaries included, and the shape of the output.
+
+    `layout`: ``"tensor_product"`` (1d arrays), ``"matrix"`` (full arrays, different points per entry) or ``"sparse"``.
+    """
+    shape = (7, 5, 4)[:ndim]
+    rng = np.random.default_rng(42)
+    if layout == "matrix":
+        points = [rng.random(shape) for _ in shape]
+        for axis in range(ndim):
+            points[axis].flat[axis] = 0.0
+            points[axis].flat[-1 - axis] = 1.0
+    else:
+        points = [np.r_[0.0, rng.random(n - 2), 1.0] for n in shape]
+        if layout == "sparse":
+            points = [x.reshape([-1 if i == axis else 1 for i in range(ndim)]) for axis, x in enumerate(points)]
+    return [xp.asarray(x) for x in points], shape
+
+
+def evaluate_spline_args(ndim, layout):
+    """Builder of the arguments of evaluate_vector and evaluate_<layout>(_2d); a case is the kind of the spline."""
+
+    def build(kind):
+        points, shape = evaluate_points(ndim, layout)
+        return (*evaluate_spline_space(ndim), *points, xp.zeros(shape), kind)
+
+    return build
+
+
+def eval_spline_mpi_tensor_product_args(kind):
+    """Spline values at the tensor product of 7, 5 and 4 points, one flagged point per axis (entries unchanged)."""
+    points = [np.linspace(0.0, 1.0, n) for n in (7, 5, 4)]
+    for axis, x in enumerate(points):
+        x[axis + 1] = -1.0  # not on the process domain: skipped
+    return (*(xp.asarray(x) for x in points), *spline_evaluation_arguments(kind), xp.full((7, 5, 4), 17.0))
+
+
+EVALUATE_KINDS_1D = (0, 1, 2, 3)
+EVALUATE_KINDS_2D = (0, 11, 12, 2, 31, 32, 41, 42, 43)
+EVALUATE_KINDS_3D = (0, 11, 12, 13, 21, 22, 23, 3, 41, 42, 43)
+# derivatives and sums over normal coefficients cancel: compare absolutely (second derivatives reach O(1e3))
+EVALUATE_TOLERANCES = {"rtol": 1e-11, "atol": 1e-10}
+
+
 PARITY_CASES = {
     # atomic additions: the summation order over elements differs from pyccel
     "kernel_3d_mat": ParityCases((0, 1), kernel_3d_mat_args, rtol=1e-12, atol=1e-13, n_threads=kernel_3d_mat_threads),
@@ -2003,5 +2070,33 @@ PARITY_CASES = {
     "dk_maxwell": ParityCases(DK_MAXWELL_CASES, dk_maxwell_args, n_threads=markers_of(0), rtol=1e-10, atol=1e-10),
     "dk_maxwell_mf": ParityCases(
         DK_MAXWELL_MF_CASES, dk_maxwell_mf_args, n_threads=markers_of(0), rtol=1e-10, atol=1e-10
+    ),
+    # splines
+    "evaluate_vector": ParityCases(
+        EVALUATE_KINDS_1D, evaluate_spline_args(1, "tensor_product"), n_threads=size_of(-2), **EVALUATE_TOLERANCES
+    ),
+    "evaluate_tensor_product_2d": ParityCases(
+        EVALUATE_KINDS_2D, evaluate_spline_args(2, "tensor_product"), n_threads=size_of(-2), **EVALUATE_TOLERANCES
+    ),
+    "evaluate_matrix_2d": ParityCases(
+        EVALUATE_KINDS_2D, evaluate_spline_args(2, "matrix"), n_threads=size_of(-2), **EVALUATE_TOLERANCES
+    ),
+    "evaluate_sparse_2d": ParityCases(
+        EVALUATE_KINDS_2D, evaluate_spline_args(2, "sparse"), n_threads=size_of(-2), **EVALUATE_TOLERANCES
+    ),
+    "evaluate_tensor_product": ParityCases(
+        EVALUATE_KINDS_3D, evaluate_spline_args(3, "tensor_product"), n_threads=size_of(-2), **EVALUATE_TOLERANCES
+    ),
+    "evaluate_matrix": ParityCases(
+        EVALUATE_KINDS_3D, evaluate_spline_args(3, "matrix"), n_threads=size_of(-2), **EVALUATE_TOLERANCES
+    ),
+    "evaluate_sparse": ParityCases(
+        EVALUATE_KINDS_3D, evaluate_spline_args(3, "sparse"), n_threads=size_of(-2), **EVALUATE_TOLERANCES
+    ),
+    "eval_spline_mpi_tensor_product": ParityCases(
+        SPLINE_KINDS, eval_spline_mpi_tensor_product_args, n_threads=size_of(-1), atol=1e-13
+    ),
+    "eval_spline_mpi_tensor_product_fast": ParityCases(
+        SPLINE_KINDS, eval_spline_mpi_tensor_product_args, n_threads=size_of(-1), atol=1e-13
     ),
 }
