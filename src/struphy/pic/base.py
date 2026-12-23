@@ -284,7 +284,7 @@ class Particles(metaclass=ABCMeta):
             self._domain_array = domain_decomp[0]
             self._nprocs = domain_decomp[1]
         # domain_array does not change after setup: one host copy for the host-side bookkeeping
-        # (Python numbers) and the host kernels, also on the CuPy backend
+        # (Python numbers), also on the CuPy backend
         self._domain_array_host = xp.to_numpy(self._domain_array)
 
         # total number of cells (equal to mpi_size if no grid)
@@ -2178,17 +2178,7 @@ class Particles(metaclass=ABCMeta):
         neighbouring boxes of neighbouring processes are also communicated (as ghost particles)."""
         self._remove_ghost_particles()
 
-        max_in_box = box_particles(
-            self.markers,
-            self.holes,
-            self._sorting_boxes.nx,
-            self._sorting_boxes.ny,
-            self._sorting_boxes.nz,
-            self._domain_array_host[self.mpi_rank],
-            self._sorting_boxes._boxes,
-            self._sorting_boxes._next_index,
-            self._sorting_boxes.box_index,
-        )
+        max_in_box = self._sorting_boxes.box_particles(self.markers, self.holes, self.domain_array[self.mpi_rank])
         self._check_box_capacity(max_in_box)
 
         if self.sorting_boxes.communicate:
@@ -2227,34 +2217,11 @@ class Particles(metaclass=ABCMeta):
         elif boxes.communicate:
             # SPH: the ghost particles are exchanged between assigning the boxes and sorting
             self.put_particles_in_boxes()
-            sort_and_fill_boxes(
-                self._markers,
-                self._holes,
-                boxes._boxes,
-                boxes._next_index,
-                boxes._cumul_next_index,
-                boxes._swap_line_1,
-                boxes._swap_line_2,
-                boxes.box_index,
-            )
+            boxes.sort_and_fill_boxes(self._markers, self._holes)
         else:
-            # assign the boxes, sort and rebuild the box array in one kernel call
-            # (on the CuPy backend one host round trip of the markers, #694)
+            # assign the boxes, sort and rebuild the box array with one kernel
             self._remove_ghost_particles()
-            max_in_box = box_and_sort_particles(
-                self._markers,
-                self._holes,
-                boxes.nx,
-                boxes.ny,
-                boxes.nz,
-                self._domain_array_host[self.mpi_rank],
-                boxes._boxes,
-                boxes._next_index,
-                boxes._cumul_next_index,
-                boxes._swap_line_1,
-                boxes._swap_line_2,
-                boxes.box_index,
-            )
+            max_in_box = boxes.box_and_sort_particles(self._markers, self._holes, self.domain_array[self.mpi_rank])
             self._check_box_capacity(max_in_box)
 
         # The markers have just been reordered. The masks are per marker index,
@@ -3268,18 +3235,12 @@ class Particles(metaclass=ABCMeta):
     def _fill_boxes(self):
         """Assign the particles to boxes from the box row of the markers, after checking that the box
         array has enough columns (see :meth:`_check_box_capacity`)."""
-        max_in_box = fill_boxes(
-            self.markers,
-            self.holes,
-            self._sorting_boxes._boxes,
-            self._sorting_boxes._next_index,
-            self._sorting_boxes.box_index,
-        )
+        max_in_box = self._sorting_boxes.fill_boxes(self.markers, self.holes)
         self._check_box_capacity(max_in_box)
 
     def _check_box_capacity(self, max_in_box: int):
         """Raise (or abort under MPI) if the largest number of markers in a box, as returned by the box
-        kernels (counted on the host, a Python int), does not fit into the box array; the kernels then
+        kernels (a Python int), does not fit into the box array; the kernels then
         leave the box array untouched. This detects load imbalance with respect to the sorting boxes."""
         # the last column must stay -1 (terminator for the box readers), hence >=
         if max_in_box >= self._sorting_boxes.boxes.shape[1]:

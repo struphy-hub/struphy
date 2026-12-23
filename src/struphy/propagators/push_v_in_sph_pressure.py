@@ -163,7 +163,7 @@ class PushVinSPHpressure(Propagator):
         )
 
         gravity = xp.array(self.options.gravity, dtype=float)
-        args_kernel = kernel_args + (gravity, self.options.kappa)
+        args_kernel = kernel_args + (gravity, float(self.options.kappa))
 
         # pusher kernel
         if self.options.thermodynamics == "isothermal":

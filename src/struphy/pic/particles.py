@@ -1316,6 +1316,7 @@ class ParticlesSPH(Particles):
             self.args_markers,
             self.domain.args_domain,
             *self.sph_kernel_args,
+            n_threads=self.args_markers.n_markers,
         )
 
         # _eval_sph refreshes the ghost particles with the new coefficients
@@ -1354,6 +1355,7 @@ class ParticlesSPH(Particles):
             self.args_markers,
             self.domain.args_domain,
             *self.sph_kernel_args,
+            n_threads=self.args_markers.n_markers,
         )
         # ghost particles with the new coefficients
         self.put_particles_in_boxes()
@@ -1364,6 +1366,7 @@ class ParticlesSPH(Particles):
             self.domain.args_domain,
             *self.sph_kernel_args,
             float(mu),
+            n_threads=self.args_markers.n_markers,
         )
 
         out = []

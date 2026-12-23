@@ -150,7 +150,7 @@ class PushVinViscousPotential(Propagator):
 
         kernel_args = particles.sph_kernel_args
         args_init_mean = kernel_args
-        args_init_visc = kernel_args + (self.options.mu,)
+        args_init_visc = kernel_args + (float(self.options.mu),)
 
         self.add_init_kernel(
             KernelSetup(

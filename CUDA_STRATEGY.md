@@ -33,6 +33,7 @@ Progress is tracked in struphy-hub/struphy#650.
 - [ ] **feectools**: the FEEC side (stencil vectors and matrices, MPI exchange, GPU binding) in feectools, stacked PRs [#85](https://github.com/struphy-hub/feectools/pull/85) (merged into `cuda-development`), [#86](https://github.com/struphy-hub/feectools/pull/86), [#87](https://github.com/struphy-hub/feectools/pull/87), [#88](https://github.com/struphy-hub/feectools/pull/88), integrated by [#90](https://github.com/struphy-hub/feectools/pull/90); needed before the end-to-end model run, not for PR 18/19 (see [feectools](#feectools)).
 - [ ] **End-to-end tests of `LinearVlasovAmpereOneSpecies` and `VlasovAmpereOneSpecies`** (#689) — `models/tests/test_gpu_LinearVlasovAmpereOneSpecies.py` and `test_gpu_VlasovAmpereOneSpecies.py` (shared helpers in `models/tests/gpu_e2e.py`) run a small Cuboid case (320 Sobol markers, 8 elements, 3 steps; for `VlasovAmpereOneSpecies` Landau damping with full-f weights and an `e1_v1` binning plot) on NumPy and CuPy, compare energies, field coefficients and markers, and count the transfers of the time loop: in `model.integrate` only the 8-byte residual norm of each Krylov iteration (feectools' convergence test), scalar-sized downloads in the diagnostics, one download per saved dataset in the output. They run on a GPU, or on the fake CuPy with every CUDA launch emulated on the CPU (`CUNUMPY_FAKE_CUPY=1`, also under `mpirun -n 2`; `CudaKernel.compile` is skipped there); without either, `test_fake_cupy_matches_numpy` runs the comparison in a serial child process. Both pass on the fake CuPy on 1 and 2 ranks (not yet on a GPU); on 2 ranks only with the markers MPI-sorted after loading (#764). CI runs them in unit shard-2 (serial and on 2 ranks on NumPy) and on the fake CuPy on 1 and 2 ranks (`test-PR-unit-mpi.yml`). The setup still assembles the mass matrices and vectors with host kernels (`kernel_1d_mat`, `kernel_3d_mat`, `kernel_3d_vec`, whose arrays are copied to the host and back at every call; outside the time loop, so not in the transfer budget); CUDA versions of these are open. Needs the device Kronecker solve, the 6D stencil views, the `linear_vlasov_ampere`/`vlasov_maxwell` CUDA kernels, `MassMatrixPreconditioner` on CuPy and device inner products, and a feectools release with them.
 - [x] **PR 13: Move the kernel infrastructure to cunumpy** — `Kernel`, `KernelCatalog`, `CudaKernel` and `Argument` are replaced by their cunumpy counterparts; each owner has a single `args_*` object on both backends, and `pusher_args.cuh` is generated (see [Moving to cunumpy](#moving-to-cunumpy-pr-13)). Kernels and device helpers only change their includes.
+- [ ] **All remaining kernels** — CUDA versions of every entry kernel that had none, in eleven stacked branches (see [Remaining kernels](#remaining-kernels-every-entry-kernel-ported)). To be confirmed by the CPU emulation in CI and on a GPU.
 - [ ] **CI**: a GPU runner that runs the CUDA tests (can happen any time; until then the GPU tests are run by hand on an H100 before each PR that touches CUDA code is merged).
 
 Unrelated bugs found along the way go into their own PRs, not into these ones.
@@ -68,7 +69,7 @@ CUDA kernels can be added one by one. If the code runs on the GPU and needs a ke
 | `src/struphy/utils/cuda_arguments.py` | `CUDA_STRUCTS`, `CUDA_OPTIONS`, `write_pusher_header()`, `write_local_projectors_header()` and `write_spline_header()` |
 | `src/struphy/kernel_arguments/pusher_args.cuh`, `local_projectors_args.cuh`, `spline_args.cuh` | the C structs `MarkerArgs`, `DerhamArgs`, `DomainArgs`, `LocalProjectorsArgs` and `SplineArgs`, generated from the CUDA classes, using cunumpy array views |
 | `src/struphy/geometry/base.py`, `src/struphy/pic/base.py`, `src/struphy/feec/psydac_derham.py` | `Domain.args_domain`, `Particles.args_markers` and `Derham.args_derham` are the pyccel class on NumPy and the CUDA class on CuPy, chosen once at construction; every kernel call goes through a `Kernel` |
-| `src/struphy/*/kernels/` (`pic/pushing`, `pic/accumulation`, `pic/diagnostics`, `pic/sph`, `bsplines`, `geometry`, `feec`, `feec/local_projectors`) | every kernel called from Python with argument objects, one folder each: 44 pusher/evaluation (incl. `reflect`), 16 accumulation, 10 marker diagnostics, 4 SPH evaluation, 4 spline evaluation, 4 geometry, 1 FEEC utility, 16 FEEC assembly (#411) and 8 local projector kernels. Each folder's `__init__.py` declares its `Kernel`; the code imports it (`from struphy.geometry.kernels.kernel_evaluate import kernel_evaluate`). Eighteen have CUDA versions (the latest `linear_vlasov_ampere`, `vlasov_maxwell`, `bstar_parallel_3form` and `eval_spline_mpi_tensor_product_fixed`), with parity cases in `pic/tests/cuda_parity_cases.py`, among them the four geometry kernels (PR 18) |
+| `src/struphy/*/kernels/` (`pic/pushing`, `pic/accumulation`, `pic/diagnostics`, `pic/sph`, `bsplines`, `geometry`, `feec`, `feec/local_projectors`) | every kernel called from Python with argument objects, one folder each: 44 pusher/evaluation (incl. `reflect`), 16 accumulation, 10 marker diagnostics, 2 SPH evaluation, 4 spline evaluation, 4 geometry, 1 FEEC utility, 16 FEEC assembly (#411) and 8 local projector kernels. Each folder's `__init__.py` declares its `Kernel`; the code imports it (`from struphy.geometry.kernels.kernel_evaluate import kernel_evaluate`). All of them have CUDA versions, with parity cases in `pic/tests/cuda_parity_cases.py` |
 | `src/struphy/geometry/evaluation_kernels.cuh`, `transform_kernels.cuh`, `spline_mappings_kernels.cuh`, `geometry/domains/<name>/<name>_cuda.cuh` | device versions of the mapping helpers for every mapping: `f`/`df` per analytic domain (`kind_map` 10–12, 20–22, 30–32, PR 18) and the spline mappings `spline_3d`, `spline_2d_straight`, `spline_2d_torus` (`kind_map` 0–2, PR 19), the `kind_map` switch, `det_df`, `df_inv`, `g`, `g_inv`, `select_metric_coeff`, `pull`, `push`, `tran` |
 | `src/struphy/pic/tests/test_cuda_parity.py`, `test_cuda_emulation.py` | parity of every CUDA kernel with pyccel on the cases of `pic/tests/cuda_parity_cases.py` (`PARITY_CASES`): on a GPU (`assert_kernels_agree`), and without one by CPU emulation |
 | `src/struphy/pic/tests/test_kernel_backends.py` | the generated-header tests, the check that each CUDA class mirrors its pyccel class, signature check of all kernels, owner class selection, and (on a GPU) struct layout and copy/pickle checks |
@@ -892,9 +893,7 @@ What a CuPy run copies to the host per output step, and where:
   `Derham.prepare_eval_tp_fixed` (setup) computes on the host and copies the spans and basis values to the device once.
 - **Not counted, still there**: boolean-mask gathers (`markers[valid_mks]`, also in `KineticEnergyPIC`) wait for the
   device to know the result size; one per gather.
-- **Follow-ups**: the marker diagnostics kernels in `pic/diagnostics/kernels/` (5D energies, magnetic moments,
-  canonical momenta, `thermal_energy`; used by the guiding-center and hybrid models) have no CUDA version; SPH kernel
-  density plots need the SPH kernels (step 6).
+- The marker diagnostics and SPH evaluation kernels have CUDA versions too (see [Remaining kernels](#remaining-kernels-every-entry-kernel-ported)).
 
 ## FEEC assembly kernels (#411)
 
@@ -959,6 +958,16 @@ Step 4 of the [porting order](#porting-order): the 17 kernels that the two model
   (`DenseInverse` applies the device matrix of `KroneckerSumSolver._DenseApply` to a host identity). GPU tests have
   not run on an H100.
 
+## Remaining kernels (every entry kernel ported)
+
+Stack of branches `cuda-ports-01-diagnostics` ... `cuda-ports-11-sph`: every entry kernel has a hand-written CUDA version,
+including the array kernels that still lived in shared modules and were moved into their own folders. The `.cu` files
+are compiled as C++ and their signatures checked against pyccel; the parity cases, the CPU emulation and the GPU have not
+run on them yet. Device helpers that no CUDA kernel calls (most fillers of `particle_to_mat_kernels.py`) are still
+ported with the first kernel that needs them.
+
+### Marker diagnostics kernels in CUDA
+
 - `canonical_kinetic_particles`, `eval_canonical_toroidal_moment_5d/6d`, `eval_energy_5d`,
   `eval_guiding_center_from_6d`, `eval_magnetic_background_energy` and `eval_magnetic_moment_5d` run one thread per
   marker (column of the marker array). They take the plain marker array, whose first axis is the quantities, so every
@@ -970,6 +979,8 @@ Step 4 of the [porting order](#porting-order): the 17 kernels that the two model
 - `pic/utilities.get_electron_thermal_energy` converts the quadrature weights and points with `xp.asarray`.
 - `numpy.sign` is zero at zero; the canonical toroidal momentum kernels write it as `(v > 0) - (v < 0)`.
 - The clamp of the normalized flux maps a NaN to 0 (`!(s >= 0)`), as in pyccel, so the table index stays in range.
+
+### Field and diffusion pushers in CUDA
 
 - Ten pushers, one thread per marker, launched by `Pusher` with `n_threads=n_markers`; each thread writes only its own
   marker, so there are no races. Scratch arrays and spline values are per-thread locals.
@@ -985,6 +996,8 @@ Step 4 of the [porting order](#porting-order): the 17 kernels that the two model
 - `PushRandomDiffusion` draws its noise on the device on CuPy (`xp.random.standard_normal`); NumPy runs keep
   `multivariate_normal`, so the random numbers of the two backends differ.
 - `simulation/tests/test_compile_cuda_kernels.py` builds its own kernel without CUDA version (`unported`).
+
+### Guiding-center evaluation and pushers in CUDA
 
 **Guiding-centre pushers (12 kernels).** The evaluation kernels `bstar_1form`, `bstar_2form`, `unit_b_1form` and
 `grad_driftkinetic_hamiltonian`, and the pushers of `PushGuidingCenterBxEstar`/`PushGuidingCenterParallel` (and their
@@ -1004,6 +1017,8 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
   `gc_iteration_arguments` builds a wider buffer. Its data keep the denominators (`eta_diff`, `B*_parallel`) away from
   zero, except for single markers that take the zero-difference branches. The evaluation cases skip components (-1).
 
+### 5D current-coupling pushers in CUDA
+
 **Guiding-centre current-coupling pushers** (`push_gc_cc_J1_*`, `push_gc_cc_J2_*`, 11 kernels).
 
 - One thread per marker, no atomics: a thread reads and writes only its own marker column. Same arithmetic as pyccel.
@@ -1019,6 +1034,8 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
   `xp.asarray`; `epsilon` and the discrete-gradient factor are Python floats (0-d arrays on CuPy otherwise).
 - Parity cases use B nearly parallel to b_0: with independent random fields b_0 . G^{-1} B can pass through zero on
   anisotropic mappings, which would amplify round-off in the later Runge-Kutta stages.
+
+### 5D current-coupling accumulation in CUDA
 
 **Hybrid 5D accumulation (current coupling), 12 kernels.** `cc_lin_mhd_5d_{D,curlb,gradB_dg_init,gradB_dg}` and their
 `_1form` variants, `cc_lin_mhd_5d_{D_mf,curlb_mf,gradB}_1form` and `cc_lin_mhd_5d_M`.
@@ -1037,7 +1054,7 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
 - Found, not changed: `cc_lin_mhd_5d_M` takes six matrix blocks that it never fills, and no propagator calls it.
   `cc_lin_mhd_5d_gradB(_1form)` skip refilled markers (`markers[first_pusher_idx] == -1`), the `_dg` kernels do not.
 
-## Remaining accumulation kernels: 6D 1-form coupling, Vlasov-Maxwell, drift-kinetic Maxwell
+### Remaining accumulation kernels in CUDA
 
 - **Kernels (10).** `cc_lin_mhd_6d_{1,2}(_mf)_1form`, `linear_vlasov_ampere_mf`, `vlasov_maxwell_mf`, `dk_maxwell(_mf)`,
   `gc_density_0form`, `div_u_weak_1form`: same arguments, order and arithmetic as pyccel, one thread per marker
@@ -1055,7 +1072,7 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
 - **Tests.** `PARITY_CASES` entries for all ten; the 1-form variants reuse the builders of the 2-form kernels. They have
   only been compiled as C++ (signature check); neither the CPU emulation nor a GPU has run them yet.
 
-## Array-level spline evaluation implementation notes
+### Spline evaluation kernels in CUDA
 
 - `evaluate_vector`, `evaluate_{tensor_product,matrix,sparse}(_2d)` and `eval_spline_mpi_tensor_product(_fast)` moved
   from `bsplines/evaluation_kernels_{1d,2d,3d}.py` into a folder each in `bsplines/kernels/` and got CUDA versions; only
@@ -1074,7 +1091,7 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
   `basis_funs`.
 - `shapefunc_kernels.py` repeats four functions of `bsplines_kernels.py`; its header calls the versions there.
 
-### Array kernels from shared modules
+### Kernels of the shared modules in CUDA
 
 - The 15 array-level kernels of nine shared modules moved into their own folders (`feec/kernels`, `geometry/kernels`,
   `pic/kernels`, `pic/accumulation/kernels`, `pic/diagnostics/kernels` and the new packages `linear_algebra/kernels`
@@ -1094,7 +1111,7 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
 - `weighted_arc_lengths_flux_surface` stays on the host in `field_line_tracing` (a SciPy root per flux surface, under
   `xp.use_backend("numpy")`). `post_process_orbit_guiding_center` works on arrays of the active backend.
 
-### FEEC assembly kernels
+### FEEC assembly kernels in CUDA
 
 - Integral kernels (`kernel_{1,2}d_mat`, `kernel_{1,2,3}d_vec`, `kernel_3d_diag`, `surface_kernel_3d_mat`,
   `surface_kernel_3d_vec`): as `kernel_3d_mat`, one thread per (element, basis function (pair)), the quadrature sum in a
@@ -1116,7 +1133,7 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
   (`L2Projector`, `QuadratureIntegrator`, `StencilMatrixFreeMassOperator`, `BoundaryMassOperator`), or with the cached
   point sets of `BasisProjectionOperator` (`use_cache=True`, the operators updated in time loops).
 
-### Local projectors
+### Local projector kernels in CUDA
 
 - All 12 kernels of `feec/local_projectors/kernels` have CUDA versions. Four of them
   (`assemble_basis_projection_operator_local`, `fill_matrix_column`, `are_quadrature_points_zero`, `get_rows`) moved
@@ -1140,3 +1157,27 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
   with NumPy.
 - Performance: `BasisProjectionOperatorLocal.assemble` launches several kernels per tensor-product basis function. A
   device version worth using would assemble all columns in one launch.
+
+### SPH and box-sorting kernels in CUDA
+
+- **Box kernels work in steps.** `box_particles`, `fill_boxes`, `sort_and_fill_boxes` and `box_and_sort_particles` have
+  a last argument `step`; one call is one step, one launch on a GPU (no barrier across blocks exists inside a launch).
+  The methods of `SortingBoxes` with the kernels' names loop over the steps (4, 4, `n_cols + 5`, `n_cols + 7`).
+  `max_in_box` is an output array of one entry, read once per call (8 bytes); it replaces the return value.
+- **Filling the boxes** has no race: counts by atomic addition, the maximum by atomic maximum, and each marker is
+  inserted into its row by atomic minima, passing on the larger index. The rows end up ascending for any thread order,
+  as in pyccel. Work about n^2 / 2 atomics for a box of n particles; no thread waits for another.
+- **The order of the sort is found serially.** The permutation of pyccel (in-place cycle sort, not stable) depends on
+  every move before it, so thread 0 finds it (`find_sources`, O(n_markers + n_boxes) dependent reads); the markers are
+  then moved row by row in parallel. This step limits the speed of the sort on a GPU (not measured). A stable
+  order would be fully parallel, but changes the marker order of the pyccel kernel.
+- **Launch sizes**: `max(n_markers, n_boxes + 1)` for the box kernels, one thread per box for `initialize_neighbours`,
+  per evaluation point for the SPH evaluations (all declared in the folders' `__init__.py`), per marker for the SPH
+  pushers and coefficient kernels (`n_threads=` at the call).
+- **SPH marker kernels** read neighbours' positions, weights and coefficients and write other rows of their own marker,
+  so there is no race as long as the output rows are not among the rows read (true for all call sites).
+- Shared headers: `pic/sorting_kernels.cuh`, `pic/sph_radial_kernels.cuh`, `pic/sph_eval_kernels.cuh`.
+- The SPH kernels work in physical space: they read the positions from three marker rows (`x_idx`) and get the period
+  vectors and the projection of `SPHKernelSetup`, which are device arrays on CuPy.
+
+

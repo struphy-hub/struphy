@@ -61,8 +61,7 @@ def make_simulation(out_folders: str, sim_folder: str) -> Simulation:
     Deterministic marker loading (``sobol_standard``) so that both backends start from the same
     markers: ``pseudo_random`` draws from ``xp.random``, whose streams differ between NumPy and CuPy.
     No B0 and no E0, so the time step is ``PushEta`` followed by ``EfieldWeightsCoupling``. No sorting
-    boxes (the verification test uses them): the model does not need them, and the box sorting
-    kernels have no CUDA version yet.
+    boxes (the verification test uses them): the model does not need them.
     """
     model = LinearVlasovAmpereOneSpecies(alpha=1.0, epsilon=-1.0)
 
@@ -76,7 +75,7 @@ def make_simulation(out_folders: str, sim_folder: str) -> Simulation:
         loading_params=LoadingParameters(ppc=PPC, loading="sobol_standard"),
         weights_params=WeightsParameters(),
         boundary_params=BoundaryParameters(),
-        # no sorting boxes: optional for this model, and box sorting has no device version yet
+        # no sorting boxes: optional for this model
         sorting_params=SortingParameters(),
         saving_params=SavingParameters(),
         bufsize=0.4,

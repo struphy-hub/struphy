@@ -21,6 +21,7 @@ unresolved directions.
 
 from dataclasses import dataclass
 
+import cunumpy as xp
 import numpy as np
 
 from struphy.geometry.base import Domain
@@ -65,10 +66,10 @@ class SPHKernelSetup:
     periodic : tuple[bool]
         Periodic logical directions (``bc_sph``).
 
-    period : array
+    period : xp.ndarray
         Period vectors (3 x 3), row ``i`` for logical direction ``i`` (zero if not periodic or not resolved).
 
-    proj : array
+    proj : xp.ndarray
         Projection onto the resolved directions (3 x 3).
 
     scale : float
@@ -87,8 +88,8 @@ class SPHKernelSetup:
     h_min: float
     spacing: float
     periodic: tuple
-    period: np.ndarray
-    proj: np.ndarray
+    period: xp.ndarray
+    proj: xp.ndarray
     scale: float
     x_idx: int
 
@@ -108,7 +109,7 @@ def _grid(boxes_per_dim, resolved, max_points=200_000):
 
 def _jacobian(domain: Domain, etas):
     """DF at sampling points, shape (M, 3, 3)."""
-    jac = np.asarray(domain.jacobian(etas, remove_outside=False))
+    jac = xp.to_numpy(domain.jacobian(etas, remove_outside=False))
     return np.moveaxis(jac.reshape(3, 3, -1), -1, 0)
 
 
@@ -208,9 +209,9 @@ def setup_sph_kernel(
         hi = etas.copy()
         lo[i] = 0.0
         hi[i] = 1.0
-        diff = np.asarray(domain(hi, remove_outside=False)).reshape(3, -1) - np.asarray(
-            domain(lo, remove_outside=False)
-        ).reshape(3, -1)
+        x_hi = xp.to_numpy(domain(hi, remove_outside=False)).reshape(3, -1)
+        x_lo = xp.to_numpy(domain(lo, remove_outside=False)).reshape(3, -1)
+        diff = x_hi - x_lo
         if np.max(np.abs(diff - diff[:, :1])) > 1e-8 * length:
             raise ValueError(
                 f"SPH with periodic direction {i} needs a constant period vector F(eta + e_{i}) - F(eta) "
@@ -273,8 +274,8 @@ def setup_sph_kernel(
         h_min=float(h_min),
         spacing=float(spacing),
         periodic=periodic,
-        period=period,
-        proj=proj,
+        period=xp.asarray(period),
+        proj=xp.asarray(proj),
         scale=1.0 / area_perp,
         x_idx=int(x_idx),
     )

@@ -4,6 +4,7 @@ from time import time
 import cunumpy as xp
 import numpy as np
 import pytest
+from cunumpy.kernel_testing import emulation_compiler
 from maybempi import MPI
 
 from struphy import BoundaryParameters, LoadingParameters, SortingParameters, WeightsParameters, domains
@@ -238,10 +239,10 @@ def check_sorting_boxes_on_cupy():
     """Create ``Particles6D`` with sorting boxes on the CuPy backend, sort the same markers as on NumPy and compare.
 
     Checks the setup (``SortingBoxes.neighbours``, also for SPH particles) and one :meth:`do_sort`: the sorted markers,
-    the box arrays (which must point to the sorted rows) and that the markers cross between device and host once in
-    each direction. Box sorting has no CUDA port yet (#694); on CuPy the box kernels run on the host. Serial (no MPI
+    the box arrays (which must point to the sorted rows) and that the markers stay on the device. Serial (no MPI
     communicator); the multi-rank version is ``check_sorting_boxes_device`` in ``test_sorting_device.py``. Runs with
-    the real CuPy on a GPU and with cunumpy's fake CuPy (``CUNUMPY_FAKE_CUPY=1``).
+    the real CuPy on a GPU and with cunumpy's fake CuPy (``CUNUMPY_FAKE_CUPY=1``) inside
+    :func:`~struphy.pic.tests.cuda_emulation.emulated_launches`.
     """
 
     def make_particles():
@@ -275,10 +276,9 @@ def check_sorting_boxes_on_cupy():
             assert np.array_equal(xp.to_numpy(getattr(boxes, name)), getattr(ref.sorting_boxes, name)), name
         assert_boxes_match_markers(particles)
 
-    # one host round trip of the markers: assign the boxes, sort and refill the box array in one kernel call
-    markers_bytes = ref.markers.nbytes
-    assert sum(e.kind == "to_host" and e.nbytes == markers_bytes for e in transfers.events) == 1, transfers.report()
-    assert sum(e.kind == "to_device" and e.nbytes == markers_bytes for e in transfers.events) == 1, transfers.report()
+    # the kernels run on the device: no copy of the markers, not even of one row of them
+    copies = [e.nbytes for e in transfers.events if e.kind in ("to_host", "to_device")]
+    assert all(nbytes < ref.markers[0].nbytes for nbytes in copies), transfers.report()
 
     # SPH particles also set up the boundary boxes and the neighbouring processes (on the host copy of domain_array)
     def make_sph():
@@ -309,14 +309,19 @@ def test_sorting_boxes_on_cupy():
 
 
 @pytest.mark.skipif(_cupy_installed(), reason="the fake CuPy cannot replace an installed CuPy")
+@pytest.mark.skipif(emulation_compiler() is None, reason="no C++ compiler")
 def test_sorting_boxes_on_cupy_fake_cupy():
-    """Without a GPU: :func:`check_sorting_boxes_on_cupy` with cunumpy's fake CuPy, which rejects host/device mixing.
+    """Without a GPU: :func:`check_sorting_boxes_on_cupy` with cunumpy's fake CuPy, which rejects host/device mixing,
+    and emulated launches.
 
     Runs in a serial subprocess because the fake CuPy must be installed before cunumpy is imported; under ``mpirun``
     only rank 0 starts it.
     """
     run_fake_cupy_child(
-        "from struphy.pic.tests.test_sorting import check_sorting_boxes_on_cupy; check_sorting_boxes_on_cupy()"
+        "from struphy.pic.tests.cuda_emulation import emulated_launches\n"
+        "from struphy.pic.tests.test_sorting import check_sorting_boxes_on_cupy\n"
+        "with emulated_launches():\n"
+        "    check_sorting_boxes_on_cupy()\n"
     )
 
 
