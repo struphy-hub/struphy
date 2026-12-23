@@ -1155,7 +1155,8 @@ def gc_iteration_arguments(bc, domain, scheme):
     keeps away from zero (round-off), and the Newton update moves markers across both boundaries. In the AXIS_DOMAINS
     the shift in eta1 is ten times smaller, so mid-points keep away from the axis. Exceptions, for the branches: marker
     4 has no shift and the same v_parallel at n and (n+1, k) (zero-distance branch), marker 5 no shift in eta2 only,
-    marker 6 the same v_parallel, and marker 7 v_parallel = 0 at (n+1, k) (absolute residual)."""
+    marker 6 the same v_parallel, marker 7 v_parallel = 0 at (n+1, k) (absolute residual), and marker 8 shifts of 1e-9
+    (below the threshold of the Newton kernels)."""
     args_markers, args_domain = gc_marker_arguments(bc, domain)
     old = args_markers.markers
     # ten free columns before the last one (the ID), more than marker_arguments() has
@@ -1167,6 +1168,7 @@ def gc_iteration_arguments(bc, domain, scheme):
         shifts[0] *= 0.1
     shifts[:, 4] = 0.0
     shifts[1, 5] = 0.0
+    shifts[:, 8] = 1e-9
     v_n = rng.uniform(0.5, 2.0, N_MARKERS)
     v_k = v_n + rng.uniform(0.1, 0.4, N_MARKERS)
     v_k[[4, 6]] = v_n[[4, 6]]
