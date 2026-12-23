@@ -87,17 +87,18 @@ def test_hybrid(mpi_out_folder: str, update_baselines: bool, test_profiling: boo
 
 @pytest.mark.models
 @pytest.mark.fluid
-def test_variational_mhd_with_p_default_options(tmp_path):
-    """The pressure-based model must default to the pressure ('full_p') variants of its propagators."""
+def test_visco_resistive_mhd_with_p_default_options(tmp_path):
+    """The pressure-based model sets the pressure ('full_p') variants of its propagators (also in the model of its
+    default parameter file)."""
     from struphy.io.setup import import_parameters_py
-    from struphy.models.variational_mhd_with_p import VariationalMHD_with_p
+    from struphy.models import ViscoResistiveMHDWithP
 
-    path = os.path.join(tmp_path, "params_VariationalMHD_with_p.py")
-    VariationalMHD_with_p().generate_default_parameter_file(path=path, prompt=False)
+    path = os.path.join(tmp_path, "params_ViscoResistiveMHDWithP.py")
+    ViscoResistiveMHDWithP().generate_default_parameter_file(path=path, prompt=False)
     propagators = import_parameters_py(path).model.propagators
 
     for name in ("variat_dens", "variat_pb", "variat_viscous", "variat_resist"):
-        assert getattr(propagators, name).options.model == "full_p", name
+        assert getattr(propagators, name).model == "full_p", name
 
 
 @pytest.mark.models
@@ -128,18 +129,25 @@ def test_variational_perturbative_hdiv(tmp_path, update_baselines: bool, test_pr
 @pytest.mark.fluid
 @pytest.mark.parametrize("cls_name", ["VariationalLinearMHD", "VariationalPerturbativeMHD"])
 def test_variational_mhd_family_variants(cls_name: str, tmp_path):
-    """The variational MHD family: the default parameter file sets the variants of the propagators of the model, the
-    linear model has no momentum advection and no nonlinear step, the perturbative one has both (in the splitting
-    order of its Strang group)."""
+    """The variational MHD family: the model sets the variants of its propagators (also in the model of the default
+    parameter file), the linear model has no momentum advection and no nonlinear step, the perturbative one has both
+    (in the splitting order of its Strang group)."""
     from struphy.io.setup import import_parameters_py
 
     model = models_utils.get_model_by_name(model_name=cls_name)()
     path = os.path.join(tmp_path, f"params_{cls_name}.py")
     model.generate_default_parameter_file(path=path, prompt=False)
     props = import_parameters_py(path).model.propagators
-    for name, variant in model.propagator_variants.items():
-        assert getattr(props, name).options.model == variant, name
     perturbative = cls_name == "VariationalPerturbativeMHD"
+    variants = {
+        "variat_dens": "perturbative" if perturbative else "linear",
+        "variat_lin_sound": "linear_p",
+        "variat_viscous": "full_p" if perturbative else "linear_p",
+        "variat_resist": "full_p" if perturbative else "linear_p",
+    }
+    for name, variant in variants.items():
+        assert getattr(props, name).model == variant, name
+        assert getattr(props, name).options.model is None, name
     assert hasattr(props, "variat_mom") == perturbative
     assert hasattr(props, "variat_nonlinear") == perturbative
     if perturbative:
@@ -185,8 +193,8 @@ def test_variational_perturbative_linear(
     test_profiling: bool = True,
 ):
     """The linear version (linear=True) of the perturbative q model, with the Picard propagators or with one linear
-    solve per substep (crank_nicolson=True): the default parameter file keeps the flags and sets the linear variants
-    of the propagators, and the generic model test passes."""
+    solve per substep (crank_nicolson=True): the default parameter file keeps the flags, the model sets the linear
+    variants of the propagators, and the generic model test passes."""
     from struphy.io.setup import import_parameters_py
 
     perturbative_model = "VariationalPerturbativeMHD_with_q"
@@ -200,19 +208,20 @@ def test_variational_perturbative_linear(
     assert params_model.params["crank_nicolson"] == crank_nicolson
     assert not hasattr(params_model.propagators, "variat_mom")
     assert hasattr(params_model.propagators, "variat_lin_alfven") == crank_nicolson
-    for name, variant in model.propagator_variants.items():
-        assert getattr(params_model.propagators, name).options.model == variant, name
+    for name in ("variat_dens", "variat_sound", "variat_lin_sound", "variat_viscous", "variat_resist"):
+        if hasattr(params_model.propagators, name):
+            assert getattr(params_model.propagators, name).model == "linear_q", name
 
     # the q model with the unsplit step (split_sound=False): the flag is kept, and VariationalQBEvolve gets the
     # linear variant
     if not crank_nicolson:
-        assert params_model.propagators.variat_alfven.options.model == "linear"
+        assert params_model.propagators.variat_alfven.model == "linear"
     unsplit = model_class(linear=True, split_sound=False)
     path_unsplit = os.path.join(tmp_path, f"params_{perturbative_model}_unsplit.py")
     unsplit.generate_default_parameter_file(path=path_unsplit, prompt=False)
     unsplit_model = import_parameters_py(path_unsplit).model
     assert not unsplit_model.params["split_sound"] and unsplit_model.params["linear"]
-    assert unsplit_model.propagators.variat_qb.options.model == "linear_q"
+    assert unsplit_model.propagators.variat_qb.model == "linear_q"
 
     ut.call_test(
         model=model,
@@ -240,6 +249,58 @@ def test_b_space_hcurl(model_cls_name: str, projected: bool, tmp_path, mpi_out_f
     ut.call_test(
         model=model,
         case=f"{model_cls_name}-b_space=Hcurl-projected={projected}",
+        update_baselines=update_baselines,
+        out_folder=mpi_out_folder,
+    )
+
+
+@pytest.mark.models
+@pytest.mark.kinetic
+def test_drift_kinetic_em_rk4(tmp_path, mpi_out_folder: str, update_baselines: bool):
+    """DriftKineticElectromagneticTwoSpecies with time_stepping="rk4" (the default is "split"): the flag survives the
+    generated parameter file, the propagator is the single RK4 one."""
+    from struphy.io.setup import import_parameters_py
+
+    model_cls_name = "DriftKineticElectromagneticTwoSpecies"
+    model = models_utils.get_model_by_name(model_cls_name)(time_stepping="rk4")
+    path = os.path.join(tmp_path, f"params_{model_cls_name}.py")
+    model.generate_default_parameter_file(path=path, prompt=False)
+    params_model = import_parameters_py(path).model
+    assert params_model.params["time_stepping"] == "rk4"
+    assert list(vars(params_model.propagators)) == ["pullback"]
+    ut.call_test(
+        model=model,
+        case=f"{model_cls_name}-time_stepping=rk4",
+        update_baselines=update_baselines,
+        out_folder=mpi_out_folder,
+    )
+
+
+@pytest.mark.models
+@pytest.mark.kinetic
+@pytest.mark.parametrize(
+    "model_cls_name", ["DriftKineticElectrostaticAdiabatic", "DriftKineticElectrostaticTwoSpecies"]
+)
+@pytest.mark.parametrize("time_stepping, names", [("split", None), ("rk4", ["rk4"])])
+def test_drift_kinetic_es_time_stepping(
+    model_cls_name: str, time_stepping: str, names, tmp_path, mpi_out_folder: str, update_baselines: bool
+):
+    """The electrostatic drift-kinetic models with time_stepping="split" and "rk4" (the default is "frozen"): the
+    flag survives the generated parameter file, the propagators are those of the scheme."""
+    from struphy.io.setup import import_parameters_py
+
+    model = models_utils.get_model_by_name(model_cls_name)(time_stepping=time_stepping)
+    path = os.path.join(tmp_path, f"params_{model_cls_name}.py")
+    model.generate_default_parameter_file(path=path, prompt=False)
+    params_model = import_parameters_py(path).model
+    assert params_model.params["time_stepping"] == time_stepping
+    if names is None:
+        # split: the drift pushers and the implicit parallel step
+        names = ["push_bxe", "push_bxe_e", "parallel"] if "TwoSpecies" in model_cls_name else ["push_bxe", "parallel"]
+    assert list(vars(params_model.propagators)) == names
+    ut.call_test(
+        model=model,
+        case=f"{model_cls_name}-time_stepping={time_stepping}",
         update_baselines=update_baselines,
         out_folder=mpi_out_folder,
     )

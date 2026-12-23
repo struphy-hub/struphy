@@ -11,6 +11,7 @@ import logging
 import math
 import os
 import shutil
+import sys
 import textwrap
 import time
 from collections.abc import Sequence
@@ -82,7 +83,8 @@ from struphy.simulation.base import SimulationBase
 from struphy.utils.clone_config import CloneConfig
 from struphy.utils.kernel_compilation import collect_kernels, missing_cuda
 from struphy.utils.progress import tqdm
-from struphy.utils.utils import ruff_autofix_and_format
+from struphy.utils.threads import limit_blas_threads
+from struphy.utils.utils import code_info, ruff_autofix_and_format
 
 logger = logging.getLogger("struphy")
 
@@ -123,8 +125,8 @@ class Simulation(SimulationBase):
         Description of the simulation.
     params_path : str, optional
         Path to a Python parameter file to save alongside outputs.
-    env : EnvironmentOptions
-        Runtime and output environment options.
+    env : EnvironmentOptions, optional
+        Runtime and output environment options (default: ``EnvironmentOptions()``, output in ``./sim_1``).
     time_opts : Time
         Time-stepping options (dt, Tend, split algorithm, ...).
     domain : Domain
@@ -149,7 +151,7 @@ class Simulation(SimulationBase):
         name: str = "",
         description: str = "",
         params_path: str = None,
-        env: EnvironmentOptions = EnvironmentOptions(),
+        env: EnvironmentOptions = None,
         time_opts: Time = Time(),
         domain: Domain = domains.Cuboid(),
         equil: FluidEquilibrium = None,
@@ -166,6 +168,9 @@ class Simulation(SimulationBase):
         self.name = name
         self.description = description
         self.params_path = params_path
+        if env is None:
+            # created here, not as a default argument: path_out is resolved against the current directory
+            env = EnvironmentOptions()
         self.env = env  # Set name first since it's used as a label
         self.time_opts = time_opts
         self.domain = domain
@@ -708,7 +713,9 @@ class Simulation(SimulationBase):
         Responsibilities include allocation (when not restarting),
         initialization of output storage, handling restarts, running the
         main time-stepping loop, saving data at intervals, and finalizing
-        profiling and metadata. Prints progress on MPI rank 0.
+        profiling and metadata. Prints progress on MPI rank 0. With more than
+        one rank, the BLAS threads are limited to one per rank, see
+        :func:`~struphy.utils.threads.limit_blas_threads`.
 
         Parameters
         ----------
@@ -732,6 +739,9 @@ class Simulation(SimulationBase):
             logger.info(f"Simulation name: {self.name}")
         if self.description != "":
             logger.info(f"Description: {self.description}")
+
+        # threaded BLAS oversubscribes the cores with several ranks per node (#743)
+        limit_blas_threads(self.comm)
 
         self._remove_existing_output_files()
         self._setup_folders()
@@ -1977,6 +1987,11 @@ class Simulation(SimulationBase):
         non-reconstructible facts (MPI layout, live particle counts, caller-supplied
         timestamps, ...), serialized to a JSON string.
 
+        The run-specific facts include the number of MPI ranks (``mpi_ranks``), the command line
+        of the calling process (``command_line``, i.e. ``sys.argv``) and the code that produced
+        the run (``struphy``: ``version``, ``git_commit``, ``git_dirty``, ``git_branch``,
+        see :func:`~struphy.utils.utils.code_info`).
+
         The configuration snapshot can also be restored by :meth:`from_output`;
         variable details and propagator options are recorded for inspection,
         while run-specific facts do not restore live simulation state.
@@ -2001,6 +2016,8 @@ class Simulation(SimulationBase):
             {
                 "mpi_ranks": self.comm_size,
                 "use_mpi_comm_world": self.comm is not None,
+                "command_line": [str(arg) for arg in sys.argv],
+                "struphy": code_info(),
                 **extra_data,
             },
         )
@@ -2089,9 +2106,7 @@ class Simulation(SimulationBase):
         if not os.path.exists(config_path):
             raise FileNotFoundError(f"run_metadata.json does not exist in {path_out}; is it a Struphy output folder?")
         sim = cls.from_file(config_path)
-        sim.env = dataclasses.replace(
-            sim.env, out_folders=os.path.dirname(path_out), sim_folder=os.path.basename(path_out)
-        )
+        sim.env = dataclasses.replace(sim.env, path_out=path_out)
         return sim
 
     def generate_script(
@@ -2282,11 +2297,7 @@ if __name__ == "__main__":
     @property
     def profiling_filepath(self) -> str:
         """Path to the profiling file, if profiling is enabled."""
-        return os.path.join(
-            self.env.out_folders,
-            self.env.sim_folder,
-            "profiling_data.h5",
-        )
+        return os.path.join(self.env.path_out, "profiling_data.h5")
 
     @property
     def time_opts(self):

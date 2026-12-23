@@ -1,12 +1,12 @@
 from struphy import BaseUnits
+from struphy.models.drift_kinetic_ampere import DriftKineticAmpere
 from struphy.models.guiding_center import GuidingCenter
 from struphy.models.scalars import FunctionScalarFEEC
 from struphy.models.species import FieldSpecies
 from struphy.models.variables import FEECVariable
-from struphy.propagators.drift_kinetic_maxwell_coupling import DriftKineticMaxwellCoupling
 
 
-class DriftKineticMaxwell(GuidingCenter):
+class DriftKineticMaxwell(DriftKineticAmpere):
     """Electromagnetic drift-kinetic equation for one guiding-center species coupled to Maxwell's equations, in the
     thermal normalization, with an implicit, energy conserving field-particle coupling that also holds in the
     quasi-neutral limit.
@@ -16,7 +16,9 @@ class DriftKineticMaxwell(GuidingCenter):
     current and the (linearized) polarization current; the displacement current has the coefficient
     :math:`\\lambda^2 \\varepsilon^2 = \\hat v_\\textrm{th}^2/c^2`, option ``lam`` of the coupling propagator
     :class:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling`; ``lam=0.0`` is the
-    quasi-neutral limit. Extends :class:`~struphy.models.GuidingCenter` by the electromagnetic fields.
+    quasi-neutral limit. Extends :class:`~struphy.models.DriftKineticAmpere` by the magnetic perturbation (its curl in
+    Ampère's law, which is then tested with all of :math:`H(\textnormal{curl})`, and Faraday's law), in the same
+    coupling propagator; the electric field is no longer a gradient.
 
     Parameters
     ----------
@@ -38,28 +40,25 @@ class DriftKineticMaxwell(GuidingCenter):
     ## additional species
 
     class EMFields(FieldSpecies):
+        # not DriftKineticAmpere.EMFields: E is not a gradient here, there is no potential
         def __init__(self):
             self.e_field = FEECVariable(space="Hcurl")
             self.b_field = FEECVariable(space="Hdiv")
             self.init_variables()
 
-    ## additional propagators
+    ## propagators
 
-    class Propagators(GuidingCenter.Propagators):
-        """Propagators of :class:`~struphy.models.GuidingCenter` plus ``coupling`` (Maxwell's equations, currents and
-        the parallel electric force in one implicit step).
+    class Propagators(DriftKineticAmpere.Propagators):
+        """Propagators of :class:`~struphy.models.DriftKineticAmpere`: the pushers of
+        :class:`~struphy.models.GuidingCenter` and ``coupling`` (Maxwell's equations, currents and the parallel
+        electric force in one implicit step; the electromagnetic version of the coupling, with the magnetic
+        perturbation linked).
 
         Parameters
         ----------
         **kwargs
-            Passed to :class:`GuidingCenter.Propagators <struphy.models.GuidingCenter.Propagators>`.
+            Passed to :class:`DriftKineticAmpere.Propagators <struphy.models.DriftKineticAmpere.Propagators>`.
         """
-
-        splitting_order = ("coupling", "push_parallel", "push_bxe")
-
-        def __init__(self, **kwargs):
-            super().__init__(**kwargs)
-            self.coupling = DriftKineticMaxwellCoupling()
 
     # propagators renamed to the names of GuidingCenter (old name -> new name), for the options in old run metadata
     _renamed_propagators = {"push_para": "push_parallel"}
@@ -82,23 +81,19 @@ class DriftKineticMaxwell(GuidingCenter):
         # 0. store input parameters
         self._store_params(locals())
 
-        # 1.-5. see GuidingCenter
-        super().__init__(base_units, charge_number, mass_number, epsilon)
-
-    def _create_species(self):
-        """:meta private:"""
-        self.em_fields = self.EMFields()
-        super()._create_species()
+        # 1.-5. see DriftKineticAmpere
+        super().__init__(base_units, charge_number, mass_number, epsilon, lam, kappa)
 
     def _propagator_args(self):
         """:meta private:"""
         # the pushers of GuidingCenter with the total magnetic field B0 + b_field and e_field in the E* x b drift;
         # the parallel electric force is applied by the coupling step only (push_parallel gets no phi, no e_field)
-        return {**super()._propagator_args(), "b_tilde": self.em_fields.b_field, "e_field": self.em_fields.e_field}
+        return {**super()._propagator_args(), "b_tilde": self.em_fields.b_field}
 
     def _link_propagator_variables(self):
         """:meta private:"""
-        super()._link_propagator_variables()
+        # the pushers of GuidingCenter; the coupling with e and b (no potential: electromagnetic version)
+        GuidingCenter._link_propagator_variables(self)
         self.propagators.coupling.variables.e = self.em_fields.e_field
         self.propagators.coupling.variables.b = self.em_fields.b_field
         self.propagators.coupling.variables.ions = self.kinetic_ions.var
@@ -109,23 +104,18 @@ class DriftKineticMaxwell(GuidingCenter):
 
         :meta private:
         """
+        # those of DriftKineticAmpere (en_E, en_f of the coupling step) plus the magnetic energy en_B
         scalars = super()._create_scalars()
-        # the particle energy of the coupling step contains the magnetic-moment energy: it replaces en_f and en_mu
-        scalars.pop("en_mu")
+        en_E = scalars.pop("en_E")
         scalars.pop("en_tot")
         coupling = self.propagators.coupling
-        en_E = FunctionScalarFEEC(lambda: coupling.energies()[0])
         en_B = FunctionScalarFEEC(lambda: coupling.energies()[1])
-        scalars["en_f"] = FunctionScalarFEEC(lambda: coupling.energies()[2])
         return {"en_E": en_E, "en_B": en_B, **scalars, "en_tot": en_E + en_B + scalars["en_f"]}
-
-    @property
-    def velocity_scale(self):
-        return "thermal"
 
     def post_allocate(self):
         """Check that the parallel electric force is applied only once (by the coupling step), then no initial field
-        solve: the electric field is initialized from the parameter file.
+        solve (unlike :class:`~struphy.models.DriftKineticAmpere`): the electric field is initialized from the parameter
+        file.
 
         :meta private:
         """
@@ -142,7 +132,8 @@ class DriftKineticMaxwell(GuidingCenter):
 
         :meta private:
         """
-        params_path = super().generate_default_parameter_file(path=path, prompt=prompt)
+        # the parameter file of GuidingCenter (not the quasi-neutral options of DriftKineticAmpere)
+        params_path = GuidingCenter.generate_default_parameter_file(self, path=path, prompt=prompt)
         with open(params_path, "r") as f:
             lines = f.readlines()
         with open(params_path, "w") as f:
@@ -179,7 +170,8 @@ class DriftKineticMaxwell(GuidingCenter):
         .. math::
 
             \varepsilon^2 \lambda^2 \frac{\partial \mathbf E}{\partial t}
-            + \varepsilon^2 \kappa^2 \frac{n_0}{|\mathbf B_0|^2} \frac{\partial \mathbf E_\perp}{\partial t}
+            + \varepsilon^2 \kappa^2 \frac{n_0}{|\mathbf B_0|^2} \left( \frac{\partial \mathbf E_\perp}{\partial t}
+            + \alpha_\parallel \frac{\partial E_\parallel}{\partial t} \mathbf b_0 \right)
             = \nabla \times \tilde{\mathbf B} - \varepsilon \kappa^2 \iint f B^*_\parallel
             \left( v_\parallel \frac{\mathbf B^*}{B^*_\parallel} + \frac{\mathbf E \times \mathbf b_0}{B^*_\parallel}
             \right) \textrm d v_\parallel \textrm d \mu\,,
@@ -191,13 +183,30 @@ class DriftKineticMaxwell(GuidingCenter):
             \frac{\partial \tilde{\mathbf B}}{\partial t} + \nabla \times \mathbf E = 0\,.
 
         :math:`\mathbf B_0` is a static equilibrium field, :math:`n_0` the equilibrium density, and
-        :math:`\mathbf E_\perp = \mathbf E - (\mathbf b_0 \cdot \mathbf E) \mathbf b_0`. The current in Ampère's law is
+        :math:`\mathbf E_\perp = \mathbf E - (\mathbf b_0 \cdot \mathbf E) \mathbf b_0`,
+        :math:`E_\parallel = \mathbf b_0 \cdot \mathbf E`. The current in Ampère's law is
         the guiding-center current without the magnetic (grad-:math:`B`) drift, whose work on :math:`\mathbf E` is
         therefore missing where :math:`\nabla |B| \neq 0`. The coefficients :math:`\varepsilon\lambda` (option ``lam``,
         0 is the quasi-neutral limit), :math:`(\varepsilon\kappa)^2` (option ``chi``) and :math:`\varepsilon\kappa^2`
         (option ``c2``) can be changed in
         :class:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling`. Without the
         polarization current the quasi-neutral limit would be singular for flute modes (:math:`k_\parallel = 0`).
+        The parallel polarization :math:`\alpha_\parallel \geq 0` (option ``alpha_par``, default 0) is not physical: the
+        parallel response of a magnetized plasma has no frequency-independent part besides the displacement current.
+        It regularizes the quasi-neutral limit, in which :math:`E_\parallel` otherwise has no evolution equation (it is
+        fixed by a constraint); :math:`\alpha_\parallel = 1` makes the polarization isotropic.
+
+        **Conserved quantities** (for :math:`\nabla |B_0| = 0` and either :math:`\mu = 0` or
+        :math:`\mathbf b_0 \cdot \tilde{\mathbf B} = 0`, periodic or perfectly conducting boundaries): the energy
+
+        .. math::
+
+            \frac{\varepsilon^2 \lambda^2}{2} \int |\mathbf E|^2 \,\textrm d \mathbf x
+            + \frac{\varepsilon^2 \kappa^2}{2} \int \frac{n_0}{|\mathbf B_0|^2} \left( |\mathbf E_\perp|^2
+            + \alpha_\parallel E_\parallel^2 \right) \textrm d \mathbf x
+            + \frac{1}{2} \int |\tilde{\mathbf B}|^2 \,\textrm d \mathbf x
+            + \varepsilon^2 \kappa^2 \iiint f B^*_\parallel \left( \frac{v_\parallel^2}{2} + \mu |B_0| \right)
+            \textrm d v_\parallel \textrm d \mu \,\textrm d \mathbf x\,.
         """
 
     @classmethod
@@ -243,12 +252,15 @@ class DriftKineticMaxwell(GuidingCenter):
 
         - Electric field energy (displacement and polarization)
           :math:`\frac{\varepsilon^2 \lambda^2}{2} \| \mathbf E \|^2 + \frac{\varepsilon^2 \kappa^2}{2}
-          \| \mathbf E_\perp \|^2_{n_0/|B_0|^2}`: ``en_E``
+          \left( \| \mathbf E_\perp \|^2_{n_0/|B_0|^2} + \alpha_\parallel \| E_\parallel \|^2_{n_0/|B_0|^2}
+          \right)`: ``en_E``
         - Magnetic field energy :math:`\frac{1}{2} \| \tilde{\mathbf B} \|^2`: ``en_B``
-        - Particle energy :math:`\varepsilon^2 \kappa^2 \sum_p w_p (v_{\parallel,p}^2/2 + \mu_p |B_0|)`: ``en_f``;
+        - Particle energy :math:`\varepsilon^2 \kappa^2 \sum_p w_{p0} (v_{\parallel,p}^2/2 + \mu_p |B_0|)`: ``en_f``;
           unlike in :class:`~struphy.models.GuidingCenter` it contains the magnetic-moment energy (there is no
           ``en_mu``) and the coefficients of the coupling step
-        - Total energy: ``en_tot`` (conserved by the coupling step up to the solver tolerance)
+        - Total energy: ``en_tot`` (conserved by the coupling step up to the solver tolerance; ``en_f`` uses the
+          initial full-f weights :math:`w_{p0}`, so with the control variate it contains the background energy and
+          ``en_tot`` is conserved up to the noise of the background current)
         - Lost markers: ``n_lost_particles``"""
 
     @classmethod
@@ -301,12 +313,14 @@ class DriftKineticMaxwell(GuidingCenter):
 
         - electromagnetic drift-kinetic simulations with time steps above the plasma period
         - shear (inertial) Alfvén waves with kinetic parallel dynamics
-        - the quasi-neutral limit (``lam=0.0``) with full-f weights"""
+        - the quasi-neutral limit (``lam=0.0``) with full-f or control-variate weights
+        - the regularized quasi-neutral limit (``lam=0.0``, ``alpha_par > 0``), also with control-variate weights and
+          with explicit time stepping of the coupling (``algo="explicit"``)"""
 
     @classmethod
     def doc_cannot_be_used_for(cls):
         r"""This model is not suitable for:
 
-        - the quasi-neutral limit with control-variate (delta-f) weights or with vacuum regions
+        - the quasi-neutral limit with vacuum regions
         - finite Larmor radius effects beyond the linearized long-wavelength polarization
         - exact energy conservation in inhomogeneous :math:`|B_0|` (the grad-:math:`B` drift current is missing)"""

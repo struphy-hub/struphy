@@ -53,7 +53,7 @@ def test_delta_f_initial_condition(mpi_out_folder: str, exit_before_run: bool = 
 
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "LinearVlasovAmpereOneSpecies")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="delta_f_init")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "delta_f_init"))
 
     # no time stepping: post_allocate does the initial Poisson solve this test is about
     time_opts = Time(dt=0.05, Tend=0.0)
@@ -151,7 +151,7 @@ def test_energy_conservation(mpi_out_folder: str, nclones: int, exit_before_run:
 
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "LinearVlasovAmpereOneSpecies")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="energy_conservation", num_clones=nclones)
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "energy_conservation"), num_clones=nclones)
 
     time_opts = Time(dt=0.1, Tend=0.3)
 
@@ -228,7 +228,7 @@ def test_initial_poisson_no_background(
 
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "LinearVlasovAmpereOneSpecies")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="initial_poisson_no_background")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "initial_poisson_no_background"))
 
     model.kinetic_ions.set_markers(
         loading_params=LoadingParameters(ppc=100, seed=1234),

@@ -33,6 +33,7 @@ from scope_profiler import ProfileManager
 from struphy.feec.kronecker_block import KroneckerBlockOperator
 from struphy.feec.linear_operators import BoundaryOperator
 from struphy.feec.mass import WeightedAverageProjection, WeightedMassOperator, WeightedMassOperators
+from struphy.feec.mass import mass_terms as _mass_terms
 from struphy.polar.basic import PolarDerhamSpace
 from struphy.polar.kron_2dx1d import (
     ILU_DROP_TOL,
@@ -43,6 +44,7 @@ from struphy.polar.kron_2dx1d import (
     PolarKronSum2Dx1DSolver,
     bc_masks,
     component_groups,
+    mass_matrix_1d,
     poloidal_average_basis,
     poloidal_extraction_matrix,
     poloidal_mass_matrix,
@@ -481,7 +483,10 @@ class PolarMassMatrixPreconditioner(LinearOperator):
         self._bc = _boundary_conditions(mass_operator, apply_bc)
         self._tmp = self._space.zeros() if self._bc is not None else None
 
-        self._solver = self._build_solver()
+        # the factorizations need assembled weights: if the mass operator was never assembled (e.g. a density-weighted
+        # mass matrix assembled by another propagator), they are built in the first refresh or solve
+        self._assembly_count = mass_operator.assembly_count
+        self._solver = self._build_solver() if self._assembly_count > 0 else None
 
     def _build_solver(self) -> PolarKron2Dx1DSolver:
         groups = _polar_mass_groups(self._mass_operator, self._weight_reduction)
@@ -510,19 +515,36 @@ class PolarMassMatrixPreconditioner(LinearOperator):
     @property
     def solver(self) -> PolarKron2Dx1DSolver:
         """The 2D x 1D Kronecker solver."""
+        if self._solver is None:
+            self.update_mass_operator(self._mass_operator)
         return self._solver
 
     @property
     def exact(self) -> bool:
         """Whether the poloidal solves are exact (incomplete LU factorizations are not)."""
-        return self._solver.exact
+        return self.solver.exact
 
     def update_mass_operator(self, mass_operator: WeightedMassOperator) -> None:
         """Update the mass operator (same spaces and structure, e.g. new weights) and rebuild the factorizations."""
         assert isinstance(mass_operator, WeightedMassOperator)
         assert mass_operator.domain == self.domain, "Update needs to have the same domain and codomain"
         self._mass_operator = mass_operator
+        self._assembly_count = mass_operator.assembly_count
         self._solver = self._build_solver()
+
+    def refresh(self) -> bool:
+        """Update the preconditioner if its mass operator was re-assembled since the last update (as
+        :meth:`MassMatrixPreconditioner.refresh`).
+
+        Returns
+        -------
+        bool
+            Whether the preconditioner was updated.
+        """
+        if self._solver is not None and self._mass_operator.assembly_count == self._assembly_count:
+            return False
+        self.update_mass_operator(self._mass_operator)
+        return True
 
     def solve(self, rhs: Vector, out: Vector | None = None) -> Vector:
         """Applies the approximate inverse to rhs."""
@@ -531,7 +553,7 @@ class PolarMassMatrixPreconditioner(LinearOperator):
         if self._bc is not None:
             self._mass_operator._V_boundary_op.dot(rhs, out=self._tmp)
             rhs = self._tmp
-        return self._solver.dot(rhs, out=out)
+        return self.solver.dot(rhs, out=out)
 
     def dot(self, v: Vector, out: Vector | None = None) -> Vector:
         return self.solve(v, out=out)
@@ -563,7 +585,9 @@ def _polar_mass_groups(mass_operator: WeightedMassOperator, reduction: str) -> l
         blocks = [[None] * len(comps) for _ in comps]
         for a, c in enumerate(comps):
             for b, c2 in enumerate(comps):
-                w2 = reduced_weight_2d(weights[c][c2], derham, reduction)
+                # spline weights (e.g. the density of WMMnew) are not in mass_operator.weights
+                w = mass_operator.weight_values(c, c2) if mass_operator.spline_functions else weights[c][c2]
+                w2 = reduced_weight_2d(w, derham, reduction)
                 if w2 is not None:
                     blocks[a][b] = poloidal_mass_matrix(derham, tuple(bases[c][:2]), tuple(bases[c2][:2]), w2)
         for a, c in enumerate(comps):
@@ -589,6 +613,32 @@ def _poloidal_size(space: PolarDerhamSpace, c: int) -> int:
     """Number of tensor-product coefficients of component c in the poloidal plane."""
     n1, n2 = tp_space(space, c).npts[:2]
     return n1 * n2
+
+
+def mass_matrix_preconditioner(
+    mass_operator: WeightedMassOperator, dim_reduce: int | None = None
+) -> MassMatrixPreconditioner | PolarMassMatrixPreconditioner:
+    """The Kronecker preconditioner of a weighted mass operator: :class:`PolarMassMatrixPreconditioner` (2D x 1D) on
+    polar splines, :class:`MassMatrixPreconditioner` (with ``dim_reduce``) otherwise. On polar splines,
+    :class:`MassMatrixPreconditioner` applies :math:`\\mathbb E \tilde{\\mathbb M}^{-1} \\mathbb E^\top`, which is not an
+    approximate inverse of :math:`\\mathbb E \\mathbb M \\mathbb E^\top` near the pole.
+
+    Parameters
+    ----------
+    mass_operator : WeightedMassOperator
+        The (square) weighted mass operator.
+
+    dim_reduce : int | None
+        Option of :class:`MassMatrixPreconditioner` (tensor-product splines only).
+
+    Returns
+    -------
+    MassMatrixPreconditioner | PolarMassMatrixPreconditioner
+        The preconditioner (both have ``refresh`` and ``update_mass_operator``).
+    """
+    if isinstance(mass_operator.domain, PolarDerhamSpace):
+        return PolarMassMatrixPreconditioner(mass_operator)
+    return MassMatrixPreconditioner(mass_operator, dim_reduce=dim_reduce)
 
 
 class StiffnessPreconditioner(KroneckerPreconditioner):
@@ -680,7 +730,8 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
 
     with ``mid`` (default: the mass operator of the codomain of :math:`\mathbb L`) and ``stab`` (default: of its
     domain). The weights of ``mid`` and ``stab`` are approximated by separable shapes (separately, and per diagonal
-    block with ``block_shapes``), times the mean of each block; the off-diagonal blocks of ``mid`` are neglected. Each diagonal block of :math:`A` is then a
+    block with ``block_shapes``), times the mean of each block; the off-diagonal blocks of ``mid`` are neglected (unless
+    ``mid_offdiagonal``). Each diagonal block of :math:`A` is then a
     sum of Kronecker products :math:`\sum_t c_t F_{t,1} \otimes F_{t,2} \otimes F_{t,3} + \sigma_c M_1 \otimes M_2
     \otimes M_3` (block Jacobi in the components of the domain). It is inverted in the basis
     :math:`U_1 \otimes U_2 \otimes U_3` of the generalized eigenproblems :math:`\hat S_d U_d = M_d U_d \Lambda_d` of
@@ -748,6 +799,23 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
         component, as the metric coefficients of curvilinear maps (e.g. :math:`G_{22} \sqrt g \propto r^3` for the
         poloidal component of a vector field in a torus); in a Cartesian geometry all blocks have the same shape.
 
+    mid_offdiagonal : bool
+        General operators only: keep the off-diagonal blocks of ``mid`` (default False: neglected). Each block
+        :math:`(r, r')` of :math:`\mathbb M_{\textrm{mid}}` adds the terms :math:`\mathbb L_{rc}^\top
+        \mathbb M_{\textrm{mid}, rr'} \mathbb L_{r'c}` to the diagonal block :math:`c`, with the separable
+        approximation :math:`\bar w_{rr'} \prod_d (p_d / \bar w_{rr'})` of the weight of the block (:math:`p_d` its
+        profile along :math:`\eta_d`, i.e. its mean over the other directions; the mean :math:`\bar w_{rr'}` may be
+        negative; each off-diagonal block has its own shape, the diagonal blocks the common one unless
+        ``block_shapes``) and the 1d mass matrices between the spline bases of the components :math:`r` and
+        :math:`r'`. Like all terms, they enter by their diagonal in the eigenbasis of the fast diagonalization; this
+        is exact for constant (or separable) weights on the logical cube, while for non-separable weights the
+        cancellation between the blocks is only approximate (and the approximation is not guaranteed to stay
+        positive definite). Needs ``weights="average"``. Needed when the operator is small only through a
+        cancellation between the blocks, e.g. :math:`\mathbb L^\top \mathbb M^1_\perp \mathbb L` for
+        :math:`\mathbb L` the projection of :math:`\psi\, \mathbf b_0` with :math:`\mathbf b_0` oblique to the
+        grid (used in the parallel correction of
+        :class:`~struphy.propagators.drift_kinetic_maxwell_coupling.DriftKineticMaxwellCoupling`).
+
     References
     ----------
     R. E. Lynch, J. R. Rice and D. H. Thomas, Direct solution of partial difference equations by tensor product
@@ -778,9 +846,11 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
         stab: str | LinearOperator | None = None,
         stab_average: str | None = None,
         block_shapes: bool = False,
+        mid_offdiagonal: bool = False,
     ):
         derham = mass_ops.derham
         self._block_shapes = block_shapes
+        self._mid_offdiagonal = mid_offdiagonal
         ops = list(derivative) if isinstance(derivative, (list, tuple)) else [derivative]
         self._general = all(isinstance(op, KroneckerBlockOperator) for op in ops)
         if self._general:
@@ -815,6 +885,8 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
                             f"({op.codomain_space}) of its operator."
                         )
                 mid = mids[0]
+        elif mid_offdiagonal:
+            raise NotImplementedError("mid_offdiagonal is only supported for general operators.")
         elif len(ops) > 1 or not isinstance(derivative, str):
             raise TypeError("derivative must be 'grad', 'curl', 'div', a KroneckerBlockOperator or a list of these.")
         else:
@@ -823,6 +895,10 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
             form_dom, form_mid = str(k), str(k + 1)
         assert sigma >= 0.0
         assert weights in ("unit", "average"), f"weights must be 'unit' or 'average', got {weights!r}."
+        if mid_offdiagonal and weights == "unit":
+            raise NotImplementedError(
+                'mid_offdiagonal needs weights="average" (the off-diagonal weights are averaged).'
+            )
         kernel_correction = kernel_correction and derivative != "grad"
         if kernel_correction and sigma == 0.0:
             raise ValueError("The kernel correction needs sigma > 0 (or kernel_correction=False).")
@@ -1013,11 +1089,11 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
 
                 stiffness.append(S_d)
                 mass.append(M_d)
-                local_mass.append(_process_local_matrix_1d(M_d, comp.coeff_space, d, domain_decomposition))
+                local_mass.append(_kronecker_factor_1d(M_d, comp.coeff_space, d, domain_decomposition))
                 local_stiffness.append(
                     None
                     if S_d is None
-                    else _process_local_matrix_1d(coeffs[d] * S_d, comp.coeff_space, d, domain_decomposition)
+                    else _kronecker_factor_1d(coeffs[d] * S_d, comp.coeff_space, d, domain_decomposition)
                 )
 
             # stabilization: sigma_c * (M_1 x M_2 x M_3 - F_1 x F_2 x F_3), or the identity
@@ -1102,7 +1178,12 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
                         M_d = _zero_bc_dense(M_d, mid_bc[d])
                     mats.append(M_d)
                 mid_1d.append(mats)
-            pairs.append((L, mid_means, mid_1d))
+            # off-diagonal blocks of mid_i (optional): signed means and 1d mass matrices between the component bases
+            mid_offd = {}
+            if self._mid_offdiagonal:
+                largest = max(abs(m) for m in mid_means)
+                mid_offd = _offdiagonal_mid_blocks(mid_terms, mid_comps, mid_op, mid_bc, derham, largest)
+            pairs.append((L, mid_means, mid_1d, mid_offd))
 
         matrixblocks = []
         solverblocks = []
@@ -1121,11 +1202,28 @@ class StiffnessPreconditioner(KroneckerPreconditioner):
                 if essential:
                     M_d = _apply_bc_dense(M_d, bc[d])
                 mass.append(M_d)
-                local_mass.append(_process_local_matrix_1d(M_d, comp.coeff_space, d, domain_decomposition))
+                local_mass.append(_kronecker_factor_1d(M_d, comp.coeff_space, d, domain_decomposition))
 
             # terms of the diagonal block: sum_i sum_r sum_{a, b} c_a c_b mean_{i,r} F_a^T M_{mid_i,r} F_b
             terms, symmetric = [], []
-            for L, mid_means, mid_1d in pairs:
+            for L, mid_means, mid_1d, mid_offd in pairs:
+                # off-diagonal blocks (r, r2) of mid_i: c_a c_b mean_{i,rr2} F_a^T M_{mid_i,rr2} F_b (not symmetric
+                # on their own; only their diagonal in the eigenbasis enters)
+                for (r, r2), (mean_rr2, mats_rr2) in mid_offd.items():
+                    for ca, Fa in L.blocks.get((r, c), []):
+                        for cb, Fb in L.blocks.get((r2, c), []):
+                            coeff = mean_rr2 * ca * cb
+                            if coeff == 0.0:
+                                continue
+                            factors = []
+                            for d in range(3):
+                                left = mats_rr2[d] if Fa[d] is None else Fa[d].T @ mats_rr2[d]
+                                F = left if Fb[d] is None else left @ Fb[d]
+                                if has_bc[d]:
+                                    F = _zero_bc_dense(F, bc[d])
+                                factors.append(F)
+                            terms.append((coeff, factors))
+                            symmetric.append(False)
                 for r in range(len(mid_means)):
                     block = L.blocks.get((r, c), [])
                     for i, (ca, Fa) in enumerate(block):
@@ -1211,9 +1309,12 @@ def _polar_stiffness_preconditioner(
     stab: str | LinearOperator | None = None,
     stab_average: str | None = None,
     block_shapes: bool = False,
+    mid_offdiagonal: bool = False,
     **polar_kwargs,
 ) -> PolarStiffnessPreconditioner:
     """The PolarStiffnessPreconditioner for the arguments of StiffnessPreconditioner (plus its own options)."""
+    if mid_offdiagonal:
+        raise NotImplementedError("mid_offdiagonal is not implemented for polar splines.")
     return PolarStiffnessPreconditioner(
         mass_ops,
         derivative,
@@ -1468,6 +1569,260 @@ class PolarStiffnessPreconditioner(LinearOperator):
 
     def transpose(self, conjugate: bool = False) -> PolarStiffnessPreconditioner:
         """The operator is symmetric, so is the preconditioner."""
+        return self
+
+
+_MASS_OF_SPACE = {"H1": "M0", "Hcurl": "M1", "Hdiv": "M2", "L2": "M3", "H1vec": "Mv"}
+
+
+def _sparse_factor(F: np.ndarray | None, n: int, drop_tol: float) -> sparse.csr_matrix:
+    """A dense 1d factor (None: identity) as sparse matrix, without entries below drop_tol times the largest one."""
+    if F is None:
+        return sparse.eye(n, format="csr")
+    F = np.array(F, dtype=float)
+    F[np.abs(F) <= drop_tol * max(np.abs(F).max(), 1e-300)] = 0.0
+    return sparse.csr_matrix(F)
+
+
+def _matrix_key(X: np.ndarray) -> str:
+    """Key of a 1d matrix (equal for matrices that agree to about 12 digits)."""
+    scale = max(np.abs(X).max(), 1e-300)
+    return "B" + str(hash(np.round(X / scale, 12).tobytes())) + f"_{scale:.12e}"
+
+
+class PolarKroneckerBlockPreconditioner(LinearOperator):
+    r"""
+    Preconditioner on polar spline spaces for operators
+
+    .. math::
+
+        A = \sum_i \mathbb L_i^\top \mathbb M_i \mathbb L_i + \sigma \, \mathbb S\,,
+
+    where the :math:`\mathbb L_i` are :class:`~struphy.feec.kronecker_block.KroneckerBlockOperator` objects on the
+    parent tensor-product spaces (blocks :math:`\sum_t c_t F_{t,1} \otimes F_{t,2} \otimes F_{t,3}`, e.g.
+    :math:`\mathbb C \tilde{\mathbb T}`), and :math:`\mathbb M_i` and :math:`\mathbb S` are weighted mass operators (or
+    sums and multiples of them), with the polar extraction :math:`\mathbb E` applied:
+    :math:`A \approx \mathbb E (\dots) \mathbb E^\top`. This is the polar counterpart of
+    :class:`StiffnessPreconditioner` with general operators (as used by :class:`ShearAlfvenSchurPreconditioner`),
+    exploiting the 2D x 1D Kronecker structure of the polar extraction (see :mod:`struphy.polar.kron_2dx1d`).
+
+    The weights of the mass operators are reduced in :math:`\eta_3`
+    (:func:`~struphy.polar.kron_2dx1d.reduced_weight_2d`), so that each term of each block of :math:`A` is a Kronecker
+    product of a poloidal matrix and a 1d matrix in :math:`\eta_3`,
+
+    .. math::
+
+        (F_{t,1} \otimes F_{t,2})^\top \mathbb M_\textnormal{pol}[\bar w] (F_{t',1} \otimes F_{t',2})
+            \otimes F_{t,3}^\top M_3 F_{t',3}\,.
+
+    In the poloidal plane everything is kept: the poloidal derivatives and mixed terms, the couplings of the components
+    of a group (e.g. :math:`(u_1, u_2)` at the pole, see :func:`~struphy.polar.kron_2dx1d.component_groups`) and the
+    two-dimensional weights. In :math:`\eta_3`, the 1d matrices are replaced by their diagonals in the basis of the
+    generalized eigenproblem :math:`\hat S_3 V = M_3 V \Lambda` of a summary stiffness :math:`\hat S_3` (the symmetric
+    parts of the 1d matrices, weighted by the traces of their poloidal factors), as in the tensor-product
+    preconditioner; for a periodic :math:`\eta_3` with constant weights this is the (real) Fourier basis. Neglected
+    are thus the dependence of the weights on :math:`\eta_3`, the antisymmetric parts of the 1d factors in
+    :math:`\eta_3` (e.g. the cross terms of poloidal and toroidal derivatives) and the couplings between the groups of
+    components (block Jacobi). The inverse is applied by :class:`~struphy.polar.kron_2dx1d.PolarKronSum2Dx1DSolver`
+    (one poloidal factorization per :math:`\eta_3` mode).
+
+    Parameters
+    ----------
+    mass_ops : WeightedMassOperators
+        The mass operators (on polar splines).
+
+    terms : list
+        The pairs :math:`(\mathbb L_i, \mathbb M_i)`: a KroneckerBlockOperator and the matrix in the middle (name in
+        ``mass_ops``, a weighted mass operator or a sum/multiple of them; None: the mass operator of the codomain of
+        :math:`\mathbb L_i`). All :math:`\mathbb L_i` have the same domain.
+
+    stab : str | LinearOperator | None
+        The stabilization :math:`\mathbb S` (None: the mass operator of the domain).
+
+    sigma : float
+        Coefficient of the stabilization.
+
+    apply_bc : bool
+        Whether to impose the essential boundary conditions of the mass operator of the domain.
+
+    poloidal_solver, weight_reduction, schur_outer, drop_tol, fill_factor
+        See :class:`PolarStiffnessPreconditioner`.
+
+    factor_drop_tol : float
+        Entries of the dense 1d factors :math:`F_{t,d}` below this fraction of their largest entry are dropped before
+        the poloidal Kronecker products are formed (the inverse inter-/histopolation matrices of the basis projections
+        decay exponentially away from the diagonal).
+    """
+
+    def __init__(
+        self,
+        mass_ops: WeightedMassOperators,
+        terms: list[tuple[KroneckerBlockOperator, str | LinearOperator | None]],
+        stab: str | LinearOperator | None = None,
+        sigma: float = 1.0,
+        apply_bc: bool = True,
+        poloidal_solver: str = "schur",
+        weight_reduction: str = "midpoint",
+        schur_outer: str = "lu",
+        drop_tol: float = ILU_DROP_TOL,
+        fill_factor: float = ILU_FILL_FACTOR,
+        factor_drop_tol: float = 1e-10,
+    ):
+
+        derham = mass_ops.derham
+        if not derham.polar_splines:
+            raise ValueError("PolarKroneckerBlockPreconditioner needs polar splines.")
+        assert terms, "At least one term is needed."
+        dom = terms[0][0].domain_space
+        assert all(L.domain_space == dom for L, _ in terms), "All operators need the same domain."
+        assert weight_reduction in ("midpoint", "average"), f"Unknown weight_reduction {weight_reduction!r}."
+
+        self._mass_k = getattr(mass_ops, _MASS_OF_SPACE[dom])
+        self._space = self._mass_k.domain
+        space = self._space
+        bases_dom = spline_bases(derham.fem_spaces[dom])
+        shapes_dom = terms[0][0].domain_shapes
+        E_op = derham.extraction_ops[space.space_id]
+        self._solver_kwargs = {"schur_outer": schur_outer, "drop_tol": drop_tol, "fill_factor": fill_factor}
+
+        # the terms with the mid matrices as sums of weighted mass operators
+        items = []
+        for L, mid in terms:
+            default = getattr(mass_ops, _MASS_OF_SPACE[L.codomain_space])
+            mid_terms = _mass_terms(_resolve_mass_operator(mass_ops, mid, default))
+            cod_fem = derham.fem_spaces[L.codomain_space]
+            items.append((L, mid_terms, spline_bases(cod_fem)))
+        stab_terms = _mass_terms(_resolve_mass_operator(mass_ops, stab, self._mass_k)) if sigma != 0.0 else []
+
+        # caches: poloidal mass blocks (per term and block) and 1d mass matrices in eta_3 (per pair of 1d spaces)
+        mid_cache = {}
+        m3_cache = {}
+
+        def mid_block(i, r, r2):
+            if (i, r, r2) not in mid_cache:
+                _, mid_terms, bases_cod = items[i]
+                mid_cache[(i, r, r2)] = _poloidal_mass_block(mid_terms, derham, bases_cod, r, r2, weight_reduction)
+            return mid_cache[(i, r, r2)]
+
+        def m3(basis_row, basis_col):
+            if (basis_row, basis_col) not in m3_cache:
+                m3_cache[(basis_row, basis_col)] = mass_matrix_1d(derham, basis_row, basis_col, 2)
+            return m3_cache[(basis_row, basis_col)]
+
+        def poloidal_kron(F, shape):
+            return sparse.kron(
+                _sparse_factor(F[0], shape[0], factor_drop_tol),
+                _sparse_factor(F[1], shape[1], factor_drop_tol),
+                format="csr",
+            )
+
+        groups = []
+        for comps in component_groups(space):
+            n = len(comps)
+            M_3 = m3(bases_dom[comps[0]][2], bases_dom[comps[0]][2])
+            blocks = {}
+            B_3 = {}
+
+            def add(key, a, b, mat, blocks=blocks, n=n):
+                blk = blocks.setdefault(key, [[None] * n for _ in range(n)])
+                blk[a][b] = mat if blk[a][b] is None else blk[a][b] + mat
+
+            for i, (L, _, bases_cod) in enumerate(items):
+                for a, c in enumerate(comps):
+                    for b, c2 in enumerate(comps):
+                        for (r, cc), terms_l in L.blocks.items():
+                            if cc != c:
+                                continue
+                            for (r2, cc2), terms_r in L.blocks.items():
+                                if cc2 != c2:
+                                    continue
+                                M_pol = mid_block(i, r, r2)
+                                if M_pol is None:
+                                    continue
+                                M3_rr = m3(bases_cod[r][2], bases_cod[r2][2])
+                                for alpha, F in terms_l:
+                                    PtM = poloidal_kron(F, shapes_dom[c]).T @ M_pol
+                                    F3 = np.eye(shapes_dom[c][2]) if F[2] is None else F[2]
+                                    for beta, G in terms_r:
+                                        Q = poloidal_kron(G, shapes_dom[c2])
+                                        G3 = np.eye(shapes_dom[c2][2]) if G[2] is None else G[2]
+                                        X = F3.T @ M3_rr @ G3
+                                        key = "M" if X.shape == M_3.shape and np.allclose(X, M_3) else _matrix_key(X)
+                                        if key != "M":
+                                            B_3[key] = X
+                                        add(key, a, b, (alpha * beta) * (PtM @ Q))
+            if sigma != 0.0:
+                for a, c in enumerate(comps):
+                    for b, c2 in enumerate(comps):
+                        S_ab = _poloidal_mass_block(stab_terms, derham, bases_dom, c, c2, weight_reduction)
+                        if S_ab is not None:
+                            add("M", a, b, sigma * S_ab)
+
+            E = poloidal_extraction_matrix(space, comps, E_op.blocks_ten_to_pol, None)
+            A_pol = {}
+            for key, blk in blocks.items():
+                for a, c in enumerate(comps):
+                    for b, c2 in enumerate(comps):
+                        if blk[a][b] is None:
+                            n_rows = int(np.prod(shapes_dom[c][:2]))
+                            n_cols = int(np.prod(shapes_dom[c2][:2]))
+                            blk[a][b] = sparse.csr_matrix((n_rows, n_cols))
+                A_pol[key] = (E @ sparse.bmat(blk, format="csr") @ E.T).tocsr()
+
+            # summary stiffness in eta_3: symmetric parts of the 1d factors, weighted by the traces of the poloidal ones
+            S_3 = None
+            if B_3:
+                S_3 = np.zeros_like(M_3)
+                for key, X in B_3.items():
+                    S_3 += abs(A_pol[key].diagonal().sum()) * (X + X.T) / 2.0
+                norm = sum(abs(A.diagonal().sum()) for A in A_pol.values())
+                S_3 /= max(norm, 1e-300)
+            groups.append(KronSum2Dx1DGroup(comps, A_pol, M_3, S_3, B_3))
+
+        self._bc = _boundary_conditions(self._mass_k, apply_bc)
+        if self._bc is not None:
+            bases = spline_bases(self._mass_k.domain_femspace)
+            for g in groups:
+                g.free_pol, g.free_3 = bc_masks(space, g.comps, bases, self._bc)
+        self._tmp = space.zeros() if self._bc is not None else None
+        self._solver = PolarKronSum2Dx1DSolver(space, groups, poloidal_solver, **self._solver_kwargs)
+
+    @property
+    def domain(self):
+        return self._space
+
+    @property
+    def codomain(self):
+        return self._space
+
+    @property
+    def dtype(self):
+        return self._mass_k.dtype
+
+    @property
+    def solver(self) -> PolarKronSum2Dx1DSolver:
+        """The 2D x 1D fast-diagonalization solver."""
+        return self._solver
+
+    def tosparse(self):
+        raise NotImplementedError()
+
+    def toarray(self):
+        raise NotImplementedError()
+
+    def solve(self, rhs: Vector, out: Vector | None = None) -> Vector:
+        assert rhs.space == self._space
+        b = rhs
+        if self._bc is not None:
+            self._mass_k._V_boundary_op.dot(rhs, out=self._tmp)
+            b = self._tmp
+        return self._solver.dot(b, out=out)
+
+    def dot(self, v: Vector, out: Vector | None = None) -> Vector:
+        return self.solve(v, out=out)
+
+    def transpose(self, conjugate: bool = False) -> PolarKroneckerBlockPreconditioner:
+        """The approximated operator is symmetric, so is the preconditioner."""
         return self
 
 
@@ -1881,6 +2236,108 @@ class AuxiliarySpacePreconditioner(LinearOperator):
         return self
 
 
+class InexactInverse(LinearOperator):
+    r"""
+    Approximate inverse of a symmetric positive-definite operator :math:`A` by an iterative solve to a **relative**
+    tolerance: ``dot(r)`` returns :math:`\mathbf w` with :math:`\| A \mathbf w - \mathbf r \| \leq`
+    ``rtol`` :math:`\| \mathbf r \|` (or after ``maxiter`` iterations), starting from zero. Used as an inner solve
+    inside a preconditioner (e.g. the auxiliary space of :class:`AuxiliarySpacePreconditioner`). Since the result
+    depends nonlinearly on :math:`\mathbf r`, the outer solver must be flexible (``"fcg"`` or ``"fgmres"``).
+
+    Parameters
+    ----------
+    A : LinearOperator
+        The operator to invert (symmetric positive definite for ``solver="pcg"``).
+
+    pc : LinearOperator | None
+        Preconditioner of the inner solve.
+
+    rtol : float
+        Relative tolerance (the feectools solvers use an absolute one: the right-hand side is normalized).
+
+    maxiter : int
+        Maximum number of inner iterations.
+
+    solver : str
+        Inner solver, passed to ``feectools.linalg.solvers.inverse`` (default ``"pcg"``).
+    """
+
+    def __init__(
+        self, A: LinearOperator, pc: LinearOperator | None = None, rtol: float = 1e-2, maxiter: int = 20, solver="pcg"
+    ):
+        from feectools.linalg.solvers import inverse
+
+        assert A.domain == A.codomain
+        assert 0.0 < rtol < 1.0, f"rtol must be in (0, 1), got {rtol}."
+        self._A = A
+        self._space = A.domain
+        self._rtol = rtol
+        # inexact by design (few iterations): no warning when the inner solve stops at maxiter
+        kwargs = dict(tol=rtol, maxiter=maxiter, warn=False, recycle=False)
+        if pc is not None:
+            kwargs["pc"] = pc
+        self._solver = inverse(A, solver, **kwargs)
+        self._rhs = self._space.zeros()
+        self._calls = 0
+        self._iterations = 0
+
+    @property
+    def domain(self) -> VectorSpace:
+        return self._space
+
+    @property
+    def codomain(self) -> VectorSpace:
+        return self._space
+
+    @property
+    def dtype(self):
+        return self._space.dtype
+
+    @property
+    def calls(self) -> int:
+        """Number of applications since the last :meth:`reset_counters`."""
+        return self._calls
+
+    @property
+    def iterations(self) -> int:
+        """Total number of inner iterations since the last :meth:`reset_counters`."""
+        return self._iterations
+
+    def reset_counters(self) -> None:
+        """Reset :attr:`calls` and :attr:`iterations`."""
+        self._calls = 0
+        self._iterations = 0
+
+    def tosparse(self):
+        raise NotImplementedError
+
+    def toarray(self):
+        raise NotImplementedError
+
+    def dot(self, v: Vector, out: Vector | None = None) -> Vector:
+        r"""Approximately solve :math:`A \mathbf w = \mathbf v` (relative tolerance ``rtol``)."""
+        assert v.space == self._space
+        if out is None:
+            out = self._space.zeros()
+        assert out.space == self._space
+        norm = float(xp.sqrt(xp.real(v.inner(v))))
+        if norm == 0.0:
+            # zero (also if out held NaN): the buffer only ever holds finite values
+            self._rhs *= 0.0
+            return self._rhs.copy(out=out)
+        v.copy(out=self._rhs)
+        self._rhs *= 1.0 / norm
+        self._solver.dot(self._rhs, out=out)
+        out *= norm
+        self._calls += 1
+        self._iterations += int(self._solver.get_info()["niter"])
+        return out
+
+    def transpose(self, conjugate: bool = False) -> InexactInverse:
+        """Symmetric for a symmetric A (and preconditioner), up to the inexact solve."""
+        return self
+
+
 class ShearAlfvenSchurPreconditioner:
     r"""
     Kronecker (fast diagonalization) preconditioner of the Schur operator of the implicit shear Alfven step,
@@ -1898,6 +2355,10 @@ class ShearAlfvenSchurPreconditioner:
     :math:`\mathbf B_0 \times \nabla \phi` if ``exb_correction``
     (:class:`AuxiliarySpacePreconditioner` with :math:`\mathbb N = \hat \Pi^2[\mathbf B_0 \times \,\cdot\,] \, \mathbb G`,
     or :math:`\hat \Pi^v[\mathbf B_0 \times \,\cdot\,] \, \mathbb G` for ``u_space="H1vec"``).
+    With polar splines, the 2D x 1D version :class:`PolarKroneckerBlockPreconditioner` of the operator
+    :math:`\mathbb C \tilde{\mathbb T}` is used (exact in the poloidal plane up to the separable weights of
+    :math:`\tilde{\mathbb T}` and the weights reduced in :math:`\eta_3`; the poloidal velocity components are coupled
+    there, so the E x B correction is not needed and not used).
     Shared by :class:`~struphy.propagators.shear_alfven_propagator.ShearAlfvenPropagator` and
     :class:`~struphy.propagators.shear_alfven_current_coupling_5d.ShearAlfvenCurrentCoupling5D`.
 
@@ -1907,7 +2368,7 @@ class ShearAlfvenSchurPreconditioner:
     Parameters
     ----------
     derham : Derham
-        Discrete de Rham sequence (tensor-product splines and global commuting projectors, see :meth:`supported`).
+        Discrete de Rham sequence (global commuting projectors, see :meth:`supported`).
 
     mass_ops : WeightedMassOperators
         Weighted mass operators.
@@ -1926,6 +2387,9 @@ class ShearAlfvenSchurPreconditioner:
 
     u_space : str
         Space of the velocity, ``"Hdiv"`` (2-form) or ``"H1vec"`` (vector field), the domain of ``T``.
+
+    **polar_kwargs
+        With polar splines: options of :class:`PolarKroneckerBlockPreconditioner` (e.g. ``poloidal_solver``).
     """
 
     def __init__(
@@ -1937,17 +2401,23 @@ class ShearAlfvenSchurPreconditioner:
         id_M: str | WeightedMassOperator,
         exb_correction: bool = True,
         u_space: str = "Hdiv",
+        **polar_kwargs,
     ):
         from struphy.feec.kronecker_block import basis_projection_operator, derivative_operator
         from struphy.feec.utilities import LocalRotationMatrix
 
         assert self.supported(derham), (
-            "The shear Alfven Kronecker preconditioner needs tensor-product splines and the global commuting projectors."
+            "The shear Alfven Kronecker preconditioner needs the global commuting projectors."
         )
+        self._polar = derham.polar_splines
+        self._polar_kwargs = polar_kwargs
         assert u_space in ("Hdiv", "H1vec"), f'u_space must be "Hdiv" or "H1vec", got {u_space!r}.'
         self._mass_ops = mass_ops
         self._id_M = id_M
-        self._exb_correction = exb_correction
+        # with polar splines, the poloidal velocity components are coupled in the 2D x 1D preconditioner, which treats
+        # the E x B flows (the correction of their 0-form part, without stabilization, is indefinite there)
+        self._exb_correction = exb_correction and not self._polar
+        exb_correction = self._exb_correction
 
         # Kronecker approximation of the curl of the basis projection
         self._kron_curl_T = derivative_operator(derham, "curl") @ basis_projection_operator(T, derham)
@@ -1978,16 +2448,26 @@ class ShearAlfvenSchurPreconditioner:
 
     @staticmethod
     def supported(derham) -> bool:
-        """Whether the preconditioner can be built for ``derham`` (no polar splines, global commuting projectors)."""
-        return not derham.polar_splines and not derham.with_local_projectors
+        """Whether the preconditioner can be built for ``derham`` (global commuting projectors; with polar splines the
+        2D x 1D version, :class:`PolarKroneckerBlockPreconditioner`)."""
+        return not derham.with_local_projectors
 
     @staticmethod
     def resolve(precond: str, derham, algo: str, solver: str, u_space: str) -> str:
         """The preconditioner to use for the option ``precond`` of a shear Alfven propagator:
         ``"StiffnessPreconditioner"`` only if its requirements hold (implicit algorithm with ``solver="pcg"`` or ``"pcg_sr"``,
         ``u_space="Hdiv"`` and :meth:`supported`), else the mass matrix preconditioner of the velocity space
-        (``"PolarMassMatrixPreconditioner"`` with polar splines), with a warning. Other options are returned as
-        they are."""
+        (``"PolarMassMatrixPreconditioner"`` with polar splines), with a warning. ``"ToroidalFourierPreconditioner"``
+        (:class:`~struphy.linear_algebra.toroidal_fourier.ToroidalFourierSolver`, exact for axisymmetric equilibria)
+        needs the implicit algorithm with ``solver="pcg"`` or ``"pcg_sr"`` and a periodic eta_3 direction. Other options
+        are returned as they are."""
+        if precond == "ToroidalFourierPreconditioner":
+            assert algo == "implicit", 'precond="ToroidalFourierPreconditioner" needs algo="implicit".'
+            assert solver in ("pcg", "pcg_sr"), (
+                'precond="ToroidalFourierPreconditioner" needs solver="pcg" or "pcg_sr".'
+            )
+            assert derham.spl_kind[2], 'precond="ToroidalFourierPreconditioner" needs a periodic eta_3 direction.'
+            return precond
         if precond != "StiffnessPreconditioner":
             return precond
         missing = []
@@ -1997,8 +2477,6 @@ class ShearAlfvenSchurPreconditioner:
             missing += ['solver="pcg" or "pcg_sr"']
         if u_space != "Hdiv":
             missing += ['u_space="Hdiv"']
-        if derham.polar_splines:
-            missing += ["tensor-product splines"]
         if derham.with_local_projectors:
             missing += ["the global commuting projectors"]
         if not missing:
@@ -2012,6 +2490,11 @@ class ShearAlfvenSchurPreconditioner:
     def build(self, dt: float) -> LinearOperator:
         """The preconditioner of the Schur operator for the time step ``dt``."""
         mid = (dt**2 / 4) * self._mass_ops.M2
+        if self._polar:
+            # 2D x 1D version on polar splines
+            return PolarKroneckerBlockPreconditioner(
+                self._mass_ops, [(self._kron_curl_T, mid)], stab=self._id_M, sigma=1.0, **self._polar_kwargs
+            )
         # separable weights per velocity component (their metric weights differ strongly in curvilinear geometry)
         pc = StiffnessPreconditioner(
             self._mass_ops, self._kron_curl_T, sigma=1.0, mid=mid, stab=self._id_M, block_shapes=True
@@ -2066,7 +2549,7 @@ def _local_diagonal(op: LinearOperator) -> list[xp.ndarray]:
     if isinstance(op, StencilMatrix):
         return [_stencil_local_diagonal(op)]
     if isinstance(op, KroneckerStencilMatrix):
-        # outer product of the diagonals of the (process-local) factors on the local rows
+        # outer product of the diagonals of the (global) factors on the local rows
         diags = []
         for A, s, e in zip(op.mats, op.codomain.starts, op.codomain.ends):
             assert A.domain.ndim == 1, "Only 1d factors are supported."
@@ -2397,16 +2880,16 @@ def _solver_1d(M: StencilMatrix, M_arr: np.ndarray) -> FFTSolver | SparseSolver:
     return SparseSolver(M.tosparse())
 
 
-def _process_local_matrix_1d(
+def _kronecker_factor_1d(
     M_arr: np.ndarray, coeff_space: StencilVectorSpace, d: int, domain_decomposition: DomainDecomposition
 ) -> StencilMatrix:
     """
-    Process-local 1d factor of a KroneckerStencilMatrix on ``coeff_space``.
+    1d factor of a KroneckerStencilMatrix on ``coeff_space``.
 
-    The factor lives on a 1d space without communicator that owns the same rows
-    (``starts[d]`` to ``ends[d]``) as ``coeff_space`` in direction ``d`` on this process,
-    as required by KroneckerStencilMatrix. The band is filled on the host and copied to the
-    data of the factor (active backend) in one step.
+    The factor lives on a 1d space without communicator that owns all rows
+    (``0`` to ``npts[d] - 1``), as required by KroneckerStencilMatrix; it is the same on
+    all processes. The band is filled on the host and copied to the data of the factor
+    (active backend) in one step.
 
     Parameters
     ----------
@@ -2424,30 +2907,26 @@ def _process_local_matrix_1d(
     """
     n = coeff_space.npts[d]
     p = coeff_space.pads[d]
-    s = coeff_space.starts[d]
-    e = coeff_space.ends[d]
 
-    cart_1d = CartDecomposition(domain_decomposition, [n], [[s]], [[e]], [p], [1])
+    cart_1d = CartDecomposition(domain_decomposition, [n], [[0]], [[n - 1]], [p], [1])
     V_local = StencilVectorSpace(cart_1d)
     M_local = StencilMatrix(V_local, V_local)
     M_arr = xp.to_numpy(M_arr)
 
-    # copy the rows owned by this process: entry (i, j) is stored at row i - s + p and diagonal
-    # index k + p with the offset k = j - i; in periodic directions k is taken nearest to 0
-    # (in [-n/2, n/2)), so that the main diagonal is at k = 0 also if 2p + 1 > n
+    # entry (i, j) is stored at row i + p and diagonal index k + p with the offset k = j - i;
+    # in periodic directions k is taken nearest to 0 (in [-n/2, n/2)), so that the main
+    # diagonal is at k = 0 also if 2p + 1 > n
     rows, cols = np.nonzero(M_arr)
-    on_process = (rows >= s) & (rows <= e)
-    rows, cols = rows[on_process], cols[on_process]
     k = cols - rows
     if coeff_space.periods[d]:
         k = (k + n // 2) % n - n // 2
     assert np.all(np.abs(k) <= p), "Entries outside the band of the stencil matrix."
     data = np.zeros(M_local._data.shape, dtype=M_local._data.dtype)
-    data[rows - s + p, k + p] = M_arr[rows, cols]
+    data[rows + p, k + p] = M_arr[rows, cols]
     M_local._data[...] = xp.asarray(data)
 
     # check if stencil matrix was built correctly
-    assert np.allclose(xp.to_numpy(M_local.toarray())[s : e + 1], M_arr[s : e + 1])
+    assert np.allclose(xp.to_numpy(M_local.toarray()), M_arr)
 
     return M_local
 
@@ -2490,7 +2969,7 @@ def _kronecker_approximation(
     for c, femspace_c in enumerate(femspaces):
         coeff_space = femspace.coeff_space if is_scalar else femspace.coeff_space[c]
 
-        # 1d mass matrices (process-local) and solvers in each direction
+        # 1d mass matrices (global factors) and solvers in each direction
         matrixcells = []
         solvercells = []
         for d in range(n_dims):
@@ -2503,7 +2982,7 @@ def _kronecker_approximation(
             # the dense 1d matrix and the 1d solver are host setup data on every backend
             M_arr = xp.to_numpy(M.toarray())
             solvercells.append(_solver_1d(M, M_arr))
-            matrixcells.append(_process_local_matrix_1d(M_arr, femspace_c.coeff_space, d, domain_decomposition))
+            matrixcells.append(_kronecker_factor_1d(M_arr, femspace_c.coeff_space, d, domain_decomposition))
 
         matrixblocks.append(KroneckerStencilMatrix(coeff_space, coeff_space, *matrixcells))
         solverblocks.append(KroneckerLinearSolver(coeff_space, coeff_space, solvercells))
@@ -2641,6 +3120,93 @@ def _weight_profiles(weights: list, derham) -> tuple[list[list[xp.ndarray]], lis
     return profiles, means
 
 
+def _offdiagonal_mid_blocks(
+    mid_terms: list[tuple[float, WeightedMassOperator]],
+    mid_comps: list[TensorFemSpace],
+    mid_op: WeightedMassOperator,
+    mid_bc: list | None,
+    derham,
+    scale: float,
+) -> dict[tuple[int, int], tuple[float, list[np.ndarray]]]:
+    r"""
+    Separable approximation of the off-diagonal blocks :math:`(r, r')`, :math:`r \neq r'`, of a sum of mass operators
+    (for ``mid_offdiagonal`` of :class:`StiffnessPreconditioner`): the weight of the block is approximated by
+    :math:`\bar w_{rr'} \prod_d (p_d / \bar w_{rr'})`, with :math:`p_d` its profile along :math:`\eta_d` (the mean
+    over the other directions) and :math:`\bar w_{rr'}` its mean (which may be negative), and the block by
+    :math:`\bar w_{rr'} \, M_{rr',1} \otimes M_{rr',2} \otimes M_{rr',3}` with the 1d mass matrices weighted by
+    :math:`p_d / \bar w_{rr'}` between the spline bases of the components :math:`r` (rows) and :math:`r'` (columns).
+    Blocks whose mean vanishes relative to ``scale`` are left out.
+
+    Parameters
+    ----------
+    mid_terms : list
+        The ``(coefficient, WeightedMassOperator)`` terms of the sum.
+
+    mid_comps : list[TensorFemSpace]
+        The component spaces of the domain (= codomain) of the mass operators.
+
+    mid_op : WeightedMassOperator
+        A term of the sum (for its space and boundary conditions).
+
+    mid_bc : list | None
+        The essential boundary conditions per direction, or None.
+
+    derham : Derham
+        Discrete de Rham sequence (quadrature grid).
+
+    scale : float
+        Reference size of the means (the largest mean of the diagonal blocks).
+
+    Returns
+    -------
+    dict
+        ``(r, r') -> (mean, [M_1, M_2, M_3])`` with dense 1d matrices (rows and columns of essential boundary
+        conditions set to zero).
+
+    Collective on ``derham.comm`` for array weights.
+    """
+    grids = [derham.H1_1d_serial[d].get_assembly_grids(derham.nquads[d])[0] for d in range(3)]
+    pts = [xp.asarray(np.ravel(g.points)) for g in grids]
+    wts = [xp.asarray(np.ravel(g.weights)) for g in grids]
+
+    out = {}
+    n = len(mid_comps)
+    for r in range(n):
+        for r2 in range(n):
+            if r == r2:
+                continue
+            w_terms = [(coeff, t.weights[r][r2]) for coeff, t in mid_terms if t.weights[r][r2] is not None]
+            if not w_terms:
+                continue
+            profiles = []
+            for d in range(3):
+                p_d = xp.zeros(pts[d].size, dtype=float)
+                for coeff, w_t in w_terms:
+                    p = _reduced_weight_1d(w_t, r, d, derham, "average")
+                    p_d = p_d + coeff * xp.asarray(p(pts[d]) if callable(p) else p, dtype=float)
+                profiles.append(p_d)
+            mean = float(xp.sum(profiles[0] * wts[0]) / xp.sum(wts[0]))
+            if abs(mean) <= 1e-12 * scale:
+                continue
+            mats = []
+            for d in range(3):
+                basis_row = mid_comps[r].spaces[d].basis
+                basis_col = mid_comps[r2].spaces[d].basis
+                M_d = mass_matrix_1d(derham, basis_row, basis_col, d, weight=xp.to_numpy(profiles[d] / mean))
+                if mid_bc is not None:
+                    if _has_essential_bc(mid_op, basis_row, r, d):
+                        for i, essential in zip((0, -1), mid_bc[d]):
+                            if essential:
+                                M_d[i, :] = 0.0
+                    if _has_essential_bc(mid_op, basis_col, r2, d):
+                        for j, essential in zip((0, -1), mid_bc[d]):
+                            if essential:
+                                M_d[:, j] = 0.0
+                mats.append(M_d)
+            out[(r, r2)] = (mean, mats)
+    return out
+
+
 def _dense_mass_1d(
     mass_operator: WeightedMassOperator, basis: str, d: int, weight: Callable | xp.ndarray
 ) -> tuple[np.ndarray, DomainDecomposition]:
@@ -2693,7 +3259,7 @@ def _kronecker_sum(
 ) -> LinearOperator:
     """
     The operator :math:`\\sum_d M_1 \\otimes \\dots \\otimes S_d \\otimes \\dots \\otimes M_3 + \\sigma M_1 \\otimes M_2 \\otimes M_3
-    + \\sum_t c_t F_{t,1} \\otimes F_{t,2} \\otimes F_{t,3}` as sum of KroneckerStencilMatrix (process-local
+    + \\sum_t c_t F_{t,1} \\otimes F_{t,2} \\otimes F_{t,3}` as sum of KroneckerStencilMatrix (global
     1d factors; directions with ``S_d = None`` have no term; factors ``F = None`` stand for ``M_d``).
     """
     terms = []
@@ -2791,17 +3357,6 @@ def _resolve_mass_operator(mass_ops: WeightedMassOperators, spec, default: Linea
         return getattr(mass_ops, spec)
     assert isinstance(spec, LinearOperator), f"Expected a name or a LinearOperator, got {type(spec).__name__}."
     return spec
-
-
-def _mass_terms(op: LinearOperator) -> list[tuple[float, WeightedMassOperator]]:
-    """``op`` (a WeightedMassOperator, or a sum or multiple of such) as list of ``(coefficient, operator)``."""
-    if isinstance(op, WeightedMassOperator):
-        return [(1.0, op)]
-    if isinstance(op, ScaledLinearOperator):
-        return [(op.scalar * c, t) for c, t in _mass_terms(op.operator)]
-    if isinstance(op, SumLinearOperator):
-        return [term for a in op.addends for term in _mass_terms(a)]
-    raise TypeError(f"Expected a WeightedMassOperator or a sum/multiple of such, got {type(op).__name__}.")
 
 
 def _terms_matrix(terms: list[tuple[float, WeightedMassOperator]]) -> LinearOperator:
@@ -3024,7 +3579,7 @@ class FFTSolver(BandedSolver):
         from scipy.linalg import solve_circulant  # deferred: scipy.linalg is slow to import
 
         self._space = np.ndarray
-        # copy: circmat is still used by the caller (e.g. for the process-local stencil matrix)
+        # copy: circmat is still used by the caller (e.g. for the Kronecker factor)
         self._column = np.array(circmat[:, 0], copy=True)
 
         # stabilize a singular matrix once, here, so that all solves use the same matrix

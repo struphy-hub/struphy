@@ -40,13 +40,19 @@ Evaluation kernels
     :exclude-members: __init__
 
 
+.. _setup_sph:
+
+Kernel setup
+^^^^^^^^^^^^
+
+.. automodule:: struphy.pic.sph_setup
+    :members:
+
+
 .. _smoothing_kernels:
 
 Smoothing kernels
-^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^
 
-.. automodule:: struphy.pic.sph_smoothing_kernels
+.. automodule:: struphy.pic.sph_radial_kernels
     :members:
-    :special-members:
-    :show-inheritance:
-    :exclude-members: __init__

@@ -9,7 +9,10 @@ Struphy simulations are configured as plain Python scripts (`params_<name>.py`) 
 build a `Simulation` object from the Struphy API, then call `sim.run()`. The params
 file can use real Python (loops, conditionals, computed values) to derive parameters.
 Each run writes `run_metadata.json`, containing a configuration snapshot and runtime
-facts such as the MPI rank count. Post-processing reads this saved metadata directly.
+facts: the MPI rank count (`mpi_ranks`), the command line of the run (`command_line`) and
+the code that produced it (`struphy`: `version`, `git_commit`, `git_dirty`, `git_branch`, `feectools_version`, `feectools_git_commit`;
+the git fields are null unless Struphy is imported from a git checkout).
+Post-processing reads this saved metadata directly.
 
 This skill ships with the installed Struphy package, so it matches the installed version.
 `struphy agents` prints the general usage guide and the examples URL for that version.
@@ -79,8 +82,7 @@ model.<species>.<variable>.save_data = True   # opt in/out of saving each variab
 # 4. Simulation-level config (all optional, sensible defaults exist)
 base_units = BaseUnits()                                   # x, B, n, kBT -> derived units
 env = EnvironmentOptions(
-    out_folders=str(Path(__file__).resolve().parent),
-    sim_folder="sim_data",
+    path_out=Path(__file__).resolve().parent / "sim_data",
 )  # output beside the script, independent of the working directory
 time_opts = Time(dt=0.1, Tend=50.0, split_algo="LieTrotter")
 domain = domains.Cuboid(r1=31.42)                           # see help(domains.Cuboid)
@@ -105,6 +107,11 @@ model.<kinetic_species>.set_markers(
     boundary_params=boundary_params, sorting_params=sorting_params,
     saving_params=saving_params,
 )
+# SPH species (and kernel density plots): radial smoothing kernel in physical space, set per species with
+# sph_params=SPHParameters(kernel="gaussian" | "wendland_c2" | "cubic_spline", kernel_width=None, min_width_spacings=4.0).
+# kernel_width=None takes the largest width whose support lies in the 27 neighbouring sorting boxes; the setup
+# raises an error if it is below min_width_spacings x mean marker spacing (then use fewer boxes or more markers;
+# polar mappings need an annulus, a1 > 0). KernelDensityPlot output is the physical density.
 
 # 7. Propagator options — wire each propagator listed in the model to its variables.
 #    Names/required args are model-specific; check help(<ModelName>), `struphy params <ModelName>` or an example.
@@ -150,8 +157,9 @@ Lists of what is available, with parameters, under https://struphy-hub.github.io
 - Don't invent propagator or option names — every model has a different propagator
   set; read `help(<ModelName>)`, generate `struphy params <ModelName>` or copy from a matching example
   instead of guessing.
-- The output folder is `EnvironmentOptions.sim_folder` (default `sim_1`) inside `out_folders`; the
-  post-processing script must open the same folder.
+- The output folder is `EnvironmentOptions.path_out` (default `sim_1`; a relative path is resolved
+  against the working directory when the options are created); the post-processing script must open the same
+  folder. `out_folders`/`sim_folder` are deprecated.
 - For kinetic species, a background is required even if only using perturbations;
   perturbations attach to distribution moments (via `maxwellians.*`), not directly to
   the species variable like field perturbations do.
@@ -160,5 +168,17 @@ Lists of what is available, with parameters, under https://struphy-hub.github.io
   equilibrium, so markers and background are Maxwellian in `v_perp` everywhere. Pass a number (or a
   callable of logical positions of shape `(3, N)`) only for a deliberately constant field strength, and
   then use the same value in both, otherwise the weights `f_init/s0` depend on `mu`.
+- Solver iterations are logged, not printed: run with `Simulation(..., logging_level=logging.DEBUG)` (or
+  `from struphy import set_logging_level; set_logging_level(logging.DEBUG)`) to see them. The propagators then log
+  per-step solver statistics (e.g. `Iterations for ShearAlfven: 14`) and the feectools solvers the residual of every
+  iteration; `set_logging_level(logging.DEBUG, feectools_level=logging.WARNING)` keeps only the per-step statistics.
+  A linear solve that does not converge logs a WARNING at any level. `SolverParameters` has no `info`/`verbose`.
+- A periodic direction (its entry in `DerhamOptions.bcs` is `None`) with spline degree `p >= 2` needs at
+  least `p + 1` elements (e.g. 4 for cubic splines): with `num_elements <= p` the projections are wrong and
+  `Derham` raises a `ValueError`. An ignorable direction uses 1 element of degree 1.
+- The sign of a species' charge is carried by its equation parameters (`epsilon`, `alpha`, `lam`), never by the
+  units, which are always positive. For electrons pass `charge_number=-1` (and `mass_number=1/1836`) and let the
+  equation parameters be computed. Overriding `epsilon` (where the model accepts it) changes only that parameter:
+  some models use the charge number in other terms too, and the mass number enters `alpha`, `kappa` and the units.
 - Keep `sim.run()` behind `if __name__ == "__main__":` to avoid starting a run on
   import. Post-processing scripts should open the saved output folder directly.

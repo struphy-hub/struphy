@@ -149,7 +149,7 @@ def mode_coefficients(
 
     representation : str | None
         Representation of the field (see :meth:`~struphy.Output.evaluate`); None for the default of
-        :meth:`~struphy.Output.evaluate`: ``"norm"`` for vector fields (components in the normalized basis, component 0
+        :meth:`~struphy.Output.evaluate`: ``"unit"`` for vector fields (components in the unit tangent basis, component 0
         is the physical radial component for circular cross-sections with ``sfl=False``), ``"0"`` for scalar fields.
 
     num_eta1, num_eta2, num_eta3 : int

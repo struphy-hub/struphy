@@ -252,7 +252,6 @@ class _Magnetization1form:
             pc=pc,
             tol=solver_params.tol,
             maxiter=solver_params.maxiter,
-            verbose=solver_params.verbose,
             recycle=True,
         )
         self._rhs = M1.codomain.zeros()

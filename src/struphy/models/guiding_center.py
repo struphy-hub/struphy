@@ -35,7 +35,7 @@ class GuidingCenter(StruphyModel):
     ## propagators
 
     class Propagators:
-        """Propagators of the guiding-center equation: ``push_bxe`` (E* x b and grad-B drifts) and ``push_parallel``
+        r"""Propagators of the guiding-center equation: ``push_bxe`` (E* x b and grad-B drifts) and ``push_parallel``
         (parallel streaming and mirror force).
 
         Parameters
@@ -49,7 +49,12 @@ class GuidingCenter(StruphyModel):
             applied elsewhere (default: None).
         """
 
-        def __init__(self, phi: FEECVariable = None, b_tilde: FEECVariable = None, e_field: FEECVariable = None):
+        def __init__(
+            self,
+            phi: FEECVariable = None,
+            b_tilde: FEECVariable = None,
+            e_field: FEECVariable = None,
+        ):
             self.push_bxe = PushGuidingCenterBxEstar(phi=phi, b_tilde=b_tilde, e_field=e_field)
             self.push_parallel = PushGuidingCenterParallel(phi=phi, b_tilde=b_tilde)
 

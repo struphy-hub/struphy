@@ -4,14 +4,13 @@ import logging
 from dataclasses import dataclass
 
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.schur_solver import SchurSolver
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable
-from struphy.pic.accumulation.filter import FilterParameters
+from struphy.pic.accumulation.filter import FilteredOperator, FilterParameters
 from struphy.pic.accumulation.kernels.cc_lin_mhd_5d_curlb import cc_lin_mhd_5d_curlb
 from struphy.pic.accumulation.kernels.cc_lin_mhd_5d_curlb_mf import cc_lin_mhd_5d_curlb_mf
 from struphy.pic.accumulation.kernels.marker_operator_rank1_dot import marker_operator_rank1_dot
@@ -243,9 +242,9 @@ class CurrentCoupling5DCurlb(Propagator):
             pc = pc_class(getattr(self.mass_ops, id_M))
 
         # magnetic equilibrium field (the field in the space of _b_form)
-        unit_b1 = self.projected_equil.unit_b1
-        curl_unit_b2 = self.projected_equil.curl_unit_b2
-        self._b_eq = getattr(self.projected_equil, "b" + self._b_form)
+        unit_b1 = self.projected_equil.tp.unit_b1
+        curl_unit_b2 = self.projected_equil.tp.curl_unit_b2
+        self._b_eq = getattr(self.projected_equil.tp, "b" + self._b_form)
 
         # scaling factor
         epsilon = self.variables.energetic_ions.species.equation_params.epsilon
@@ -342,6 +341,9 @@ class CurrentCoupling5DCurlb(Propagator):
             pushes_eta=False,
         )
 
+        if self._ACC.accfilter.params.use_filter == "fourier_in_tor":
+            self._A_particles = FilteredOperator(self._A_particles, self._ACC.accfilter)
+
         _BC = -1 / 4 * self._A_particles
 
         self._schur_solver = SchurSolver(
@@ -394,6 +396,9 @@ class CurrentCoupling5DCurlb(Propagator):
 
         _u.update_ghost_regions()
 
+        if self._ACC.accfilter.params.use_filter == "fourier_in_tor":
+            self._ACC.accfilter(_u)
+
         self._pusher(dt)
 
         # update u coefficients
@@ -403,8 +408,7 @@ class CurrentCoupling5DCurlb(Propagator):
         if self.variables.energetic_ions.species.weights_params.control_variate:
             self.variables.energetic_ions.particles.update_weights()
 
-        if self.options.solver_params.info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for CurrentCoupling5DCurlb: {info['success']}")
-            logger.info(f"Iterations for CurrentCoupling5DCurlb: {info['niter']}")
-            logger.info(f"Maxdiff up for CurrentCoupling5DCurlb: {diffs['u']}")
-            logger.info("")
+        logger.debug(f"Status     for CurrentCoupling5DCurlb: {info['success']}")
+        logger.debug(f"Iterations for CurrentCoupling5DCurlb: {info['niter']}")
+        logger.debug(f"Maxdiff up for CurrentCoupling5DCurlb: {diffs['u']}")
+        logger.debug("")
