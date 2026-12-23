@@ -94,6 +94,7 @@ doc = [
     "sphinxcontrib-napoleon",
     "sphinx-copybutton",
     "sphinxcontrib-bibtex",
+    "sphinxcontrib-katex",
     "sphinx-collections",
     "pydata-sphinx-theme",
     "nbsphinx",

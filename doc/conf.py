@@ -11,7 +11,11 @@
 # documentation root, use os.path.abspath to make it absolute, like shown here.
 
 import os
+import shutil
 import sys
+
+import docutils.nodes
+import sphinxcontrib.katex
 
 with open("../src/struphy/console/main.py") as f:
     exec(f.read())
@@ -39,7 +43,7 @@ extensions = [
     "sphinx.ext.autosummary",
     "sphinx.ext.napoleon",
     "sphinx.ext.coverage",
-    "sphinx.ext.mathjax",
+    "sphinxcontrib.katex",
     "sphinx.ext.viewcode",
     "nbsphinx",
     "sphinx.ext.inheritance_diagram",
@@ -49,6 +53,39 @@ extensions = [
     "sphinx_copybutton",
     "sphinxcontrib.bibtex",
 ]
+
+# Math with KaTeX, rendered to HTML at build time (needs Node.js, `node` on PATH; KaTeX itself ships with
+# sphinxcontrib-katex). The browser then only loads the KaTeX CSS and fonts: pages with many formulas (e.g.
+# models-all.html, ~1300 math blocks) appear at once, without client-side typesetting (MathJax took ~15 s there).
+# Without node (e.g. local builds), KaTeX renders the math in the browser instead; that fallback is only good
+# for a quick look (`:nowrap:` and MyST amsmath blocks then show as raw TeX). Formulas KaTeX can't parse are
+# reported as warnings at the end of the build (_warn_katex_errors). With prerendering, don't build with
+# `sphinx-build -j N`: the forked workers would share one KaTeX server connection.
+katex_prerender = shutil.which("node") is not None
+if not katex_prerender:
+    print("conf.py: node not found, KaTeX renders the math in the browser (katex_prerender = False)")
+
+_katex_get_latex = sphinxcontrib.katex.get_latex
+
+
+def _katex_get_latex_aligned(node):
+    r"""Wrap display math like sphinx.ext.mathjax does, which sphinxcontrib-katex doesn't.
+
+    Blank-line separated parts of a ``.. math::`` block go on separate lines (``aligned``), and parts
+    containing ``\\`` into ``split``. Without this, KaTeX puts the parts side by side.
+    """
+    latex = _katex_get_latex(node)
+    if not isinstance(node, docutils.nodes.math_block) or node.get("nowrap", node.get("no-wrap", False)):
+        return latex
+    parts = [part for part in latex.split("\n\n") if part.strip()]
+    parts = [r"\begin{split}" + part + r"\end{split}" if r"\\" in part else part for part in parts]
+    if len(parts) > 1:
+        return r"\begin{aligned}" + r"\\".join(parts) + r"\end{aligned}"
+    return parts[0] if parts else latex
+
+
+# html_visit_displaymath of sphinxcontrib-katex looks up get_latex at call time
+sphinxcontrib.katex.get_latex = _katex_get_latex_aligned
 
 # Bibliography (sphinxcontrib-bibtex): all references in doc/references.bib. Pages cite with :footcite:p:`key`
 # (or :footcite:t:`key`) and list their references at the end with ".. footbibliography::".
@@ -230,5 +267,42 @@ def _append_propagator_links(app, what, name, obj, options, lines):
     lines += [""] + links.splitlines() + [""]
 
 
+def _warn_katex_errors(app, exception):
+    """Warn about formulas KaTeX could not render.
+
+    With katex_prerender, sphinxcontrib-katex renders with throwOnError=False: a formula KaTeX can't parse
+    shows up as red TeX source in the page, without any build warning.
+    """
+    if exception is not None or not katex_prerender or app.builder.format != "html":
+        return
+    import html
+    import re
+    from pathlib import Path
+
+    from sphinx.util import logging
+
+    logger = logging.getLogger(__name__)
+    # parse errors: the whole formula becomes <span class="katex-error" title="message">source</span>
+    parse_error = re.compile(r'<span class="katex-error" title="([^"]*)"[^>]*>(.*?)</span>', re.S)
+    # unknown commands: the formula is rendered, with the command as red text (errorColor #cc0000)
+    math_ml = re.compile(r"<math\b.*?</math>", re.S)
+    unknown_cmd = re.compile(r'<mstyle mathcolor="#cc0000"><mtext>(\\[^<]*)</mtext></mstyle>')
+    tex_source = re.compile(r'<annotation encoding="application/x-tex">(.*?)</annotation>', re.S)
+    for page in sorted(Path(app.outdir).rglob("*.html")):
+        text = page.read_text(encoding="utf-8", errors="ignore")
+        if "#cc0000" not in text:
+            continue
+        name = page.relative_to(app.outdir)
+        for message, tex in parse_error.findall(text):
+            logger.warning("KaTeX error in %s: %s | %s", name, html.unescape(message), html.unescape(tex)[:200])
+        for block in math_ml.findall(text):
+            commands = unknown_cmd.findall(block)
+            if commands:
+                source = tex_source.search(block)
+                tex = html.unescape(source.group(1)).strip() if source else ""
+                logger.warning("KaTeX unknown command %s in %s | %s", ", ".join(commands), name, tex[:200])
+
+
 def setup(app):
     app.connect("autodoc-process-docstring", _append_propagator_links)
+    app.connect("build-finished", _warn_katex_errors)
