@@ -69,7 +69,7 @@ CUDA kernels can be added one by one. If the code runs on the GPU and needs a ke
 | `src/struphy/utils/cuda_arguments.py` | `CUDA_STRUCTS`, `CUDA_OPTIONS`, `write_pusher_header()`, `write_local_projectors_header()` and `write_spline_header()` |
 | `src/struphy/kernel_arguments/pusher_args.cuh`, `local_projectors_args.cuh`, `spline_args.cuh` | the C structs `MarkerArgs`, `DerhamArgs`, `DomainArgs`, `LocalProjectorsArgs` and `SplineArgs`, generated from the CUDA classes, using cunumpy array views |
 | `src/struphy/geometry/base.py`, `src/struphy/pic/base.py`, `src/struphy/feec/psydac_derham.py` | `Domain.args_domain`, `Particles.args_markers` and `Derham.args_derham` are the pyccel class on NumPy and the CUDA class on CuPy, chosen once at construction; every kernel call goes through a `Kernel` |
-| `src/struphy/*/kernels/` (`pic/pushing`, `pic/accumulation`, `pic/diagnostics`, `pic/sph`, `bsplines`, `geometry`, `feec`, `feec/local_projectors`) | every kernel called from Python with argument objects, one folder each: 44 pusher/evaluation (incl. `reflect`), 16 accumulation, 10 marker diagnostics, 2 SPH evaluation, 4 spline evaluation, 4 geometry, 1 FEEC utility, 16 FEEC assembly (#411) and 8 local projector kernels. Each folder's `__init__.py` declares its `Kernel`; the code imports it (`from struphy.geometry.kernels.kernel_evaluate import kernel_evaluate`). All of them have CUDA versions, with parity cases in `pic/tests/cuda_parity_cases.py` |
+| `src/struphy/*/kernels/` (`pic/pushing`, `pic/accumulation`, `pic/diagnostics`, `pic/sph`, `bsplines`, `geometry`, `feec`, `feec/local_projectors`) | every kernel called from Python with argument objects, one folder each: 63 pusher/evaluation (incl. `reflect`), 43 accumulation, 11 marker diagnostics, 3 SPH evaluation, 8 box-sorting and other `pic`, 13 spline, 5 geometry, 21 FEEC, 12 local projector, 4 linear algebra (`linear_algebra`) and 1 orbit (`post_processing/orbits`) kernels. Each folder's `__init__.py` declares its `Kernel`; the code imports it (`from struphy.geometry.kernels.kernel_evaluate import kernel_evaluate`). All of them have CUDA versions, with parity cases in `pic/tests/cuda_parity_cases.py` |
 | `src/struphy/geometry/evaluation_kernels.cuh`, `transform_kernels.cuh`, `spline_mappings_kernels.cuh`, `geometry/domains/<name>/<name>_cuda.cuh` | device versions of the mapping helpers for every mapping: `f`/`df` per analytic domain (`kind_map` 10–12, 20–22, 30–32, PR 18) and the spline mappings `spline_3d`, `spline_2d_straight`, `spline_2d_torus` (`kind_map` 0–2, PR 19), the `kind_map` switch, `det_df`, `df_inv`, `g`, `g_inv`, `select_metric_coeff`, `pull`, `push`, `tran` |
 | `src/struphy/pic/tests/test_cuda_parity.py`, `test_cuda_emulation.py` | parity of every CUDA kernel with pyccel on the cases of `pic/tests/cuda_parity_cases.py` (`PARITY_CASES`): on a GPU (`assert_kernels_agree`), and without one by CPU emulation |
 | `src/struphy/pic/tests/test_kernel_backends.py` | the generated-header tests, the check that each CUDA class mirrors its pyccel class, signature check of all kernels, owner class selection, and (on a GPU) struct layout and copy/pickle checks |
@@ -960,7 +960,7 @@ Step 4 of the [porting order](#porting-order): the 17 kernels that the two model
 
 ## Remaining kernels (every entry kernel ported)
 
-Stack of branches `cuda-ports-01-diagnostics` ... `cuda-ports-12-device-helpers`: every entry kernel has a hand-written
+Stack of branches `cuda-ports-01-diagnostics` ... `cuda-ports-13-new-kernels`: every entry kernel has a hand-written
 CUDA version, including the array kernels that still lived in shared modules and were moved into their own folders.
 The CPU emulation of all of them agrees with the compiled pyccel kernels on the parity cases; they have not run on a GPU
 yet. The device helpers that no CUDA kernel calls yet are ported too (see
@@ -1192,3 +1192,16 @@ Branch `cuda-ports-12-device-helpers`.
 - Tests: `test_all_fillers`, `test_matrix4_helpers` and `test_unflatten_index` in `test_device_helpers.py` (GPU), and the
   same cases by CPU emulation in `test_cuda_emulation.py`. The fillers are compiled once, in a wrapper kernel that calls
   them by number.
+
+### Pullback, implicit parallel and SPH position kernels in CUDA
+
+Branch `cuda-ports-13-new-kernels`: the kernels added to `devel` while the stack was open.
+
+- `gc_current_0form`, `push_gc_pullback`, `push_gc_em_pullback_stage`, `push_gc_parallel_implicit` and
+  `dk_parallel_implicit` run one thread per marker, with the arguments, order and arithmetic of pyccel. The pushers write
+  only their own marker; `dk_parallel_implicit` stores `c` and the mid-point in the rows of its own marker (mode 0) and
+  adds to its two vectors atomically.
+- `sph_physical_positions` runs one thread per column of the marker array (`_n_threads` in its `__init__.py`), since the
+  ghost particles need their position too. The loop body is `sph_eval_kernels::physical_positions`.
+- The propagators pass Python floats and device Butcher arrays (`DriftKineticPullbackRK4`,
+  `DriftKineticParallelImplicit`, `MarkerParallelShift`).

@@ -1,4 +1,5 @@
 #pragma once
+#include "struphy/geometry/evaluation_kernels.cuh"
 #include "struphy/kernel_arguments/pusher_args.cuh"
 #include "struphy/pic/sph_radial_kernels.cuh"
 /** Device versions of the single-point SPH evaluations in struphy.pic.sph_eval_kernels. */
@@ -20,6 +21,67 @@ __device__ inline double distance(double x, double y, bool periodic) {
         }
     }
     return d;
+}
+
+/**
+ * Map a logical coordinate of a mirrored ghost particle back into the unit interval, as in sph_eval_kernels.fold.
+ *
+ * @param eta Logical coordinate, in (-1, 2).
+ * @return -eta if eta < 0, 2 - eta if eta > 1, else eta.
+ */
+__device__ inline double fold(double eta) {
+    if (eta < 0.0) return -eta;
+    if (eta > 1.0) return 2.0 - eta;
+    return eta;
+}
+
+/**
+ * Clamp a logical coordinate to the unit interval, as in sph_eval_kernels.clamp.
+ *
+ * @param eta Logical coordinate.
+ * @return eta restricted to [0, 1].
+ */
+__device__ inline double clamp(double eta) {
+    if (eta < 0.0) return 0.0;
+    if (eta > 1.0) return 1.0;
+    return eta;
+}
+
+/**
+ * Store the physical position of one marker (or ghost particle), as one iteration of the loop in
+ * sph_eval_kernels.physical_positions. A mirrored ghost particle outside of the unit cube gets the first-order
+ * extrapolation F(eta_f) + DF(eta_w) (eta - eta_f) from the folded position eta_f and the wall position eta_w.
+ *
+ * @param p Marker of the thread; pyccel loops over all markers.
+ * @param args_markers Marker buffer (n_cols x n_markers, one column per marker); rows x_idx to x_idx + 2 are written.
+ * @param args_domain Mapping arguments; every spline and analytic mapping.
+ * @param holes Hole mask; holes are skipped.
+ * @param x_idx First of the three marker rows for the physical position.
+ */
+__device__ inline void physical_positions(long long p, const MarkerArgs& args_markers, const DomainArgs& args_domain,
+                                          const Array1D<bool>& holes, int x_idx) {
+    const Array2D<double>& markers = args_markers.markers;
+    double eta[3], eta_f[3], eta_w[3], x_f[3], dfm[9];
+
+    if (holes(p)) return;
+    bool mirrored = false;
+    for (int i = 0; i < 3; ++i) {
+        eta[i] = markers(i, p);
+        eta_f[i] = fold(eta[i]);
+        eta_w[i] = clamp(eta[i]);
+        if (eta[i] < 0.0 || eta[i] > 1.0) mirrored = true;
+    }
+
+    evaluation_kernels::f(eta_f[0], eta_f[1], eta_f[2], args_domain, x_f);
+    if (mirrored) {
+        evaluation_kernels::df(eta_w[0], eta_w[1], eta_w[2], args_domain, dfm);
+        for (int i = 0; i < 3; ++i) {
+            markers(x_idx + i, p) = x_f[i];
+            for (int k = 0; k < 3; ++k) markers(x_idx + i, p) += dfm[3 * i + k] * (eta[k] - eta_f[k]);
+        }
+    } else {
+        for (int i = 0; i < 3; ++i) markers(x_idx + i, p) = x_f[i];
+    }
 }
 
 /**

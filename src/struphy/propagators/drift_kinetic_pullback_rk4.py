@@ -470,7 +470,7 @@ class DriftKineticPullbackRK4(Propagator):
         for var, eps in zip(species, self._eps_s):
             args_kernel = (
                 derham.args_derham,
-                eps,
+                float(eps),
                 tp.b2[0]._data,
                 tp.b2[1]._data,
                 tp.b2[2]._data,
@@ -496,9 +496,9 @@ class DriftKineticPullbackRK4(Propagator):
                 self._grad_a_h_tp[1]._data,
                 self._grad_a_h_tp[2]._data,
                 self._dt_a_s_tp._data,
-                butcher.a_stage,
-                butcher.b,
-                butcher.c,
+                xp.asarray(butcher.a_stage),
+                xp.asarray(butcher.b),
+                xp.asarray(butcher.c),
             )
             self._pushers.append(
                 Pusher(

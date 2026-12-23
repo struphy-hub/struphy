@@ -1,4 +1,5 @@
-"""The kernel of this folder: pyccel in ``<name>_kernels.py``, CUDA in ``<name>_cuda.cu`` once ported."""
+"""The kernel of this folder: pyccel in ``dk_parallel_implicit_kernels.py``,
+CUDA in ``dk_parallel_implicit_cuda.cu``."""
 
 from cunumpy.kernels import Kernel
 
