@@ -10,6 +10,7 @@ from line_profiler import profile
 from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.models.variables import FEECVariable, PICVariable
 from struphy.ode.utils import ButcherTableau
+from struphy.pic.accumulation.filter import AccumFilter, FilterParameters
 from struphy.pic.pushing.kernel_setup import KernelSetup
 from struphy.pic.pushing.kernels.bstar_parallel_3form import bstar_parallel_3form
 from struphy.pic.pushing.kernels.driftkinetic_hamiltonian import driftkinetic_hamiltonian
@@ -147,6 +148,10 @@ class PushGuidingCenterBxEstar(Propagator):
 
         mpi_sort : LiteralOptions.OptsMPIsort, default="each"
             MPI sorting policy for particle exchange.
+
+        filter_params : FilterParameters, default=None
+            With ``use_filter="fourier_in_tor"``, the Fourier filter applied to the parallel magnetic perturbation
+            (the filter of the energetic-ion deposits, for energy conservation); defaults to ``FilterParameters()``.
         """
 
         # specific literals
@@ -163,6 +168,7 @@ class PushGuidingCenterBxEstar(Propagator):
         maxiter: int = 20
         tol: float = 1e-7
         mpi_sort: LiteralOptions.OptsMPIsort = "each"
+        filter_params: FilterParameters = None
 
         def __post_init__(self):
             # checks
@@ -172,6 +178,9 @@ class PushGuidingCenterBxEstar(Propagator):
             # defaults
             if self.algo == "explicit" and self.butcher is None:
                 self.butcher = ButcherTableau()
+
+            if self.filter_params is None:
+                self.filter_params = FilterParameters()
 
     @property
     def options(self) -> Options:
@@ -190,11 +199,15 @@ class PushGuidingCenterBxEstar(Propagator):
         # scaling factor: a Python float (a 0-d array on CuPy, which a CUDA double parameter rejects)
         self._epsilon = float(self.variables.ions.species.equation_params.epsilon)
 
+        self._b_par_filter = None
+        if self.options.filter_params.use_filter == "fourier_in_tor":
+            self._b_par_filter = AccumFilter(self.options.filter_params, self.derham, "H1")
+
         # magnetic equilibrium field
-        unit_b1 = self.projected_equil.unit_b1
-        self._gradB1 = self.projected_equil.gradB1
-        self._absB0 = self.projected_equil.absB0
-        curl_unit_b_dot_b0 = self.projected_equil.curl_unit_b_dot_b0
+        unit_b1 = self.projected_equil.tp.unit_b1
+        self._gradB1 = self.projected_equil.tp.gradB1
+        self._absB0 = self.projected_equil.tp.absB0
+        curl_unit_b_dot_b0 = self.projected_equil.tp.curl_unit_b_dot_b0
 
         # the kernels need tensor-product coefficients: transposed extraction operators
         # PolarVector --> Stencil-/BlockVector (identity maps in case of no polar splines)
@@ -520,6 +533,8 @@ class PushGuidingCenterBxEstar(Propagator):
     def _update_b_tilde(self):
         """Parallel magnetic perturbation and its gradient (plus equilibrium) in the tensor-product spaces."""
         B_dot_b_pol = self._PB.dot(self.b_tilde.spline.vector, out=self._B_dot_b_pol)
+        if self._b_par_filter is not None:
+            self._b_par_filter(B_dot_b_pol)
         B_dot_b = self._E0T.dot(B_dot_b_pol, out=self._B_dot_b)
         B_dot_b.update_ghost_regions()
 
@@ -549,9 +564,16 @@ class PushGuidingCenterBxEstar(Propagator):
         if self.b_tilde is not None:
             self._update_b_tilde()
 
+        particles = self.variables.ions.particles
+        if particles.energy_budget:
+            particles.budget_begin_push(self._B_dot_b_pol if self.b_tilde is not None else None)
+
         # call pusher
         self._pusher(dt)
 
         # update_weights
         if self.variables.ions.species.weights_params.control_variate:
-            self.variables.ions.particles.update_weights()
+            particles.update_weights()
+
+        if particles.energy_budget:
+            particles.budget_count_refilled()

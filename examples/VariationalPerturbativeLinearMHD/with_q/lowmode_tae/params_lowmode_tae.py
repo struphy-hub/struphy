@@ -76,18 +76,18 @@ import logging
 from pathlib import Path
 
 # Command line options
-# `--out-folder` and `--sim-folder` set the output folder; `--num-elements` the grid.
+# `--path-out` sets the output folder; `--num-elements` the grid.
 # `--a1` the radius of the hole around the magnetic axis (default 0.01).
 # `--test-run` selects a small grid and a short run (three saved time steps) for the tests (test_examples.py).
 # Unknown flags are ignored so that a driver can forward other parameters as well.
 # no -h here when imported by another script, which has its own help
 parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
-    "--out-folder",
-    default=str(Path(__file__).resolve().parent),
-    help="Folder in which the output folder is created (default: beside this file).",
+    "--path-out",
+    default=str(Path(__file__).resolve().parent / "sim_data"),
+    help="Output folder of the run (default: sim_data beside this file; a relative path is "
+    "relative to the current directory).",
 )
-parser.add_argument("--sim-folder", default="sim_data", help="Name of the output folder.")
 parser.add_argument("--num-elements", type=int, nargs=3, default=[16, 16, 8], help="Number of elements per direction.")
 parser.add_argument(
     "--no-div-free",
@@ -202,7 +202,7 @@ model.mhd.sqrt_p.save_data = True
 # --------------------------
 
 # Environment options
-env = EnvironmentOptions(out_folders=args.out_folder, save_step=4, sim_folder=args.sim_folder)
+env = EnvironmentOptions(path_out=args.path_out, save_step=4)
 
 # Time stepping
 dt = 0.5
@@ -246,10 +246,10 @@ sim = Simulation(
 # ------------------
 # Propagator options
 # ------------------
-# linear=True needs the "linear_q" variants of the variational propagators, and "linear" for the Alfven step
-# (checked by the model)
+# with linear=True the model sets the "linear_q" variants of the variational propagators, and "linear" for the
+# Alfven step
 
-model.propagators.variat_dens.options = model.propagators.variat_dens.Options(model="linear_q", gamma=gamma)
+model.propagators.variat_dens.options = model.propagators.variat_dens.Options(gamma=gamma)
 if args.crank_nicolson:
     # one linear solve per substep, energy conserving (midpoint or frozen weights of the second-order terms)
     solver_params = SolverParameters(tol=args.tol)
@@ -260,16 +260,12 @@ if args.crank_nicolson:
         relative_tol=not args.abs_tol,
     )
     model.propagators.variat_lin_sound.options = model.propagators.variat_lin_sound.Options(
-        model="linear_q", gamma=gamma, weights="frozen", solver_params=solver_params, relative_tol=not args.abs_tol
+        gamma=gamma, weights="frozen", solver_params=solver_params, relative_tol=not args.abs_tol
     )
 else:
     # implicit_weights=False: first order in time, as the p model and LinearMHD (Lie-Trotter splitting)
-    model.propagators.variat_alfven.options = model.propagators.variat_alfven.Options(
-        model="linear", implicit_weights=False
-    )
-    model.propagators.variat_sound.options = model.propagators.variat_sound.Options(
-        model="linear_q", gamma=gamma, implicit_weights=False
-    )
+    model.propagators.variat_alfven.options = model.propagators.variat_alfven.Options(implicit_weights=False)
+    model.propagators.variat_sound.options = model.propagators.variat_sound.Options(gamma=gamma, implicit_weights=False)
 
 # ------------------
 # Initial conditions

@@ -11,6 +11,8 @@ from struphy.models.species import (
 from struphy.models.variables import FEECVariable
 from struphy.pic.accumulation.kernels.gc_density_0form import gc_density_0form
 from struphy.pic.accumulation.particles_to_grid import ParticlesToGrid
+from struphy.propagators.drift_kinetic_parallel_implicit import DriftKineticParallelImplicit
+from struphy.propagators.drift_kinetic_pullback_rk4 import DriftKineticPullbackRK4
 from struphy.propagators.gyrokinetic_poisson_solve import GyrokineticPoissonSolve
 
 
@@ -36,7 +38,22 @@ class DriftKineticElectrostaticAdiabatic(GuidingCenter):
     epsilon : float, optional
         Normalized inverse cyclotron frequency: :math:`1 / (\hat{\Omega}_\mathrm{c} \hat{t})`.
         If ``None``, computed from ``base_units`` and the charge/mass numbers.
+    alpha : float, optional
+        Not used.
+    use_diagnostic_poisson : bool
+        Store the right-hand side of the quasi-neutrality solve in a diagnostic variable (only with
+        ``time_stepping="frozen"``).
+    time_stepping : {"frozen", "split", "rk4"}
+        Time discretization (default: ``"frozen"``). ``"frozen"``: the pushers with the potential frozen between
+        quasi-neutrality solves (Lie-Trotter or Strang splitting), with the options of ``gc_poisson`` (e.g. the
+        flux-surface average of ``which_geometry``). ``"split"``: energy-conserving Poisson splitting, the
+        :math:`E \times B` and magnetic drifts with the potential and the parallel motion coupled implicitly to the
+        quasi-neutrality equation (implicit mid-point rule). ``"rk4"``: one propagator, explicit Runge-Kutta for the
+        markers with the quasi-neutrality equation solved at every stage. ``"split"`` and ``"rk4"`` use the adiabatic
+        response to all modes (no flux-surface average, ``which_geometry=None``), as for a slab.
     """
+
+    OptsTimeStepping = ("frozen", "split", "rk4")
 
     ## additional species
 
@@ -70,6 +87,9 @@ class DriftKineticElectrostaticAdiabatic(GuidingCenter):
             Charge number of the ions.
         diagnostic : FEECVariable, optional
             Variable for the charge density of the diagnostic Poisson solve.
+        time_stepping : {"frozen", "split", "rk4"}
+            Time discretization, see the model. ``"split"``: ``push_bxe`` and ``parallel`` (the parallel motion coupled
+            implicitly to the quasi-neutrality equation); ``"rk4"``: the single propagator ``rk4``.
         **kwargs
             Passed to :class:`GuidingCenter.Propagators <struphy.models.GuidingCenter.Propagators>`.
         """
@@ -86,10 +106,28 @@ class DriftKineticElectrostaticAdiabatic(GuidingCenter):
             epsilon: float = 1.0,
             Z: int = 1,
             diagnostic: FEECVariable | None = None,
+            time_stepping: str = "frozen",
             **kwargs,
         ):
+            # split and rk4: the implicit parallel step or Runge-Kutta, with the adiabatic electrons in the operator
+            es = {
+                "rho": None if rho is None else [rho],
+                "rho_coeffs": [1.0],
+                "epsilon": epsilon,
+                "Z": Z,
+                "adiabatic_electrons": True,
+            }
+            if time_stepping == "rk4":
+                self.rk4 = DriftKineticPullbackRK4(**es)
+                self.splitting_order = ("rk4",)
+                return
             # the pushers of GuidingCenter with the electric field -grad phi in E*
             super().__init__(phi=phi, **kwargs)
+            if time_stepping == "split":
+                del self.push_parallel
+                self.parallel = DriftKineticParallelImplicit(**es)
+                self.splitting_order = ("push_bxe", "parallel")
+                return
             self.gc_poisson = GyrokineticPoissonSolve(rho=rho, epsilon=epsilon, Z=Z, diagnostic=diagnostic)
 
     # propagators renamed to the names of GuidingCenter (old name -> new name), for the options in old run metadata
@@ -110,8 +148,15 @@ class DriftKineticElectrostaticAdiabatic(GuidingCenter):
         epsilon: float = None,
         alpha: float = None,
         use_diagnostic_poisson: bool = False,
+        time_stepping: str = "frozen",
     ):
         # 0. store input parameters
+        assert time_stepping in self.OptsTimeStepping, (
+            f"time_stepping must be one of {self.OptsTimeStepping}, got {time_stepping!r}."
+        )
+        assert not use_diagnostic_poisson or time_stepping == "frozen", (
+            'use_diagnostic_poisson needs time_stepping="frozen".'
+        )
         self._store_params(locals())
 
         # 1.-5. see GuidingCenter
@@ -139,12 +184,38 @@ class DriftKineticElectrostaticAdiabatic(GuidingCenter):
             "epsilon": self.kinetic_ions.equation_params.epsilon,
             "Z": self.kinetic_ions.charge_number,
             "diagnostic": diagnostic,
+            "time_stepping": self.time_stepping,
         }
+
+    @property
+    def time_stepping(self) -> str:
+        """Time discretization, ``"frozen"``, ``"split"`` or ``"rk4"``."""
+        return self.params["time_stepping"]
+
+    @property
+    def poisson(self) -> GyrokineticPoissonSolve:
+        """The quasi-neutrality solve of the time discretization."""
+        props = self.propagators
+        if self.time_stepping == "rk4":
+            return props.rk4.poisson
+        if self.time_stepping == "split":
+            return props.parallel.poisson
+        return props.gc_poisson
 
     def _link_propagator_variables(self):
         """:meta private:"""
-        super()._link_propagator_variables()
-        self.propagators.gc_poisson.variables.phi = self.em_fields.phi
+        props = self.propagators
+        if self.time_stepping == "rk4":
+            props.rk4.variables.ions = self.kinetic_ions.var
+            props.rk4.variables.phi = self.em_fields.phi
+            return
+        props.push_bxe.variables.ions = self.kinetic_ions.var
+        if self.time_stepping == "split":
+            props.parallel.variables.ions = self.kinetic_ions.var
+            props.parallel.variables.phi = self.em_fields.phi
+            return
+        props.push_parallel.variables.ions = self.kinetic_ions.var
+        props.gc_poisson.variables.phi = self.em_fields.phi
 
     def _create_scalars(self):
         """:meta private:"""
@@ -169,7 +240,7 @@ class DriftKineticElectrostaticAdiabatic(GuidingCenter):
         """
         self._tmp3 = xp.empty(1, dtype=float)
 
-        self.propagators.gc_poisson(1.0)
+        self.poisson(1.0)
 
         # allocate temporary tabs for scalars computation
         derham = self.em_fields.phi.spline.derham
@@ -183,8 +254,9 @@ class DriftKineticElectrostaticAdiabatic(GuidingCenter):
 
     def _compute_en_phi(self):
         # 1/2 phi^T (1/(Z eps^2) M0ad_withT (I - A) + G^T M1gyro G) phi with the operator of the quasi-neutrality
-        # solve: the electrons don't respond to the averaged potential <phi>, so it has no adiabatic energy
-        return 0.5 * self.propagators.gc_poisson.quadratic_form(self.em_fields.phi.spline.vector)
+        # solve: the electrons don't respond to the averaged potential <phi>, so it has no adiabatic energy (A = 0,
+        # no average, for time_stepping "split" and "rk4" and for which_geometry=None)
+        return 0.5 * self.poisson.quadratic_form(self.em_fields.phi.spline.vector)
 
     def _compute_phi_integral_ITGtest(self):
         phi = self.em_fields.phi.spline.vector
@@ -272,8 +344,34 @@ class DriftKineticElectrostaticAdiabatic(GuidingCenter):
         freshly solved potential; the two bxe(dt/2) at a step boundary act as one bxe(dt) with the potential solved
         before it. With Lie-Trotter splitting the parallel push uses a fresh potential and the E* x b push the one of
         the previous step. Since a time step ends with a push, the saved potential and ``en_phi`` belong to the marker
-        positions before that last push."""
-        return cls.propagators_doc()
+        positions before that last push. This is ``time_stepping="frozen"`` (default).
+
+        ``time_stepping="split"``: energy-conserving Poisson splitting, ``push_bxe`` (with the potential) and
+        ``parallel``, the parallel motion coupled implicitly to the quasi-neutrality equation (implicit mid-point
+        rule). ``time_stepping="rk4"``: a single propagator, explicit Runge-Kutta for the markers with the
+        quasi-neutrality equation solved at every stage. Both have the adiabatic response to all modes (no
+        flux-surface average)."""
+        doc = cls.propagators_doc()
+        for ts in ("split", "rk4"):
+            doc += f'**With** ``time_stepping="{ts}"``:\n\n'
+            split = cls.propagators_in_splitting_order(time_stepping=ts)
+            for n, (name, prop) in enumerate(split.items(), start=1):
+                prop_cls = type(prop)
+                doc += f"**{n}. {name}** (:class:`~{prop_cls.__module__}.{prop_cls.__name__}`):\n\n"
+                doc += f"{prop_cls.__doc__}\n\n"
+        return doc
+
+    @classmethod
+    def propagators_links(cls, **kwargs) -> str:
+        """Numbered reST lists of the propagators of the three time discretizations (listed by the Sphinx docs below
+        :meth:`doc_discretization`), or of the one selected by ``kwargs``."""
+        if kwargs:
+            return super().propagators_links(**kwargs)
+        return "\n\n".join(
+            f'``time_stepping="{ts}"``{" (default)" if ts == "frozen" else ""}:\n\n'
+            + super(DriftKineticElectrostaticAdiabatic, cls).propagators_links(time_stepping=ts)
+            for ts in cls.OptsTimeStepping
+        )
 
     @classmethod
     def doc_long_description(cls):

@@ -63,13 +63,19 @@ def pytest_runtest_makereport(item, call):
 
 @pytest.fixture
 def mpi_out_folder(request) -> str:
-    """Output folder of one test, the same on all MPI ranks (use it as ``EnvironmentOptions(out_folders=...)``).
+    """Output folder of one test, the same on all MPI ranks (use it as ``EnvironmentOptions(path_out=...)``,
+    directly or joined with a run name).
 
     Rank 0 creates a new folder ``struphy-test-<name>-<random>`` in ``$STRUPHY_TEST_TMPDIR`` (default: the system
     temporary directory; on clusters with node-local /tmp, set it to a shared file system) and broadcasts its path.
     After the test the folder is removed unless the test failed on some rank; otherwise it is kept and its path is
     reported as a warning. Unlike the current working directory, the folder is unique per test, so tests cannot overwrite each
     other's output.
+
+    The teardown is collective (all ranks wait for each other there), so tests using this fixture need no
+    ``Barrier()`` at the end. Don't call one (or another collective) after checks done on rank 0 only: if such a check
+    fails, rank 0 skips it and enters the teardown while the other ranks wait in it, and the run hangs instead of
+    failing.
     """
     comm = MPI.COMM_WORLD
     parallel = comm.Get_size() > 1

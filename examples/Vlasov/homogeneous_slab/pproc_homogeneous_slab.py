@@ -1,8 +1,8 @@
 """Post-process the Vlasov homogeneous_slab benchmark.
 
-Run as ``python pproc_homogeneous_slab.py [sim_folder] [flags of params_homogeneous_slab.py]``; the flags must be
+Run as ``python pproc_homogeneous_slab.py [path_out] [flags of params_homogeneous_slab.py]``; the flags must be
 those of the run. Writes the scope-profiler HTML report and a summary of the cost per step and marker into
-``<sim_folder>/results``, where the profiling packaging picks them up and uploads them with the run.
+``<path_out>/results``, where the profiling packaging picks them up and uploads them with the run.
 ``submit_homogeneous_slab_cpu_vs_gpu.py`` and ``submit_homogeneous_slab_gpu_scaling.py`` call this script after each
 simulation.
 """

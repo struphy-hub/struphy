@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.io.options import LiteralOptions, OptionsBase
@@ -147,7 +146,6 @@ class BackgroundCurrent(Propagator):
 
     @profile
     def allocate(self):
-        self._info = self.options.solver_params.info
 
         if self.b_field.space == "Hcurl":
             self._MJ = self.mass_ops.M21J
@@ -167,7 +165,6 @@ class BackgroundCurrent(Propagator):
             pc=pc,
             tol=self.options.solver_params.tol,
             maxiter=self.options.solver_params.maxiter,
-            verbose=self.options.solver_params.verbose,
         )
 
         # only allocate the private default; a shared b_field is allocated (with initial conditions) by the model
@@ -192,9 +189,8 @@ class BackgroundCurrent(Propagator):
 
         diffs = self.update_feec_variables(u=un1)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            info = self._M2n_inv.get_info()
-            logger.info(f"Status     for BackgroundCurrent: {info['success']}")
-            logger.info(f"Iterations for BackgroundCurrent: {info['niter']}")
-            logger.info(f"Maxdiff u2 for BackgroundCurrent: {diffs['u']}")
-            logger.info("")
+        info = self._M2n_inv.get_info()
+        logger.debug(f"Status     for BackgroundCurrent: {info['success']}")
+        logger.debug(f"Iterations for BackgroundCurrent: {info['niter']}")
+        logger.debug(f"Maxdiff u2 for BackgroundCurrent: {diffs['u']}")
+        logger.debug("")

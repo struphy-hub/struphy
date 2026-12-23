@@ -27,7 +27,7 @@ VARIANTS = {
         "poisson_cube_strong_scaling",
         "Poisson on 3D cube strong scaling test, no preconditioner",
         "Strong scaling of the Poisson model with manufactured solution on a 3D cube (Cuboid), solved with unpreconditioned CG.",
-        [],
+        ["--precond", "None"],
     ),
     "multigrid": (
         "poisson_cube_strong_scaling_multigrid",

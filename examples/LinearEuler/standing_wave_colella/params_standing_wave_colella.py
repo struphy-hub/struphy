@@ -43,17 +43,17 @@ import logging
 from pathlib import Path
 
 # Command line options
-# `--out-folder` and `--sim-folder` set the output folder; `--num-elements` the grid.
+# `--path-out` sets the output folder; `--num-elements` the grid.
 # `--test-run` selects a small grid and a short run (three saved time steps) for the tests (test_examples.py).
 # Unknown flags are ignored so that a driver can forward other parameters as well.
 # no -h here when imported by another script, which has its own help
 parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
-    "--out-folder",
-    default=str(Path(__file__).resolve().parent),
-    help="Folder in which the output folder is created (default: beside this file).",
+    "--path-out",
+    default=str(Path(__file__).resolve().parent / "sim_data"),
+    help="Output folder of the run (default: sim_data beside this file; a relative path is "
+    "relative to the current directory).",
 )
-parser.add_argument("--sim-folder", default="sim_data", help="Name of the output folder.")
 parser.add_argument("--num-elements", type=int, nargs=3, default=[16, 16, 1], help="Number of elements per direction.")
 parser.add_argument(
     "--test-run",
@@ -106,7 +106,7 @@ model.mhd.pressure.save_data = True
 # --------------------------
 
 # Environment options
-env = EnvironmentOptions(out_folders=args.out_folder, save_step=2, sim_folder=args.sim_folder)
+env = EnvironmentOptions(path_out=args.path_out, save_step=2)
 
 # Time stepping
 dt = 0.01

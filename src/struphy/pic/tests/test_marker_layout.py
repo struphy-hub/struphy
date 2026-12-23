@@ -20,7 +20,7 @@ from struphy.pic.marker_layout import MARKER_ALIGNMENT, marker_array, padded_n_m
 BACKENDS = ["numpy", pytest.param("cupy", marks=requires_cupy_backend)]
 
 N_COLS = 25
-MARKER_INDICES = (3, 6, 7, 8, 14, 17, 18, 4)  # vdim, weight_idx, ..., mu_idx
+MARKER_INDICES = (3, 6, 8, 7, 8, 14, 17, 18, 4)  # vdim, weight_idx, w0_idx, ..., mu_idx
 
 
 def test_padded_n_markers():

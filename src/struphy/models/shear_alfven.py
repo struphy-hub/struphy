@@ -59,6 +59,9 @@ class ShearAlfven(StruphyModel):
             else:
                 self.shear_alf = ShearAlfvenCurlCurlPropagator(projected=projected)
 
+    # attribute type for IDEs and type checkers (otherwise inferred from StruphyModel._setup)
+    propagators: Propagators
+
     @property
     def bulk_species(self):
         return self.mhd

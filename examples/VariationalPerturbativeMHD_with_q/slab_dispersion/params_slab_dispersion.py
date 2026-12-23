@@ -30,7 +30,7 @@ Expected result. The space-time Fourier transform of u_x (Alfvén) and of the pr
 shows the three branches omega = v k. The pproc fits the speeds and prints them with the exact values
 v_A |cos theta| = 1.195, v_slow = 1.074, v_fast = 2.974; a run gave 1.187, 1.072 and 2.935 (within about one
 frequency bin 2 pi / Tend; the fast branch bends down at large k by numerical dispersion), as the full-f model
-VariationalMHD in examples/VariationalMHD/slab_dispersion and the linear model in
+MHD in examples/MHD/slab_dispersion and the linear model in
 examples/VariationalPerturbativeMHD_with_q/slab_dispersion_linear. The energies oscillate around constant values;
 en_tot changed by 2e-6 (relative, nonlinear solver tolerance) over the run.
 The run takes about 15 minutes on one process.
@@ -40,17 +40,17 @@ import argparse
 from pathlib import Path
 
 # Command line options
-# `--out-folder` and `--sim-folder` set the output folder; `--num-elements` the number of elements in z.
+# `--path-out` sets the output folder; `--num-elements` the number of elements in z.
 # `--test-run` selects a small grid and a short run (three saved time steps) for the tests (test_examples.py).
 # Unknown flags are ignored so that a driver can forward other parameters as well.
 # no -h here when imported by the pproc script, which has its own help
 parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
-    "--out-folder",
-    default=str(Path(__file__).resolve().parent),
-    help="Folder in which the output folder is created (default: beside this file).",
+    "--path-out",
+    default=str(Path(__file__).resolve().parent / "sim_1"),
+    help="Output folder of the run (default: sim_1 beside this file; a relative path is "
+    "relative to the current directory).",
 )
-parser.add_argument("--sim-folder", default="sim_1", help="Name of the output folder.")
 parser.add_argument("--num-elements", type=int, default=64, help="Number of elements in z.")
 parser.add_argument(
     "--test-run",
@@ -110,7 +110,7 @@ model.mhd.sqrt_p.save_data = True
 # Instance of the simulation
 # --------------------------
 
-env = EnvironmentOptions(out_folders=args.out_folder, sim_folder=args.sim_folder, restart=False)
+env = EnvironmentOptions(path_out=args.path_out, restart=False)
 
 # --test-run: the initial, a middle and a final saved time step
 dt = 0.15
@@ -141,9 +141,9 @@ sim = Simulation(
 # Propagator options
 # ------------------
 
-model.propagators.variat_dens.options = model.propagators.variat_dens.Options(model="perturbative_q")
+model.propagators.variat_dens.options = model.propagators.variat_dens.Options()
 model.propagators.variat_mom.options = model.propagators.variat_mom.Options()
-model.propagators.variat_qb.options = model.propagators.variat_qb.Options(model="perturbative_q", gamma=gamma)
+model.propagators.variat_qb.options = model.propagators.variat_qb.Options(gamma=gamma)
 
 # ------------------
 # Initial conditions

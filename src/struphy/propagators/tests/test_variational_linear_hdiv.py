@@ -40,13 +40,9 @@ def _setup(thermo: str, schur_precond: str = "MassMatrixPreconditioner"):
     )
 
     lin = SolverParameters(tol=SOLVER_TOL, maxiter=3000)
-    variants = model.propagator_variants
     props = model.propagators
-    props.variat_dens.options = props.variat_dens.Options(model=variants["variat_dens"])
     props.variat_lin_alfven.options = props.variat_lin_alfven.Options(solver_params=lin, schur_precond=schur_precond)
-    props.variat_lin_sound.options = props.variat_lin_sound.Options(
-        model=variants["variat_lin_sound"], solver_params=lin
-    )
+    props.variat_lin_sound.options = props.variat_lin_sound.Options(solver_params=lin)
 
     model.mhd.density.add_background(FieldsBackground())
     thermo_var.add_background(FieldsBackground())

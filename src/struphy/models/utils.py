@@ -8,7 +8,6 @@ from struphy.io.options import LiteralOptions
 from struphy.models.base import StruphyModel, apply_splitting_order
 from struphy.models.scalars import BilinearEnergyFEEC, FunctionScalarFEEC, KineticEnergyPIC, LostMarkersPIC
 from struphy.models.variables import FEECVariable
-from struphy.polar.basic import PolarVector
 from struphy.propagators.base import Propagator
 from struphy.propagators.utils import VelocityMass
 
@@ -18,7 +17,61 @@ logger = logging.getLogger("struphy")
 # renamed models (old name -> new name), so that old run metadata and parameter files still find their model
 RENAMED_MODELS = {
     "PressureLessSPH": "ColdEulerSPH",
+    "VariationalPressurelessFluid": "ColdFluid",
+    "VariationalBarotropicFluid": "BarotropicFluid",
+    "VariationalCompressibleFluid": "CompressibleFluid",
+    # with their former default flags with_viscosity=True, with_resistivity=True (see RENAMED_DISSIPATIVE_MODELS)
+    "VariationalMHD": "ViscoResistiveMHD",
+    "VariationalMHD_with_p": "ViscoResistiveMHDWithP",
+    "VariationalMHD_with_q": "ViscoResistiveMHDWithQ",
 }
+
+# models whose flags with_viscosity and with_resistivity were replaced by an ideal model and its dissipative child
+# (old name -> (ideal model, dissipative model)), for run metadata with the flags
+RENAMED_DISSIPATIVE_MODELS = {
+    "VariationalMHD": ("MHD", "ViscoResistiveMHD"),
+    "VariationalMHD_with_p": ("MHDWithP", "ViscoResistiveMHDWithP"),
+    "VariationalMHD_with_q": ("MHDWithQ", "ViscoResistiveMHDWithQ"),
+    "ViscousFluid": ("CompressibleFluid", "ViscousFluid"),
+}
+
+
+def renamed_model_name(model_name: str, params: dict) -> str:
+    """The name of the model of old run metadata with the model name ``model_name`` and the constructor arguments
+    ``params``: for the models of :data:`RENAMED_DISSIPATIVE_MODELS`, the ideal or the dissipative model, chosen with
+    the removed flags ``with_viscosity`` and ``with_resistivity`` (popped from ``params``). Other renames are done
+    by :func:`get_model_by_name`.
+
+    Parameters
+    ----------
+    model_name : str
+        The name of the model in the metadata.
+    params : dict
+        The constructor arguments in the metadata (modified in place).
+
+    Returns
+    -------
+    str
+        The model name to pass to :func:`get_model_by_name`.
+    """
+    if model_name not in RENAMED_DISSIPATIVE_MODELS:
+        return model_name
+    ideal, dissipative = RENAMED_DISSIPATIVE_MODELS[model_name]
+    viscosity = params.pop("with_viscosity", True)
+    # ViscousFluid had no resistivity
+    resistivity = params.pop("with_resistivity", True) if model_name != "ViscousFluid" else viscosity
+    if viscosity and resistivity:
+        new = dissipative
+    elif not viscosity and not resistivity:
+        new = ideal
+    else:
+        raise ValueError(
+            f"{model_name}(with_viscosity={viscosity}, with_resistivity={resistivity}) has been removed: use "
+            f"{dissipative} and set the coefficient of the switched-off term (mu or eta) to zero in its options."
+        )
+    if new != model_name:
+        logger.warning(f"The model {model_name} with these flags is now the model {new}.")
+    return new
 
 
 # TODO: These utils should be classmethod of the model baseclass!
@@ -82,17 +135,40 @@ def generate_models_message() -> str:
 # models (no mixin classes). Short code stays in the models.
 # ------------------------------------------------------------------------------------------------------------------
 
+## variational fluid family (nonlinear)
+
+
+def div_b_squared(b_field: FEECVariable, tmp) -> float:
+    """The squared L2 norm of div B, the scalar ``tot_div_B`` of the magnetic models of the variational fluid family
+    (MHD, MHDWithP, MHDWithQ and their children).
+
+    Parameters
+    ----------
+    b_field : FEECVariable
+        The magnetic field (2-form).
+    tmp : Vector
+        A temporary 3-form (``derham.V3pol.zeros()``, created in ``post_allocate`` of the model, i.e. after each
+        allocation).
+
+    Returns
+    -------
+    float
+        :math:`\\| \nabla \\cdot \\mathbf B \\|^2_{L^2}`.
+    """
+    div_B = Propagator.derham.div.dot(b_field.spline.vector, out=tmp)
+    return Propagator.mass_ops.M3.dot_inner(div_B, div_B)
+
+
 ## LinearEuler family (with p and with q = sqrt(p))
 
 
 def ones_l2():
-    """The vector of ones in the discrete :math:`L^2` space (FE coefficients of a 3-form), for volume integrals of
-    3-forms (allocated, call in ``post_allocate``)."""
-    ones = Propagator.projected_equil.p3.space.zeros()
-    if isinstance(ones, PolarVector):
-        ones.tp[:] = 1.0
-    else:
-        ones[:] = 1.0
+    """The vector of ones in the tensor-product :math:`L^2` space, for volume integrals of 3-forms from their
+    tensor-product coefficients (e.g. ``Propagator.projected_equil.tp.p3.inner(ones_l2())``; the sum of the
+    tensor-product coefficients of a 3-form is its integral over the logical cube). Allocated, call in
+    ``post_allocate``."""
+    ones = Propagator.derham.V3.zeros()
+    ones[:] = 1.0
     return ones
 
 
@@ -337,9 +413,12 @@ def add_binning_plot(params_path: str, binning_plot: str = "BinningPlot(slice='e
 
 
 # algorithms of the guiding-center pushers in the default parameter files of the drift-kinetic hybrids: the
-# energy-conserving discrete gradient methods of the reference discretization, second order (implicit mid-point) for
-# the drift perpendicular to b0, first order (Itoh-Abe) with Newton iterations for the parallel motion
-GC_PUSH_ALGOS = {"push_bxe": "discrete_gradient_2nd_order", "push_parallel": "discrete_gradient_1st_order_newton"}
+# energy-conserving second-order discrete gradient method (implicit mid-point) for the drift perpendicular to b0 and
+# for the parallel motion; with the two pushers in a symmetric (Strang) block of the splitting, the guiding-center
+# push is second order in time, which keeps the delta-f weights of an equilibrium f0(P_phi, epsilon, mu) small
+# (issue #882; the first-order Itoh-Abe method "discrete_gradient_1st_order_newton" for the parallel motion gives a
+# delta-f energy drift of first order in dt and was not cheaper per time step in the ITPA TAE example)
+GC_PUSH_ALGOS = {"push_bxe": "discrete_gradient_2nd_order", "push_parallel": "discrete_gradient_2nd_order"}
 
 
 def set_guiding_center_push_algos(params_path: str, algos: dict = GC_PUSH_ALGOS):
@@ -365,7 +444,29 @@ def set_guiding_center_push_algos(params_path: str, algos: dict = GC_PUSH_ALGOS)
         f.writelines(lines)
 
 
-def energetic_ion_mu_energy(mhd, energetic_ions, PB, b_field: FEECVariable) -> float:
+def b_par_filter(propagators):
+    """The Fourier filter of the parallel magnetic perturbation: that of the energetic-ion deposit of ``shear_alf``
+    (``use_filter="fourier_in_tor"``), or None. ``push_bxe``, ``push_parallel`` and ``cc5d_gradb`` must filter the
+    parallel magnetic perturbation with the same modes, otherwise the energy is not conserved."""
+
+    def fourier_modes(propagator):
+        params = propagator.options.filter_params
+        return tuple(params.modes) if params.use_filter == "fourier_in_tor" else None
+
+    modes = fourier_modes(propagators.shear_alf)
+    mismatch = [
+        name
+        for name in ("push_bxe", "push_parallel", "cc5d_gradb")
+        if fourier_modes(getattr(propagators, name)) != modes
+    ]
+    if mismatch:
+        expected = f'FilterParameters(use_filter="fourier_in_tor", modes={modes})' if modes else "no Fourier filter"
+        raise ValueError(f"filter_params of {mismatch} must match shear_alf ({expected}) for energy conservation.")
+
+    return propagators.shear_alf._ACC.accfilter if modes is not None else None
+
+
+def energetic_ion_mu_energy(mhd, energetic_ions, PB, b_field: FEECVariable, b_par_filter=None) -> float:
     """Magnetic-moment energy of the guiding centers, :math:`\\frac{A_\\textnormal{h}}{A_\\textnormal{b}} \\sum_p w_p
     \\mu_p |\\mathbf B|(\\boldsymbol \\eta_p)`, with the parallel component of the magnetic field perturbation
     ``PB b_field`` (local to this process, valid markers only; the weights carry the :math:`1/N_p`).
@@ -380,11 +481,17 @@ def energetic_ion_mu_energy(mhd, energetic_ions, PB, b_field: FEECVariable) -> f
         Parallel projection of the magnetic field perturbation to a 0-form (``basis_ops.PB`` or ``PB1form``).
     b_field : FEECVariable
         The magnetic field perturbation.
+    b_par_filter : callable, optional
+        Filter applied in place to ``PB b_field`` before the evaluation (e.g. the Fourier filter of the deposit, so that
+        the markers see the same field as their deposit).
     """
     Ab = mhd.mass_number
     Ah = energetic_ions.var.species.mass_number
     particles = energetic_ions.var.particles
-    particles.save_magnetic_energy(PB.dot(b_field.spline.vector))
+    PBb = PB.dot(b_field.spline.vector)
+    if b_par_filter is not None:
+        b_par_filter(PBb)
+    particles.save_magnetic_energy(PBb)
     return particles.markers[5, particles.valid_mks].dot(particles.markers[8, particles.valid_mks]) * Ah / Ab
 
 

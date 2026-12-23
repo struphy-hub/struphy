@@ -71,7 +71,7 @@ def test_circularly_polarized_alfven_wave(mpi_out_folder: str, weights: str):
     dt, Tend = 0.02, 2.0
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=mpi_out_folder, sim_folder=f"PerturbativeMHDWithQ_alfven_{weights}"),
+        env=EnvironmentOptions(path_out=os.path.join(mpi_out_folder, f"PerturbativeMHDWithQ_alfven_{weights}")),
         time_opts=Time(dt=dt, Tend=Tend, split_algo="Strang"),
         domain=domains.Cuboid(),
         equil=equils.HomogenSlab(B0x=1.0, B0y=0.0, B0z=0.0, beta=0.5, n0=1.0),
@@ -126,7 +126,7 @@ def test_small_amplitude_limit(
         model.mhd.density.add_perturbation(perturbations.ModesCos(ms=(1,), amps=(amp,), given_in_basis="physical"))
         sim = Simulation(
             model=model,
-            env=EnvironmentOptions(out_folders=mpi_out_folder, sim_folder="PerturbativeMHDWithQ_small"),
+            env=EnvironmentOptions(path_out=os.path.join(mpi_out_folder, "PerturbativeMHDWithQ_small")),
             time_opts=Time(dt=0.05, Tend=0.2),
             domain=domains.Colella(Lx=1.0, Ly=1.0, alpha=0.1, Lz=1.0),
             equil=equils.HomogenSlab(B0x=0.3, B0z=1.0, beta=1.0, n0=1.0),
