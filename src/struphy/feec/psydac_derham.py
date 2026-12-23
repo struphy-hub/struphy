@@ -622,10 +622,6 @@ class Derham:
         polar_splines = options.polar_splines
         # local commuting projectors
         local_projectors = options.local_projectors
-        if local_projectors and (xp.get_backend() == "cupy"):
-            raise NotImplementedError(
-                "Local projectors (DerhamOptions.local_projectors=True) are not supported on the CuPy backend yet."
-            )
 
         # number of elements and spline degrees in each direction
         assert len(num_elements) == 3
@@ -1947,10 +1943,12 @@ class Derham:
         # Fortunately we already have access to them in the form of self.V0splines.proj_loc_grid_pts[0].
         if self.with_local_projectors:
             # Allways call get_weights_local_projector with the grid points and discrete vector space of 0-forms
-            self._wij, self._whij = get_weights_local_projector(
-                self.V0splines.proj_loc_grid_pts[0],
-                self.V0fem,
-            )
+            # The weights are host data on every backend (CommutingProjectorLocal copies them to the device).
+            with xp.use_backend("numpy"):
+                self._wij, self._whij = get_weights_local_projector(
+                    self.V0splines.proj_loc_grid_pts[0],
+                    self.V0fem,
+                )
 
         for i, (sp_id, sp_form) in enumerate(self.space_to_form.items()):
             vec_space = self.coeff_spaces[sp_form]
@@ -3838,6 +3836,8 @@ def get_pts_and_wts_quasi(
             pts_loc, wts_loc = np.polynomial.legendre.leggauss(n_quad)
 
             x, wts = bsp.quadrature_grid(x_grid, pts_loc, wts_loc)
+            # feectools returns xp (possibly cupy) arrays; keep the point sets on the host as in the "B" case
+            x, wts = xp.to_numpy(x), xp.to_numpy(wts)
             pts = x % 1.0
     else:
         # interpolation
@@ -3920,6 +3920,7 @@ def get_pts_and_wts_quasi(
             pts_loc, wts_loc = np.polynomial.legendre.leggauss(n_quad)
 
             x, wts = bsp.quadrature_grid(x_grid, pts_loc, wts_loc)
+            x, wts = xp.to_numpy(x), xp.to_numpy(wts)
             pts = x
 
     return pts, wts
