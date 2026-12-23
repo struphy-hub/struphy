@@ -1,6 +1,8 @@
 """Tests of the steps of the perturbative models with the variable q = sqrt(p): SoundWaveNonlinearWithQ,
 ShearAlfvenNonlinear, MomentumAdvection, and the linear steps with the inertia of the total density (rho_field)."""
 
+import os
+
 import cunumpy as xp
 import numpy as np
 import pytest
@@ -51,7 +53,7 @@ def allocate_model(tmp_path, name, model_class=PerturbativeMHDWithQ, weights="fr
 
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder=name),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), name)),
         time_opts=Time(dt=0.05, Tend=0.05),
         domain=domains.Colella(Lx=1.0, Ly=1.0, alpha=0.1, Lz=1.0),
         equil=equils.HomogenSlab(B0x=0.2, B0z=1.0, beta=1.0, n0=1.0)
@@ -205,7 +207,7 @@ def _burgers(tmp_path, weights, dt, T=0.25, num_elements=64, amp=0.1):
     model.mhd.velocity.add_perturbation(perturbations.ModesSin(ls=(1,), amps=(amp,), comp=0, given_in_basis="physical"))
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder=f"burgers_{weights}_{dt}"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), f"burgers_{weights}_{dt}")),
         time_opts=Time(dt=dt, Tend=T),
         domain=domains.Cuboid(),
         equil=equils.HomogenSlab(B0z=1.0, beta=1.0, n0=1.0),

@@ -575,6 +575,9 @@ class Derham:
         Prescribed MPI decomposition of the elements, e.g. ``fine_derham.domain_decomposition.coarsen(...)``
         for an aligned multigrid level. Must match ``grid.num_elements`` and the periodicity from ``options.bcs``,
         and be built on ``comm``. If None (default), it is computed from ``comm`` and ``grid.mpi_dims_mask``.
+    allow_few_periodic_elements : bool
+        A periodic direction with ``num_elements <= degree`` (degree >= 2) gives wrong projections and raises a
+        ValueError; True logs a warning instead (only for reading the output of old runs with such grids).
 
     Notes
     -----
@@ -594,6 +597,7 @@ class Derham:
         domain: Domain = None,
         *,
         domain_decomposition: DomainDecomposition | None = None,
+        allow_few_periodic_elements: bool = False,
     ):
 
         # inputs
@@ -649,6 +653,21 @@ class Derham:
 
         self._spl_kind = tuple(self._spl_kind)
         self._dirichlet_bc = tuple(tuple(b) for b in self._dirichlet_bc)
+
+        # periodic splines need more elements than the degree: with num_elements == degree >= 2 each basis function
+        # (support degree + 1 elements) overlaps itself and the projections are wrong (e.g. the interpolant of 1 is 1.2
+        # for 3 cubic elements); num_elements < degree is rejected by the domain decomposition, 1 element of degree 1
+        # (an ignorable direction) is fine
+        for d, (periodic, n_el, p) in enumerate(zip(self._spl_kind, num_elements, degree)):
+            if periodic and p >= 2 and n_el <= p:
+                message = (
+                    f"Direction {d + 1} is periodic with {n_el} element(s) of degree {p}: periodic splines need "
+                    f"num_elements >= degree + 1 = {p + 1} (or degree 1 with any number of elements). Increase "
+                    "num_elements or lower the degree in this direction."
+                )
+                if not allow_few_periodic_elements:
+                    raise ValueError(message)
+                logger.warning(message + " The projections of this grid are wrong (results of such runs too).")
 
         # quadrature points: default degree + 1 for exact integration of degree 2p+1 polynomials
         if nquads is None:
@@ -2895,7 +2914,9 @@ class SplineFunction:
     def eval_tp_fixed_loc(self, spans, bases, out=None):
         """Spline evaluation on pre-defined grid.
 
-        Input spans must be on local process, start <= span <= end.
+        Input spans must be on local process, start <= span <= end. For a PolarVector, the tensor-product coefficients
+        :math:`\\mathbb E^\\top` of the polar coefficients are evaluated (written into ``vector_stencil``, with an update
+        of its ghost regions): the call is then collective, call it on all processes.
 
         Parameters
         ----------
@@ -2912,7 +2933,9 @@ class SplineFunction:
         """
 
         if isinstance(self.vector, PolarVector):
-            vec = self.vector.tp
+            # the tensor-product coefficients E^T of the polar coefficients (with ghost regions), as in __call__
+            self.extract_coeffs(update_ghost_regions=True)
+            vec = self._vector_stencil
         else:
             vec = self.vector
 

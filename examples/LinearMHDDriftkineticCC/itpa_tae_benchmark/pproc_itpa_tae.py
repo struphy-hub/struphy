@@ -17,6 +17,10 @@ saved time steps) are written into ``<path_out>/results/frames/``: ``u_r_rz`` (t
 (3D, the camera on the poloidal cross-section of the cutaway) and ``u_r_3d`` (3D, the whole torus with the
 cutaway), see ``struphy.post_processing.frames``. Make a video e.g. with
 ``ffmpeg -framerate 25 -i frame_%04d.png -pix_fmt yuv420p u_r_rz.mp4`` in a frames folder.
+
+With ``--save-results`` (passed by ``submit_LinearMHDDriftkineticCC_scaling.py`` after each profiling run,
+``--setup profiling``) the scope-profiler HTML report and a summary of the cost per step and of the solver iterations
+are written into ``<path_out>/results`` instead of the plots.
 """
 
 import argparse
@@ -30,6 +34,7 @@ from matplotlib import pyplot as plt
 from struphy import Output
 from struphy.post_processing.frames import write_videos
 from struphy.post_processing.plot_3d import plot_field_3d
+from struphy.post_processing.profiling import save_profiling_results
 from struphy.post_processing.slices import plot_physical_slices
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -44,7 +49,7 @@ def configure(params):
     """Use the flags of the params file ``params`` (a module, see pproc_itpa_tae_B0.py and pproc_itpa_tae_Bmax.py)."""
     global args, parser, DEFAULT_OUTPUT
     args, parser = params.args, params.parser
-    DEFAULT_OUTPUT = Path(args.out_folder) / args.sim_folder
+    DEFAULT_OUTPUT = Path(args.path_out)
 
 
 # standard plots: (key, label, species, variable, vector) per field
@@ -369,7 +374,7 @@ def main(path_out=None, save_figs=True, compare=None, fit_window=FIT_WINDOW, fra
                 print(f"No 3D view of {species}/{variable}: its basis {basis!r} is not in the VTK files.")
 
     if frames:
-        # frames of videos of the radial velocity u_r (the first component in the normalized basis, radial for the
+        # frames of videos of the radial velocity u_r (the first component in the unit basis, radial for the
         # circular flux surfaces of the HollowTorus): the poloidal plane and two 3D views, at most max_frames saved
         # time steps, in <path_out>/results/frames/u_r_rz, u_r_3d_cut and u_r_3d (frame_*.png)
         videos = write_videos(
@@ -377,7 +382,7 @@ def main(path_out=None, save_figs=True, compare=None, fit_window=FIT_WINDOW, fra
             "mhd/velocity",
             os.path.join(results_dir, "frames"),
             component=0,
-            basis="norm",
+            basis="unit",
             prefix="u_r",
             label="radial velocity u_r",
             max_frames=max_frames,
@@ -401,6 +406,34 @@ def main(path_out=None, save_figs=True, compare=None, fit_window=FIT_WINDOW, fra
         # without filter, the marker noise may dominate the MHD kinetic energy
         if args.filter != "none":
             assert gamma > 0.0, f"The TAE does not grow (gamma = {gamma:.4g})."
+
+
+def save_results(path_out):
+    """Write the scope-profiler report and the summary of the cost per step and of the solver iterations into
+    ``<path_out>/results`` (:func:`struphy.post_processing.profiling.save_profiling_results`)."""
+    info = {
+        "num_elements": list(args.num_elements),
+        "degree": list(args.degree),
+        "b_space": args.b_space,
+        "projected": args.projected,
+        "a1": args.a1,
+        "Np": args.Np,
+        "num_clones": args.num_clones,
+        "filter": args.filter,
+        "drift_algo": args.drift_algo,
+        "parallel_algo": args.parallel_algo,
+        "dt": args.dt,
+    }
+    summary = save_profiling_results(path_out, info=info)
+    step_times = summary["step_times"]
+    iterations = ", ".join(
+        f"{mean:.1f} iterations per call ({name})" for name, mean in summary["solver_iterations_mean"].items()
+    )
+    print(
+        f"\nstep: median {1e3 * summary['step_median']:.3f} ms (first step {1e3 * step_times[0]:.3f} ms)"
+        + (f"; {iterations}" if iterations else "")
+    )
+    Output(path_out).profile.results.print_summary(include=["^prop: "], sort="total", title="propagators")
 
 
 def cli():
@@ -432,7 +465,17 @@ def cli():
     pproc_parser.add_argument(
         "--max-frames", type=int, default=500, help="Largest number of frames per video (default: 500)."
     )
+    pproc_parser.add_argument(
+        "--save-results",
+        action="store_true",
+        help="Write the profiling results (scope-profiler report, cost summary) instead of the plots.",
+    )
     pproc_args = pproc_parser.parse_args(other_flags)
+    if pproc_args.save_results and args.setup != "profiling":
+        pproc_parser.error("--save-results needs the run's --setup profiling")
+    if pproc_args.save_results:
+        save_results(pproc_args.path_out)
+        return
     main(
         pproc_args.path_out,
         save_figs=not pproc_args.show,

@@ -18,6 +18,7 @@ same variables:
 """
 
 import logging
+import os
 
 import cunumpy as xp
 import numpy as np
@@ -49,11 +50,11 @@ def _picard_step(model):
     from struphy.propagators.variational_pb_evolve import VariationalPBEvolve
 
     diag = model.diagnostics
-    pb = VariationalPBEvolve(div_u=diag.div_u, u2=diag.u2, pt3=diag.pt3, bt2=diag.bt2)
+    pb = VariationalPBEvolve(div_u=diag.div_u, u2=diag.u2, pt3=diag.pt3, bt2=diag.bt2, model="linear")
     pb.variables.u = model.mhd.velocity
     pb.variables.p = model.mhd.pressure
     pb.variables.b = model.em_fields.b_field
-    pb.options = pb.Options(model="linear", solver_params=SOLVER, nonlin_solver=NONLIN)
+    pb.options = pb.Options(solver_params=SOLVER, nonlin_solver=NONLIN)
     pb.allocate()
     return pb
 
@@ -267,14 +268,12 @@ def test_no_wall_mode(mpi_out_folder: str):
     model = VariationalLinearMHD(u_space="Hdiv", with_viscosity=False, with_resistivity=False)
     props = model.propagators
     lin = SolverParameters(tol=1e-12, maxiter=5000)
-    props.variat_dens.options = props.variat_dens.Options(model="linear", gamma=GAMMA)
+    props.variat_dens.options = props.variat_dens.Options(gamma=GAMMA)
     props.variat_lin_alfven.options = props.variat_lin_alfven.Options(weights="midpoint", solver_params=lin)
-    props.variat_lin_sound.options = props.variat_lin_sound.Options(
-        model="linear_p", gamma=GAMMA, weights="midpoint", solver_params=lin
-    )
+    props.variat_lin_sound.options = props.variat_lin_sound.Options(gamma=GAMMA, weights="midpoint", solver_params=lin)
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=mpi_out_folder, sim_folder="wall"),
+        env=EnvironmentOptions(path_out=os.path.join(mpi_out_folder, "wall")),
         time_opts=Time(dt=dt, Tend=dt),
         domain=domains.HollowCylinder(a1=0.2, a2=1.0, Lz=2 * np.pi * R0),
         equil=equils.ScrewPinch(a=1.0, R0=R0, B0=1.0, q0=1.25, q1=2.25, n1=0.0, n2=0.0, na=1.0, beta=0.1, p0=0.1),

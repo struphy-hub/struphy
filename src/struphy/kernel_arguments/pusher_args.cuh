@@ -11,6 +11,7 @@ struct MarkerArgs {
     int Np;
     int vdim;
     int weight_idx;
+    int w0_idx;
     int first_diagnostics_idx;
     int first_pusher_idx;
     int first_shift_idx;

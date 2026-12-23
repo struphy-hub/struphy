@@ -6,6 +6,7 @@ import pytest
 from struphy import domains
 from struphy.post_processing.slices import (
     Plane,
+    color_limits,
     evaluate_plane,
     physical_planes,
     plot_line_profiles,
@@ -113,10 +114,12 @@ def test_partial_poloidal_angles_raise(domain):
 
 class FakeOutput:
     """Stands in for Output in evaluate_plane: a field that is a function of the Cartesian coordinates of
-    ``domain``, given on the requested logical grid."""
+    ``domain``, given on the requested logical grid (in every representation; the requested one is recorded in
+    ``representation``)."""
 
     def __init__(self, domain, fun, form="v"):
         self.domain, self.fun, self.form = domain, fun, form
+        self.representation = None
 
     def field_form(self, name):
         return self.form
@@ -124,6 +127,7 @@ class FakeOutput:
     def evaluate(self, name, t=None, representation=None, **etas):
         import xarray as xr
 
+        self.representation = representation
         grids = [np.atleast_1d(np.asarray(etas[e], dtype=float)) for e in ("eta1", "eta2", "eta3")]
         x, y, z = (np.asarray(c) for c in self.domain(*grids))
         coords = {e: g for e, g in zip(("eta1", "eta2", "eta3"), grids)}
@@ -183,20 +187,19 @@ def test_plane_without_exact_solution_has_one_panel():
 
 @pytest.mark.mpi_skip
 @pytest.mark.parametrize("name", ["xy", "xz", "yz", "rz"])
-def test_cartesian_components_are_rotated_with_the_torus_sector(name, monkeypatch):
+def test_cartesian_components_are_rotated_with_the_torus_sector(name):
     """Cartesian components of a field that turns with the torus (here (-y, x, z)) are rotated with the sector:
-    they equal the field at the rotated points. The push-forward is replaced by the identity, so that the fake
-    output gives the Cartesian components directly."""
+    they equal the field at the rotated points. They are requested from Output.evaluate as
+    representation="physical", which the fake output returns directly."""
 
     def fun(x, y, z):
         return (-y, x, z)
 
     domain = domains.HollowTorus(a1=0.1, a2=1.0, R0=4.0, tor_period=6)
-    monkeypatch.setattr(type(domain), "push", lambda self, values, *grids, kind: values)
     plane = physical_planes(domain, phi=2.0, all_planes=True)[name]
-    num, exact_values, coords = evaluate_plane(
-        FakeOutput(domain, fun), domain, "f", 0, None, plane, 13, kind="physical", components=True
-    )
+    out = FakeOutput(domain, fun)
+    num, exact_values, coords = evaluate_plane(out, domain, "f", 0, None, plane, 13, kind="physical", components=True)
+    assert out.representation == "physical"
     assert exact_values is None
     assert num.shape[0] == 3
     assert np.allclose(num, np.stack(fun(coords["x"], coords["y"], coords["z"])))
@@ -209,7 +212,9 @@ def test_logical_components_are_repeated_around_the_torus():
 
     domain = domains.HollowTorus(a1=0.1, a2=1.0, R0=4.0, tor_period=6)
     plane = physical_planes(domain)["xy"]
-    num, _, coords = evaluate_plane(FakeOutput(domain, fun), domain, "f", 0, None, plane, 13, kind="2", components=True)
+    out = FakeOutput(domain, fun)
+    num, _, coords = evaluate_plane(out, domain, "f", 0, None, plane, 13, kind="2", components=True)
+    assert out.representation == "2"
     # the logical components do not change with the copies of the sector
     assert num.shape == (3,) + coords["x"].shape
     n = num.shape[-1] // 6
@@ -249,6 +254,11 @@ class FakeTimeOutput:
         if name == "phi":
             return xr.DataArray((1 + times)[:, None] * x[None], dims=("t", "eta1"), coords=coords)
         comps = np.stack([x, 2 + 0 * x, 3 + 0 * x])
+        if representation == "physical":
+            # as Output.evaluate: the push-forward of the "v" components to Cartesian ones
+            grids = (e1, np.array([eta2]), np.array([eta3]))
+            pushed = self.domain.push([c[:, None, None] for c in comps], *grids, kind="v")
+            comps = np.stack([np.asarray(c).reshape(-1) for c in pushed])
         values = (1 + times)[:, None, None] * comps[None]
         return xr.DataArray(values, dims=("t", "component", "eta1"), coords=coords)
 
@@ -270,3 +280,42 @@ def test_line_profiles(kind):
     # times the stretching 2: 3 * 2 x)
     expected = 3 * lines[2].get_xdata() * (2 if kind == "physical" else 1)
     assert np.allclose(lines[2].get_ydata(), expected)
+
+
+@pytest.mark.mpi_skip
+@pytest.mark.parametrize("value", [0.0, 2.5])
+def test_constant_field_has_one_color_scale(value):
+    """A plane made of two surfaces (as the x-y plane of a torus) with a constant field (e.g. a perturbation that is
+    zero at t = 0): all surfaces and the colorbar share one non-degenerate color scale, so the constant field has one
+    color (the middle of the map), not a jump between the surfaces."""
+    from matplotlib.collections import QuadMesh
+
+    plane = Plane("x", "y", "z = 0", "eta2", (0.25, 0.75))
+    grid = np.meshgrid(np.linspace(0, 1, 5), [0.25, 0.75], np.linspace(0, 1, 7), indexing="ij")
+    coords = {"x": grid[0] + 2 * grid[1], "y": grid[2], "z": 0 * grid[0]}
+    data = np.full(grid[0].shape, value)
+    fig = plot_plane(data, None, coords, plane, "B")
+    meshes = [c for c in fig.axes[0].collections if isinstance(c, QuadMesh)]
+    assert len(meshes) == 2
+    assert len({id(m.norm) for m in meshes}) == 1
+    norm = meshes[0].norm
+    assert norm.vmin < norm.vmax
+    assert norm(value) == pytest.approx(0.5)
+    # the colorbar has the same scale
+    assert fig.axes[1].get_ylim() == pytest.approx((norm.vmin, norm.vmax))
+    # with an exact solution equal to the data: the error panel (zero) also has one non-degenerate scale
+    fig = plot_plane(data, data, coords, plane, "B")
+    errors = [c for c in fig.axes[2].collections if isinstance(c, QuadMesh)]
+    assert len({id(m.norm) for m in errors}) == 1
+    assert errors[0].norm.vmin < errors[0].norm.vmax
+
+
+@pytest.mark.mpi_skip
+def test_color_limits():
+    """The range of the data (NaN ignored); widened for constant data and without finite data."""
+    assert color_limits(np.array([1.0, np.nan, 3.0])) == (1.0, 3.0)
+    assert color_limits(np.array([0.0, 0.0])) == (-1.0, 1.0)
+    assert color_limits(np.array([-2.0, -2.0])) == (-4.0, 0.0)
+    assert color_limits(np.array([np.nan])) == (-1.0, 1.0)
+    # infinite values are left out (they get the over/under color)
+    assert color_limits(np.array([1.0, np.inf, 2.0, -np.inf])) == (1.0, 2.0)

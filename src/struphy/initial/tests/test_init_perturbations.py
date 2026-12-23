@@ -53,7 +53,7 @@ def test_init_modes(num_elements, degree, bcs, mapping, combine_comps=None, do_p
         fields[form] = derham.create_spline_function(form, space)
 
     form_scalar = ["0", "3", "physical_at_eta"]
-    form_vector = ["1", "2", "v", "norm", "physical_at_eta"]
+    form_vector = ["1", "2", "v", "unit", "physical_at_eta"]
 
     # evaluation points
     e1 = xp.linspace(0.0, 1.0, 30)
@@ -271,7 +271,7 @@ def test_init_modes(num_elements, degree, bcs, mapping, combine_comps=None, do_p
                             fun1_xyz = perturbation(eee1, eee2, eee3)
                             fun2_xyz = perturbation(eee1, eee2, eee3)
                             fun3_xyz = perturbation(eee1, eee2, eee3)
-                        elif fun_form == "norm":
+                        elif fun_form == "unit":
                             tmp1, tmp2, tmp3 = domain.transform(
                                 [perturbation, perturbation, perturbation],
                                 eee1,
@@ -385,6 +385,23 @@ def test_modes_pfuns_per_mode_params():
     pert = ModesSin(ls=(1, 1), amps=(1.0, 1.0), pfuns=("localize", "localize"), pfuns_params=(0.1, 0.5))
     expected = [xp.tanh((z - 0.5) / d) / xp.cosh((z - 0.5) / d) for d in (0.1, 0.5)]
     assert xp.allclose([f(z) for f in pert.pfuns], expected)
+
+
+@pytest.mark.mpi_skip
+def test_given_in_basis_norm_is_deprecated():
+    """The former name "norm" of the unit tangent basis is accepted with a FutureWarning and stored as "unit"."""
+    import warnings
+
+    from struphy.initial.perturbations import CoaxialWaveguideElectric_r, ModesSin
+
+    with pytest.warns(FutureWarning, match='"norm" is deprecated, use "unit"'):
+        pert = ModesSin(ls=(1,), amps=(0.1,), given_in_basis="norm", comp=1)
+    assert pert.given_in_basis == pert.params["given_in_basis"] == "unit"
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert ModesSin(ls=(1,), amps=(0.1,), given_in_basis="unit").given_in_basis == "unit"
+        assert CoaxialWaveguideElectric_r().given_in_basis == "unit"
 
 
 if __name__ == "__main__":

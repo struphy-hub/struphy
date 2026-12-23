@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from struphy.propagators.jxb_cold import JxBCold
@@ -37,7 +39,7 @@ def test_jxb_cold_default_solver_converges(tmp_path):
     Simulation(
         model=model,
         params_path=path,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="cold_plasma"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "cold_plasma")),
         time_opts=params.time_opts,
         domain=params.domain,
         equil=params.equil,

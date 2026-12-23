@@ -10,7 +10,8 @@ using namespace struphy_cuda;
  * cc_lin_mhd_5d_gradB_dg_kernels.cc_lin_mhd_5d_gradB_dg.
  *
  * B_p = 1 / B*_parallel ((B + B_eq) x)(b_0 x) [w_p mu_p (grad B_parallel + grad B_parallel,eq) ep_scale + const_factor
- * (eta_p - eta_p^n)] (/ sqrt(g) for basis_u = 2) at the midpoint eta_mid = mod((eta_p + eta_p^n) / 2, 1), where eta_p^n
+ * (eta_p - eta_p^n)] (/ sqrt(g) for basis_u = 2) at the midpoint eta_mid = (eta_p + eta_p^n) / 2, wrapped into
+ * [0, 1) in periodic directions and folded (mirrored) into [0, 1] in non-periodic directions, where eta_p^n
  * is in the marker columns first_pusher_idx to first_pusher_idx + 2, with B*_parallel = b_0 . (B + B_eq + epsilon
  * v_parallel curl b_0). One thread per marker.
  *
@@ -43,6 +44,7 @@ using namespace struphy_cuda;
  * @param grad_PBeq3 Coefficients of the third component of the equilibrium grad B_parallel as a 1-form.
  * @param basis_u Space of U: 0 (H1vec) or 2 (H(div)); other values deposit nothing.
  * @param const_factor Factor of the discrete-gradient correction along eta_p - eta_p^n.
+ * @param periodic Whether each direction is periodic.
  *
  * Holes (markers[0, ip] == -1) are skipped; refilled markers
  * (first_pusher_idx == -1) are not, as in the pyccel kernel.
@@ -54,7 +56,7 @@ extern "C" __global__ void cc_lin_mhd_5d_gradB_dg(
     Array3D<double> norm_b11, Array3D<double> norm_b12, Array3D<double> norm_b13, Array3D<double> curl_norm_b1,
     Array3D<double> curl_norm_b2, Array3D<double> curl_norm_b3, Array3D<double> grad_PB1, Array3D<double> grad_PB2,
     Array3D<double> grad_PB3, Array3D<double> grad_PBeq1, Array3D<double> grad_PBeq2, Array3D<double> grad_PBeq3,
-    int basis_u, double const_factor) {
+    int basis_u, double const_factor, const bool* periodic) {
     // CUDA-only: the marker of this thread replaces the pyccel loop variable
     int ip = blockDim.x * blockIdx.x + threadIdx.x;
     if (ip >= args_markers.n_markers) return;
@@ -78,10 +80,15 @@ extern "C" __global__ void cc_lin_mhd_5d_gradB_dg(
     // only do something if particle is a "true" particle (i.e. not a hole)
     if (args_markers.markers(0, ip) == -1.0) return;
 
-    // marker positions, mid point; numpy.mod(eta, 1.0) (Fortran MODULO): the result has the sign of the divisor
+    // marker positions, mid point; numpy.mod (Fortran MODULO): the result has the sign of the divisor
     for (int j = 0; j < 3; ++j) {
         eta_mid[j] = (args_markers.markers(j, ip) + args_markers.markers(first_pusher_idx + j, ip)) / 2.0;
-        eta_mid[j] = eta_mid[j] - floor(eta_mid[j]);
+        if (periodic[j]) {
+            eta_mid[j] = eta_mid[j] - floor(eta_mid[j]);
+        } else {
+            eta_mid[j] = eta_mid[j] - 2.0 * floor(eta_mid[j] / 2.0);
+            if (eta_mid[j] > 1.0) eta_mid[j] = 2.0 - eta_mid[j];
+        }
 
         eta_diff[j] = args_markers.markers(j, ip) - args_markers.markers(first_pusher_idx + j, ip);
     }

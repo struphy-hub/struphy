@@ -5,7 +5,7 @@ using namespace struphy_cuda;
 /**
  * Accumulate the gyro-center weights into a 0-form vector, as in gc_density_0form_kernels.gc_density_0form.
  *
- * B_p = w_p / N (the 1/N is part of the marker weight), deposited with the N-splines of V0; one thread per marker.
+ * B_p = w_p (the weights contain the factor 1/N), deposited with the N-splines of V0; one thread per marker.
  *
  * @param args_markers Marker buffer (n_cols x n_markers, one column per marker); the weight is in column
  *                     args_markers.weight_idx.
@@ -31,7 +31,7 @@ extern "C" __global__ void gc_density_0form(MarkerArgs args_markers, DerhamArgs 
     double eta2 = args_markers.markers(1, ip);
     double eta3 = args_markers.markers(2, ip);
 
-    // filling = w_p/N
+    // filling = w_p (the weights contain 1/N)
     double filling = args_markers.markers(weight_idx, ip);
 
     particle_to_mat_kernels::vec_fill_b_v0(args_derham, eta1, eta2, eta3, vec, filling);

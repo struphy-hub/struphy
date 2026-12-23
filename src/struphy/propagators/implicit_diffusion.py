@@ -17,7 +17,7 @@ from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.multigrid.preconditioner import MultiGridOptions, MultiGridPreconditioner
 from struphy.linear_algebra.solver import SolverParameters
 from struphy.models.variables import FEECVariable, PICVariable, SPHVariable
-from struphy.pic.accumulation.filter import FilterParameters
+from struphy.pic.accumulation.filter import FilterParameters, resolve_filter_params
 from struphy.pic.accumulation.particles_to_grid import AccumulatorVector, ParticlesToGrid
 from struphy.pic.particles import DeltaFParticles6D
 from struphy.propagators.base import Propagator
@@ -94,6 +94,11 @@ class ImplicitDiffusion(Propagator):
         and no background source is added. The Monte-Carlo noise is then that of :math:`f - f_0` instead of
         :math:`f`, which is much smaller for small perturbations; meant for the initial Poisson solve of full-f models.
 
+    neutralizing_background : bool, default=True
+        Add the neutralizing background :math:`-n_0` to full-f ``"H1"`` particle sources (see the Note). ``False``
+        for sources that are not densities, e.g. the parallel current deposited by
+        :class:`~struphy.propagators.drift_kinetic_pullback_rk4.DriftKineticPullbackRK4`.
+
     Note
     ----
     The deposited particle density is :math:`f - f_0` with the control variate (the weights are updated before
@@ -136,6 +141,7 @@ class ImplicitDiffusion(Propagator):
         rho_coeffs: float | list = None,
         diagnostic: FEECVariable | None = None,
         delta_f_source: bool = False,
+        neutralizing_background: bool = True,
     ):
         if isinstance(rho, list):
             for r in rho:
@@ -151,6 +157,7 @@ class ImplicitDiffusion(Propagator):
         self.rho_coeffs = rho_coeffs
         self.diagnostic = diagnostic
         self.delta_f_source = delta_f_source
+        self.neutralizing_background = neutralizing_background
 
     @dataclass(repr=False)
     class Options(OptionsBase):
@@ -217,6 +224,9 @@ class ImplicitDiffusion(Propagator):
             Name of the preconditioner:
 
             - ``None``: no preconditioner.
+            - ``"auto"``: ``"StiffnessPreconditioner"`` if the solver takes a preconditioner (``solver="pcg"`` or
+              ``"pcg_sr"``) and there is a diffusion term (``diffusion_mat`` not None), ``None`` otherwise and on the
+              CuPy backend (resolved in ``allocate``, see :meth:`resolved_precond`; the default of the Poisson solves).
             - ``"MultiGrid"``: geometric multigrid V-cycle
               (:class:`~struphy.linear_algebra.multigrid.preconditioner.MultiGridPreconditioner`,
               requires ``solver="pcg"`` or ``"pcg_sr"``).
@@ -245,7 +255,7 @@ class ImplicitDiffusion(Propagator):
 
         solver_params : SolverParameters, default=None
             Iterative-solver controls (for example ``tol``, ``maxiter``,
-            ``verbose``, ``info``, ``recycle``).
+            ``recycle``).
             If ``None``, defaults to ``SolverParameters()``.
 
         enforce_compatibility : bool, default=False
@@ -309,7 +319,7 @@ class ImplicitDiffusion(Propagator):
             check_option(self.diffusion_mat, self.OptsDiffusionMat)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsDiffusionPrecond)
-            if self.precond is not None:
+            if self.precond not in (None, "auto"):
                 assert self.solver in ("pcg", "pcg_sr"), f"precond={self.precond!r} requires solver='pcg' or 'pcg_sr'."
             if self.diffusion_mat is None:
                 assert self.precond not in ("MultiGrid", "StiffnessPreconditioner"), (
@@ -383,7 +393,13 @@ class ImplicitDiffusion(Propagator):
             elif isinstance(rho, ParticlesToGrid):
                 filter_params = None
                 if self.options.filter_params is not None:
-                    filter_params = self.options.filter_params.get(rho.pic_variable)
+                    # e.g. "fourier_mask" with k_perp_min: the mask is built here, from the domain and the equilibrium
+                    filter_params = resolve_filter_params(
+                        self.options.filter_params.get(rho.pic_variable),
+                        Propagator.domain,
+                        Propagator.mass_ops.eq_mhd,
+                        Propagator.derham,
+                    )
 
                 rhs = AccumulatorVector(
                     rho.pic_variable.particles,
@@ -394,7 +410,7 @@ class ImplicitDiffusion(Propagator):
                     filter_params=filter_params,
                 )
 
-                if not self._deposits_delta_f(rhs.particles) and rhs.space_id == "H1":
+                if self.neutralizing_background and not self._deposits_delta_f(rhs.particles) and rhs.space_id == "H1":
                     l2_proj = L2Projector("H1", Propagator.mass_ops)
                     # neutralising background -n0: the accumulator deposits the particle density (weights) and the
                     # charge (number and sign) is in the coefficient of the source, which the background shares
@@ -438,7 +454,6 @@ class ImplicitDiffusion(Propagator):
 
         # initial guess and solver params
         self._x0 = self.options.x0
-        self._info = self.options.solver_params.info
 
         if self.options.stab_mat == "Id":
             stab_mat = IdentityOperator(phi.space)
@@ -451,15 +466,10 @@ class ImplicitDiffusion(Propagator):
             avg = WeightedAverageProjection(self.derham, stab_mat, average_dirs)
             stab_mat = stab_mat @ (IdentityOperator(stab_mat.domain, stab_mat.codomain) - avg)
 
-        if self.options.diffusion_mat is None:
-            diffusion_mat = None
-        elif isinstance(self.options.diffusion_mat, str):
-            diffusion_mat = getattr(self.mass_ops, self.options.diffusion_mat)
-        else:
-            diffusion_mat = self.options.diffusion_mat
-            assert isinstance(diffusion_mat, WeightedMassOperator)
-            assert diffusion_mat.domain == self.derham.grad.codomain
-            assert diffusion_mat.codomain == self.derham.grad.codomain
+        diffusion_mat = self._diffusion_matrix()
+        self._diffusion_mat = diffusion_mat
+        precond = self.resolved_precond()
+        self._precond = precond
 
         # Set lhs matrices (without dt)
         self._stab_mat = stab_mat
@@ -473,11 +483,9 @@ class ImplicitDiffusion(Propagator):
             mid = diffusion_mat
             grad, grad_t = self.derham.grad, self.derham.grad.T
             B1 = self.derham.boundary_ops["1"]
-            if self.options.precond != "MultiGrid" and all(
-                op is B1 for op in getattr(diffusion_mat, "boundary_ops", (None,))
-            ):
+            if precond != "MultiGrid" and all(op is B1 for op in getattr(diffusion_mat, "boundary_ops", (None,))):
                 mid = diffusion_mat.without_boundary_ops()
-            if self.options.precond != "MultiGrid":
+            if precond != "MultiGrid":
                 # on the GPU, the gradient and its transpose with their boundary operators as one kernel each
                 grad, grad_t = fuse_boundary_gradient(grad), fuse_boundary_gradient(grad_t)
             self._diffusion_op = grad_t @ mid @ grad
@@ -488,7 +496,6 @@ class ImplicitDiffusion(Propagator):
         self._mg = None
         self._stiffness_pc = None
         self._pc_sig_1 = self._sigma_1
-        precond = self.options.precond
         if precond is None:
             pc = None
         elif precond == "MultiGrid":
@@ -521,7 +528,6 @@ class ImplicitDiffusion(Propagator):
             x0=self.x0,
             tol=self.options.solver_params.tol,
             maxiter=self.options.solver_params.maxiter,
-            verbose=self.options.solver_params.verbose,
             recycle=self.options.solver_params.recycle,
         )
 
@@ -530,6 +536,7 @@ class ImplicitDiffusion(Propagator):
         self._tmp_energy = phi.space.zeros()
         self._rhs = phi.space.zeros()
         self._rhs2 = phi.space.zeros()
+        self._phin_scaled = phi.space.zeros()
         self._tmp_src = phi.space.zeros()
 
         # constant function and its weak form M0 @ 1, for removing the kernel component of the rhs
@@ -607,13 +614,81 @@ class ImplicitDiffusion(Propagator):
             and bool(preconditioner._parse_directions(self.options.stab_average))
         )
 
+    def _diffusion_matrix(self):
+        r"""The diffusion matrix :math:`\mathbb D` (``diffusion_mat``: ``None``, the name of a mass operator of
+        ``mass_ops`` or a :class:`~struphy.feec.mass.WeightedMassOperator`). Subclasses may build other operators
+        (sums of weighted mass operators) here."""
+        if self.options.diffusion_mat is None:
+            return None
+        if isinstance(self.options.diffusion_mat, str):
+            return getattr(self.mass_ops, self.options.diffusion_mat)
+        diffusion_mat = self.options.diffusion_mat
+        assert isinstance(diffusion_mat, WeightedMassOperator)
+        assert diffusion_mat.domain == self.derham.grad.codomain
+        assert diffusion_mat.codomain == self.derham.grad.codomain
+        return diffusion_mat
+
+    def resolved_precond(self) -> str | None:
+        """The name of the preconditioner that is used: ``precond``, or for ``precond="auto"``
+        ``"StiffnessPreconditioner"`` if the solver takes a preconditioner (``"pcg"``, ``"pcg_sr"``) and there is a
+        diffusion term (``diffusion_mat`` not None), else ``None``. Also ``None`` on the CuPy backend (the Kronecker
+        inverse of the stiffness preconditioner is not device-ready yet, so an explicit
+        ``precond="StiffnessPreconditioner"`` fails there) and for a nearly singular system without compatibility
+        projection (see :meth:`_incompatible_near_singular`)."""
+        precond = self.options.precond
+        if precond != "auto":
+            return precond
+        if self.options.solver in ("pcg", "pcg_sr") and self.options.diffusion_mat is not None:
+            precond = "StiffnessPreconditioner"
+        else:
+            precond = None
+        if precond is not None and xp.cupy_backend:
+            # the Kronecker inverse of the stiffness preconditioner is not yet device-ready (feectools
+            # KroneckerStencilMatrix.prepare_device mixes host arrays)
+            logger.info(f"{self.__class__.__name__}: CuPy backend, no preconditioner for precond='auto'")
+            precond = None
+        if precond is not None and self._incompatible_near_singular():
+            # the solution has a huge constant mode (net source / sigma_1), which pcg with the stiffness
+            # preconditioner does not reach (it stalls), while plain cg converges
+            logger.info(
+                f"{self.__class__.__name__}: nearly singular system (sigma_1 = {self._sigma_1}) without compatibility "
+                "projection of the rhs, no preconditioner for precond='auto'"
+            )
+            precond = None
+        logger.info(f"{self.__class__.__name__}: precond='auto' resolved to {precond!r}")
+        return precond
+
+    def _incompatible_near_singular(self) -> bool:
+        """True if the diffusion operator is singular (no Dirichlet boundary, tensor-product splines, see
+        :attr:`operator_is_singular`), the stabilization is tiny (``sigma_1 < 1e-8``) and does not remove the
+        average, and the right-hand side is not made compatible (``enforce_compatibility=False``): then a net source
+        gives phi a huge constant mode. Can be called in ``allocate`` before the operators are built.
+
+        Limitations: with ``divide_by_dt=True`` the stabilization of the system is ``sigma_1 / dt``, but ``sigma_1``
+        is compared (dt is not known in ``allocate``; the Poisson solves use ``divide_by_dt=False``). Polar splines
+        are treated as regular (see :attr:`operator_is_singular`), so a polar problem without Dirichlet boundary,
+        with tiny ``sigma_1`` and a net source keeps the (polar) stiffness preconditioner."""
+        if not isinstance(self.variables.phi.spline.vector, StencilVector) or self.derham.polar_splines:
+            return False
+        if any(any(bc) for bc in self.derham.dirichlet_bc):
+            return False
+        if getattr(self.options, "enforce_compatibility", False) or self.options.stab_average is not None:
+            return False
+        sig_1 = abs(self._sigma_1)
+        return sig_1 < 1e-8
+
+    def _stiffness_mid(self):
+        """The matrix in the middle of the stiffness preconditioner: ``diffusion_mat`` (its name or the operator);
+        subclasses that build their own diffusion matrix return it here."""
+        return self.options.diffusion_mat
+
     def _build_stiffness_pc(self, sig_1: float) -> preconditioner.StiffnessPreconditioner:
         """StiffnessPreconditioner for ``sig_1 * stab_mat (I - A) + grad.T @ diffusion_mat @ grad``."""
         return preconditioner.StiffnessPreconditioner(
             self.mass_ops,
             "grad",
             sigma=sig_1,
-            mid=self.options.diffusion_mat,
+            mid=self._stiffness_mid(),
             stab=self.options.stab_mat,
             stab_average=self.options.stab_average,
             **self.options.precond_params,
@@ -672,8 +747,13 @@ class ImplicitDiffusion(Propagator):
             rhs = self._rhs
             rhs *= 0.0
         else:
-            rhs = self._stab_mat.dot(phin, out=self._rhs)
-            rhs *= sig_2
+            # scale phi^n, not the product: the product leaves the padding of its output untouched, which an
+            # in-place scaling would multiply by sig_2 at every call (overflow after many calls, then NaN)
+            phin.copy(out=self._phin_scaled)
+            self._phin_scaled *= sig_2
+            # zero first: the sources added below would otherwise accumulate in the padding
+            self._rhs *= 0.0
+            rhs = self._stab_mat.dot(self._phin_scaled, out=self._rhs)
 
         self._rhs2 *= 0.0
         for src, coeff in zip(self.sources, self.coeffs):
@@ -745,7 +825,6 @@ class ImplicitDiffusion(Propagator):
         if self._fix_gauge:
             out.mul_iadd(-self._m0_ones.inner(out) / self._ones_m0_ones, self._ones)
 
-        if self._info:
-            logger.warning(f"\nSolver info: {info}")
+        logger.debug(f"\nSolver info: {info}")
 
         self.update_feec_variables(phi=out)

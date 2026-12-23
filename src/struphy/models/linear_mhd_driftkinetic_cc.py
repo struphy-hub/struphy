@@ -9,11 +9,13 @@ from struphy.models.scalars import FunctionScalarPIC
 from struphy.models.species import ParticleSpecies
 from struphy.models.utils import (
     add_energetic_ion_scalars,
+    b_par_filter,
     energetic_ion_mu_energy,
     magnetic_discretization_doc,
     set_guiding_center_push_algos,
 )
 from struphy.models.variables import FEECVariable, PICVariable
+from struphy.pic.particles import Particles5D
 from struphy.propagators.base import Propagator
 from struphy.propagators.current_coupling_5d_curlb import CurrentCoupling5DCurlb
 from struphy.propagators.current_coupling_5d_curlb_1form import CurrentCoupling5DCurlb1form
@@ -67,6 +69,8 @@ class LinearMHDDriftkineticCC(LinearMHD):
         Replace the propagators ``bg_current``, ``bg_pressure`` and ``sound`` by one propagator ``magnetosonic``
         (:class:`~struphy.propagators.magnetosonic_cross_b0.MagnetosonicCrossB0`), a different discretization of the
         same equations, only with ``b_space="Hdiv"`` (default: False).
+    energy_budget: bool
+        Save the scalars ``en_refill`` and ``en_weight`` (default: False).
     """
 
     # propagators renamed when the model joined the LinearEuler family (options of old run metadata)
@@ -125,6 +129,10 @@ class LinearMHDDriftkineticCC(LinearMHD):
             "cc5d_gradb",
             "cc5d_curlb",
         )
+        # the guiding-center pushers as one symmetric (second-order) block: each of them alone does not conserve the
+        # constants of motion (P_phi, epsilon, mu) of the equilibrium f0, so a Lie splitting of the two creates a
+        # spurious delta-f (and delta-f energy) of first order in dt (issue #882)
+        strang_groups = (("push_bxe", "push_parallel"),) + LinearMHD.Propagators.strang_groups
 
         def __init__(
             self,
@@ -176,7 +184,7 @@ class LinearMHDDriftkineticCC(LinearMHD):
             "cc5d_gradb",
             "cc5d_curlb",
         )
-        strang_groups = ()
+        strang_groups = (("push_bxe", "push_parallel"),)
 
         def __init__(self, b_field: FEECVariable = None, **kwargs):
             super().__init__(b_field=b_field, **kwargs)
@@ -199,6 +207,7 @@ class LinearMHDDriftkineticCC(LinearMHD):
         b_space: LinearMHD.OptsBSpace = "Hdiv",
         projected: bool = False,
         magnetosonic_cross_b0: bool = False,
+        energy_budget: bool = False,
     ):
         if magnetosonic_cross_b0 and b_space != "Hdiv":
             raise ValueError('magnetosonic_cross_b0=True requires b_space="Hdiv".')
@@ -220,6 +229,8 @@ class LinearMHDDriftkineticCC(LinearMHD):
             self.params["hot_mass_number"],
             self.params["hot_epsilon"],
         )
+        if self.params["energy_budget"]:
+            self.energetic_ions.n_cols_diagnostics = Particles5D.default_n_cols["diagnostics"] + 2
 
     def _propagator_args(self):
         """:meta private:"""
@@ -250,6 +261,9 @@ class LinearMHDDriftkineticCC(LinearMHD):
         scalars = super()._create_scalars()
         en_fB = FunctionScalarPIC(self._compute_en_fB, self.energetic_ions.var)
         add_energetic_ion_scalars(scalars, self.mhd, self.energetic_ions, extra={"en_fB": en_fB}, kinetic_name="en_fv")
+        if self.params["energy_budget"]:
+            scalars["en_refill"] = FunctionScalarPIC(self._compute_en_refill, self.energetic_ions.var)
+            scalars["en_weight"] = FunctionScalarPIC(self._compute_en_weight, self.energetic_ions.var)
         return scalars
 
     def generate_default_parameter_file(self, path=None, prompt=True):
@@ -266,8 +280,25 @@ class LinearMHDDriftkineticCC(LinearMHD):
         # parallel component of the magnetic field perturbation (2-form or 1-form), a 0-form
         self._PB = Propagator.basis_ops.PB if self._b_space == "Hdiv" else Propagator.basis_ops.PB1form
 
+        self._b_par_filter = b_par_filter(self.propagators)
+
+        if self.params["energy_budget"]:
+            self.energetic_ions.var.particles.enable_energy_budget()
+
+    def _compute_en_refill(self):
+        Ab = self.mhd.mass_number
+        Ah = self.energetic_ions.var.species.mass_number
+        return self.energetic_ions.var.particles.refill_energy[0] * Ah / Ab
+
+    def _compute_en_weight(self):
+        Ab = self.mhd.mass_number
+        Ah = self.energetic_ions.var.species.mass_number
+        return self.energetic_ions.var.particles.weight_energy[0] * Ah / Ab
+
     def _compute_en_fB(self):
-        return energetic_ion_mu_energy(self.mhd, self.energetic_ions, self._PB, self.em_fields.b_field)
+        return energetic_ion_mu_energy(
+            self.mhd, self.energetic_ions, self._PB, self.em_fields.b_field, b_par_filter=self._b_par_filter
+        )
 
     @classmethod
     def doc_pde(cls):
@@ -374,17 +405,24 @@ class LinearMHDDriftkineticCC(LinearMHD):
         - Parallel energetic-particle energy: ``en_fv``
         - Magnetic-moment energetic-particle energy: ``en_fB``
         - Total energy: ``en_tot = en_U + en_thermal + en_B + en_fv + en_fB``
-        - Lost particles: ``n_lost_particles``"""
+        - Lost particles: ``n_lost_particles``
+        - With ``energy_budget=True``: ``en_refill`` and ``en_weight``"""
 
     @classmethod
     def doc_discretization(cls):
         """Time integration is performed by the following propagators (in sequence). The default parameter file of this
-        model (``struphy params LinearMHDDriftkineticCC``) sets the energy-conserving discrete gradient methods of the
-        reference discretization for the guiding-center pushers: ``algo="discrete_gradient_2nd_order"`` (implicit
-        mid-point) for ``push_bxe`` and ``algo="discrete_gradient_1st_order_newton"`` (Itoh-Abe with Newton
-        iterations) for ``push_parallel``. The explicit Runge-Kutta methods (``algo="explicit"``) are cheaper but not
-        energy conserving. With ``magnetosonic_cross_b0=True``, ``bg_current``, ``bg_pressure`` and ``sound`` are replaced
-        by :class:`~struphy.propagators.magnetosonic_cross_b0.MagnetosonicCrossB0`. The propagators are listed for
+        model (``struphy params LinearMHDDriftkineticCC``) sets the energy-conserving second-order discrete gradient
+        method ``algo="discrete_gradient_2nd_order"`` (implicit mid-point) for both guiding-center pushers,
+        ``push_bxe`` and ``push_parallel``. The two pushers form one symmetric block of the splitting
+        (``strang_groups``: ``push_bxe`` with ``dt/2``, ``push_parallel`` with ``dt``,
+        ``push_bxe`` with ``dt/2``), so that this block (not the whole Lie-Trotter step) is second order in time
+        also with ``split_algo="LieTrotter"``: each pusher alone does not conserve the constants of motion of the
+        equilibrium ``f0``, and a first-order splitting of the two (or a first-order pusher, e.g.
+        ``"discrete_gradient_1st_order_newton"``) creates spurious delta-f weights and a drift of the delta-f energy
+        ``en_fv + en_fB`` of first order in ``dt`` (issue #882). The explicit Runge-Kutta methods
+        (``algo="explicit"``) are cheaper but not energy conserving. With ``magnetosonic_cross_b0=True``,
+        ``bg_current``, ``bg_pressure`` and ``sound`` are replaced by
+        :class:`~struphy.propagators.magnetosonic_cross_b0.MagnetosonicCrossB0`. The propagators are listed for
         ``b_space="Hdiv"``, followed by those that differ with ``b_space="Hcurl"`` (the curl-curl shear-Alfvén step
         coupled to the magnetization of the energetic ions, and the 1-form couplings and guiding-center pushers):"""
         return magnetic_discretization_doc(cls)

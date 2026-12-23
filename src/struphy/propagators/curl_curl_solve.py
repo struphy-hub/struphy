@@ -166,7 +166,7 @@ class CurlCurlSolve(Propagator):
 
         solver_params : SolverParameters, default=None
             Iterative-solver controls (for example ``tol``, ``maxiter``,
-            ``verbose``, ``info``, ``recycle``).
+            ``recycle``).
             If ``None``, defaults to ``SolverParameters()``.
         """
 
@@ -213,7 +213,7 @@ class CurlCurlSolve(Propagator):
         self._options = new
 
     @profile
-    def allocate(self, verbose: bool = False):
+    def allocate(self):
         if self.options.sigma < 0.0:
             raise ValueError(f"CurlCurlSolve needs sigma >= 0 (SPD operator), got {self.options.sigma = }.")
 
@@ -269,7 +269,6 @@ class CurlCurlSolve(Propagator):
 
         # initial guess and solver params
         self._x0 = self.options.x0
-        self._info = self.options.solver_params.info
 
         if self.options.stab_mat == "Id":
             stab_mat = IdentityOperator(e.space)
@@ -332,7 +331,6 @@ class CurlCurlSolve(Propagator):
             x0=self.x0,
             tol=self.options.solver_params.tol,
             maxiter=self.options.solver_params.maxiter,
-            verbose=self.options.solver_params.verbose,
             recycle=self.options.solver_params.recycle,
         )
 
@@ -394,7 +392,6 @@ class CurlCurlSolve(Propagator):
             out = self._solver.solve(self._rhs, out=self._tmp)
         info = self._solver._info
 
-        if self._info:
-            logger.info(info)
+        logger.debug(info)
 
         self.update_feec_variables(e=out)

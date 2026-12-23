@@ -8,7 +8,6 @@ from feectools.linalg.basic import IdentityOperator, ScaledLinearOperator
 from feectools.linalg.block import BlockLinearOperator, BlockVectorSpace
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.feec.mass import L2Projector
@@ -27,7 +26,7 @@ from struphy.io.options import LiteralOptions, OptionsBase
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
-from struphy.propagators.utils import VelocityMass
+from struphy.propagators.utils import VelocityMass, check_deprecated_model_option, warn_deprecated_model_option
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
@@ -212,6 +211,8 @@ class VariationalPBEvolve(Propagator):
             assert new.space == "Hdiv"
             self._b = new
 
+    OptsModel = Literal["full_p", "linear", "perturbative"]
+
     def __init__(
         self,
         div_u: FEECVariable = None,
@@ -219,6 +220,7 @@ class VariationalPBEvolve(Propagator):
         pt3: FEECVariable = None,
         bt2: FEECVariable = None,
         rho: FEECVariable = None,
+        model: OptsModel = "full_p",
     ):
         r"""
         Parameters
@@ -237,10 +239,15 @@ class VariationalPBEvolve(Propagator):
             Density perturbation :math:`\tilde\rho` (``"L2"`` space, not updated) of the mass matrix
             :math:`\mathbb M^2_\rho` (total density :math:`\rho_0 + \tilde\rho`) of a velocity in ``"Hdiv"``;
             None for :math:`\mathbb M^2_{\rho_0}`. Not used for a velocity in ``"H1vec"``.
+
+        model : {"full_p", "linear", "perturbative"}, default="full_p"
+            Variant of the propagator, fixed by the model.
         """
         assert rho is None or (isinstance(rho, FEECVariable) and rho.space == "L2")
         self._rho = rho
+        check_option(model, self.OptsModel)
         self.variables = self.Variables()
+        self.model = model
         self.div_u = div_u
         self.u2 = u2
         self.pt3 = pt3
@@ -252,8 +259,9 @@ class VariationalPBEvolve(Propagator):
 
         Parameters
         ----------
-        model : {"full_p", "linear", "perturbative"}, default="full_p"
-            Pressure-magnetic coupled model variant.
+        model : str, default=None
+            Deprecated and ignored: the variant is the constructor argument ``model``, set by the model. A value
+            that differs from it raises an error.
         gamma : float, default=5/3
             Adiabatic index.
         weights : {"frozen", "midpoint"}, default=None
@@ -289,11 +297,10 @@ class VariationalPBEvolve(Propagator):
 
         # specific literals
         OptsSchurPrecond = Literal["MassMatrixPreconditioner", "StiffnessPreconditioner"]
-        OptsModel = Literal["full_p", "linear", "perturbative"]
         OptsWeights = Literal["frozen", "midpoint"]
         OptsSolver = Literal["pcg", "pcg_sr", "cg", "pbicgstab", "rpbicgstab"]
         # propagator options
-        model: OptsModel = "full_p"
+        model: str = None
         gamma: float = 5.0 / 3.0
         weights: OptsWeights = None
         solver: OptsSolver = None
@@ -305,17 +312,13 @@ class VariationalPBEvolve(Propagator):
 
         def __post_init__(self):
             # checks
-            check_option(self.model, self.OptsModel)
-            if self.weights is None:
-                self.weights = "midpoint" if self.model == "perturbative" else "frozen"
-            check_option(self.weights, self.OptsWeights)
-            assert self.model == "perturbative" or self.weights == "frozen", (
-                'weights="midpoint" is only available for model="perturbative".'
-            )
-            if self.solver is None:
-                self.solver = "rpbicgstab" if self.weights == "midpoint" else "pcg"
-            check_option(self.solver, self.OptsSolver)
-            assert self.weights == "frozen" or self.solver in ("pbicgstab", "rpbicgstab"), (
+            warn_deprecated_model_option(self)
+            # the defaults of weights and solver depend on the variant and are resolved in allocate()
+            if self.weights is not None:
+                check_option(self.weights, self.OptsWeights)
+            if self.solver is not None:
+                check_option(self.solver, self.OptsSolver)
+            assert self.weights != "midpoint" or self.solver is None or self.solver in ("pbicgstab", "rpbicgstab"), (
                 f'weights="midpoint" needs solver="rpbicgstab" or "pbicgstab" (not symmetric), got {self.solver!r}.'
             )
             check_option(self.precond, LiteralOptions.OptsMassPrecond)
@@ -340,14 +343,34 @@ class VariationalPBEvolve(Propagator):
         self._options = new
         logger.info(f"\nNew options for propagator '{self.__class__.__name__}':\n{self._options}")
 
+    def _resolve_weights_solver(self) -> tuple[str, str]:
+        """The options ``weights`` and ``solver`` with their defaults for the variant ``model`` of the propagator
+        (``"midpoint"`` and ``"rpbicgstab"`` for ``"perturbative"``, ``"frozen"`` and ``"pcg"`` otherwise), checked
+        against it."""
+        weights = self.options.weights
+        if weights is None:
+            weights = "midpoint" if self.model == "perturbative" else "frozen"
+        assert self.model == "perturbative" or weights == "frozen", (
+            'weights="midpoint" is only available for model="perturbative".'
+        )
+        solver = self.options.solver
+        if solver is None:
+            solver = "rpbicgstab" if weights == "midpoint" else "pcg"
+        assert weights == "frozen" or solver in ("pbicgstab", "rpbicgstab"), (
+            f'weights="midpoint" needs solver="rpbicgstab" or "pbicgstab" (not symmetric), got {solver!r}.'
+        )
+        return weights, solver
+
     @profile
     def allocate(self):
-        self._model = self.options.model
+        check_deprecated_model_option(self)
+        self._model = self.model
         self._lin_solver = self.options.solver_params
         self._nonlin_solver = self.options.nonlin_solver
         self._linearize = self.options.nonlin_solver.linearize
         self._gamma = self.options.gamma
-        self._midpoint = self.options.weights == "midpoint"
+        weights, self._solver = self._resolve_weights_solver()
+        self._midpoint = weights == "midpoint"
 
         if self.div_u is None:
             self._divu = None
@@ -368,8 +391,6 @@ class VariationalPBEvolve(Propagator):
             self._bt2 = None
         else:
             self._bt2 = self.bt2.spline.vector
-
-        self._info = self._nonlin_solver.info and (MPI.COMM_WORLD.Get_rank() == 0)
 
         self._u_space = self.variables.u.space
         self._u_form = self.derham.space_to_form[self._u_space]
@@ -394,10 +415,14 @@ class VariationalPBEvolve(Propagator):
         # Kronecker preconditioner of the Schur operator, built for the time step in prepare_time_step
         # built from the equilibrium: exact for the Schur operator of the linear model, an approximation (still a fixed
         # linear preconditioner) for the perturbative one
+        unmet = [] if self._model in ("linear", "perturbative") else ['model="linear" or "perturbative"']
+        if self.derham.polar_splines:
+            unmet += ["tensor-product splines"]
         self._schur_pc = alfven_schur_preconditioner(
             self,
-            [] if self._model in ("linear", "perturbative") else ['model="linear" or "perturbative"'],
+            unmet,
             u_space=self._u_space,
+            solver=self._solver,
         )
         self._schur_pc_dt = None
 
@@ -439,7 +464,7 @@ class VariationalPBEvolve(Propagator):
         self._create_linear_form_p()
 
         if self._linearize:
-            self._extracted_b2 = self.derham.extraction_ops["2"].dot(self.projected_equil.b2)
+            self._extracted_b2 = self.projected_equil.b2
 
     def prepare_time_step(self, dt: float):
         """Kronecker preconditioner of the Schur operator for the time step ``dt`` (with
@@ -464,9 +489,7 @@ class VariationalPBEvolve(Propagator):
     def __call_picard(self, dt):
         """Solve the non linear system for updating the variables using Newton iteration method"""
         # In fact it is linear due to the explicit update, only one iteration will be done at each time step
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalPBEvolve")
+        logger.debug("Newton iteration in VariationalPBEvolve")
 
         un = self.variables.u.spline.vector
         pn = self.variables.p.spline.vector
@@ -632,8 +655,7 @@ class VariationalPBEvolve(Propagator):
                 err = max(err, self.mass_ops.M3.dot_inner(dp, dp))
             stop = conv.stop(err, it)
 
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
 
             if stop:
                 break
@@ -647,8 +669,7 @@ class VariationalPBEvolve(Propagator):
 
             # normalized right-hand side: the tolerance of the linear solver is relative to the residual
             incr = dot_normalized(self._inv_Jacobian, self._tmp_f, self._tmp_incr)
-            if self._info:
-                logger.info(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
+            logger.debug(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
             un1 -= incr[0]
             bn1 -= incr[1]
 
@@ -724,7 +745,6 @@ class VariationalPBEvolve(Propagator):
             pc=self.pc_Mv,
             tol=1e-10,
             maxiter=1000,
-            verbose=False,
         )
 
         self._I2 = IdentityOperator(self.derham.V2pol)
@@ -811,12 +831,11 @@ class VariationalPBEvolve(Propagator):
 
         self._inv_Jacobian = SchurSolverFull(
             self._Jacobian,
-            self.options.solver,
+            self._solver,
             # fixed (linear) preconditioner: an inner iterative solve is expensive and not a linear operator
             pc=self._Mrho_pc,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 
