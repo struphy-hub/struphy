@@ -1039,3 +1039,21 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
   divide, stays away from zero with the inverse metric.
 - Found, not changed: `cc_lin_mhd_5d_M` takes six matrix blocks that it never fills, and no propagator calls it.
   `cc_lin_mhd_5d_gradB(_1form)` skip refilled markers (`markers[first_pusher_idx] == -1`), the `_dg` kernels do not.
+
+## Remaining accumulation kernels: 6D 1-form coupling, Vlasov-Maxwell, drift-kinetic Maxwell
+
+- **Kernels (10).** `cc_lin_mhd_6d_{1,2}(_mf)_1form`, `linear_vlasov_ampere_mf`, `vlasov_maxwell_mf`, `dk_maxwell(_mf)`,
+  `gc_density_0form`, `div_u_weak_1form`: same arguments, order and arithmetic as pyccel, one thread per marker
+  (`AccumulatorVector`/`Accumulator` pass `n_threads=args_markers.n_markers`). No pyccel signature changed.
+- **Races.** Matrices and vectors are added atomically in the fillers; the `_mf` fillings go to the thread's own marker
+  column. `cc_lin_mhd_6d_1_mf_1form` needs no atomics at all.
+- **Device helpers.** `particle_to_mat_kernels.cuh` gets `vec_fill_b_v1` and `m_v_fill_b_v1_full` (nine blocks and the
+  vector). Both compute the spans themselves, as in pyccel, so `dk_maxwell` evaluates the splines twice per marker.
+- **Skipped markers.** `div_u_weak_1form` tests `valid_mks` (holes and ghosts), the others `markers[0, ip] == -1`.
+  `linear_vlasov_ampere_mf` also sets the factor `c_p` of boundary particles (`markers[-1, ip] == -2`) to zero.
+- **Propagators.** `VlasovAmpereCoupling`, `EfieldWeightsCoupling` and `VlasovMaxwellCoupling` no longer ignore
+  `matrix_free=True` on CuPy; `DriftKineticMaxwellCoupling` no longer refuses the CuPy backend (it also needs the CUDA
+  version of `push_vpar_with_efield`). Scalars that go to kernels (`epsilon`, `c_2`, `c_3`, `skew`) are Python floats.
+- **Parameter size.** `dk_maxwell` takes 9 `Array6D` and 14 `Array3D` views, below 4 KB.
+- **Tests.** `PARITY_CASES` entries for all ten; the 1-form variants reuse the builders of the 2-form kernels. They have
+  only been compiled as C++ (signature check); neither the CPU emulation nor a GPU has run them yet.

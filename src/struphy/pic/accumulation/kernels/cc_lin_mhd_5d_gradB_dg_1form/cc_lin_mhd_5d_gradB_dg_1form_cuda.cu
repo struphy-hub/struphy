@@ -12,8 +12,9 @@ using namespace struphy_cuda;
  *
  * B_p = 1 / B*_parallel ((bv + bv_eq) x)(b_0 x) [w_p mu_p (grad B_parallel + grad B_parallel,eq) ep_scale +
  * const_factor (eta_p - eta_p^n)] (/ sqrt(g) for basis_u = 2) at the midpoint eta_mid = (eta_p + eta_p^n) / 2,
- * wrapped into [0, 1) in periodic directions and folded (mirrored) into [0, 1] in non-periodic directions, where eta_p^n is in the marker columns first_pusher_idx to first_pusher_idx + 2, with bv = G^{-1} B^1, bv_eq = G^{-1}
- * B^1_eq and B*_parallel = b_0 . (bv + bv_eq + epsilon v_parallel curl b_0 / sqrt(g)). One thread per marker.
+ * wrapped into [0, 1) in periodic directions and folded (mirrored) into [0, 1] in non-periodic directions, where
+ * eta_p^n is in the marker columns first_pusher_idx to first_pusher_idx + 2, with bv = G^{-1} B^1, bv_eq = G^{-1} B^1_eq
+ * and B*_parallel = b_0 . (bv + bv_eq + epsilon v_parallel curl b_0 / sqrt(g)). One thread per marker.
  *
  * @param args_markers Marker buffer (n_cols x n_markers, one column per marker); the weight is in column 5,
  *     v_parallel in column 3 and mu in column mu_idx.

@@ -147,7 +147,7 @@ class EfieldWeightsCoupling(Propagator):
             Apply the particle matrix matrix-free, with its rank-one filling stored per marker
             (:class:`~struphy.pic.accumulation.particles_to_grid.MarkerOperator`), instead of assembling it: one
             spline evaluation and one deposition per marker and solver iteration instead of the products of all pairs
-            of basis functions per marker. Needs 4 auxiliary marker columns. Ignored on the CuPy backend.
+            of basis functions per marker. Needs 4 auxiliary marker columns.
         """
 
         alpha: float = 1.0
@@ -196,8 +196,7 @@ class EfieldWeightsCoupling(Propagator):
         e = self.variables.e.spline.vector
         particles = self.variables.ions.particles
 
-        # the matrix-free kernels have no CUDA version
-        self._matrix_free = self.options.matrix_free and xp.get_backend() != "cupy"
+        self._matrix_free = self.options.matrix_free
         if self._matrix_free:
             # the vector, and the filling of the matrix per marker (in the first free columns of the marker array)
             self._column = particles.args_markers.first_free_idx

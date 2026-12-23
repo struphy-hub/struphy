@@ -148,7 +148,7 @@ class CurrentCoupling6DCurrent(Propagator):
             Apply the particle matrix matrix-free, with its symmetric filling stored per marker
             (:class:`~struphy.pic.accumulation.particles_to_grid.MarkerOperator`), instead of assembling it: one
             spline evaluation and one deposition per marker and solver iteration instead of the products of all pairs
-            of basis functions per marker. Needs 6 auxiliary marker columns. Ignored on the CuPy backend.
+            of basis functions per marker. Needs 6 auxiliary marker columns.
         """
 
         # propagator options

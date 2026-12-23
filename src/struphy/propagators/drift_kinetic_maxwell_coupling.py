@@ -695,7 +695,8 @@ class DriftKineticMaxwellCoupling(Propagator):
 
         # coefficients
         equation_params = self.variables.ions.species.equation_params
-        epsilon = equation_params.epsilon
+        # a Python float (a 0-d array on CuPy; CUDA kernels take scalars)
+        epsilon = float(equation_params.epsilon)
         self._epsilon = epsilon
         # lam^2 = (epsilon lam_s)^2, chi = sum_s (epsilon_s kappa_s)^2, c2_s = kappa_s^2 epsilon_s, c3_s = 1 / epsilon_s
         # (see the equation parameters; epsilon_s carries the sign of the charge, c2_s c3_s = kappa_s^2 > 0)
@@ -714,8 +715,9 @@ class DriftKineticMaxwellCoupling(Propagator):
             c2 = eq_params.kappa**2 * eq_params.epsilon if self.options.c2 is None else self.options.c2
             c3 = 1.0 / eq_params.epsilon if self.options.c3 is None else self.options.c3
             assert c2 * c3 > 0.0, f"c2 * c3 must be > 0, got c2={c2}, c3={c3}."
-            self._c2s.append(c2)
-            self._c3s.append(c3)
+            # Python floats (0-d arrays on CuPy; CUDA kernels take scalars)
+            self._c2s.append(float(c2))
+            self._c3s.append(float(c3))
         # the coefficients of the first species (ions)
         self._c2 = self._c2s[0]
         self._c3 = self._c3s[0]
@@ -790,7 +792,6 @@ class DriftKineticMaxwellCoupling(Propagator):
                 )
 
         # accumulation of A_par and S (assembled, or matrix-free) and the vector j, per species
-        assert xp.get_backend() != "cupy", "DriftKineticMaxwellCoupling has no CUDA kernels yet."
         self._matrix_free = self.options.matrix_free
         self._accums = []
         self._A_pars = []
@@ -800,7 +801,7 @@ class DriftKineticMaxwellCoupling(Propagator):
         self._args_accum_posts = []
         for var in species_vars:
             particles = var.particles
-            eps_s = var.species.equation_params.epsilon
+            eps_s = float(var.species.equation_params.epsilon)
             if self._matrix_free:
                 # the vector, and the fillings of the matrices per marker (in the first free columns of the markers)
                 column = particles.args_markers.first_free_idx

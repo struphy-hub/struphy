@@ -157,7 +157,7 @@ class PressureCoupling6D(Propagator):
             stored per marker (:class:`~struphy.pic.accumulation.particles_to_grid.MarkerOperator` with
             ``n_blocks=3``), instead of assembling its six symmetric blocks: per marker and solver iteration, one
             evaluation of each block and one deposition into each block instead of the products of all pairs of basis
-            functions per marker. Needs 6 auxiliary marker columns. Ignored on the CuPy backend.
+            functions per marker. Needs 6 auxiliary marker columns.
         """
 
         # propagator options
