@@ -113,3 +113,7 @@ def eval_magnetic_energy(
         b_para /= det_df
 
         markers[first_diagnostics_idx, ip] = mu * (abs_B + b_para)
+
+    # fmt: off
+    #$ omp end parallel
+    # fmt: on
