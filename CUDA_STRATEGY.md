@@ -973,3 +973,18 @@ Step 4 of the [porting order](#porting-order): the 17 kernels that the two model
 - `pic/utilities.get_electron_thermal_energy` converts the quadrature weights and points with `xp.asarray`.
 - `numpy.sign` is zero at zero; the canonical toroidal momentum kernels write it as `(v > 0) - (v < 0)`.
 - The clamp of the normalized flux maps a NaN to 0 (`!(s >= 0)`), as in pyccel, so the table index stays in range.
+
+- Ten pushers, one thread per marker, launched by `Pusher` with `n_threads=n_markers`; each thread writes only its own
+  marker, so there are no races. Scratch arrays and spline values are per-thread locals.
+- The `_1form` variants (`push_bxu_*_1form`, `push_vxb_*_1form`) keep the operation order of their pyccel kernels
+  (`DF (b1 x G u) / det_df`, `DF^{-T} b1`), not that of the 2-form siblings.
+- The skipping rules differ and are kept: `markers[0] == -1` (`push_bxu_*`, `push_random_diffusion_stage`),
+  `first_pusher_idx == -1` (`push_vxb_implicit_1form`, which pushes boundary particles), the same plus the `-2` flag
+  (`push_vxb_analytic_1form`, `push_deterministic_diffusion_stage`), and `valid_mks` (`push_v_with_efield_mu`,
+  `push_vpar_with_efield`).
+- `push_bxu_Hdiv_pauli` keeps the arguments `pn1, pn2, pn3`, with which pyccel sizes its derivative buffers; the CUDA
+  buffers have the fixed size `MAX_SPLINE_DEGREE + 1`.
+- `push_vxb_analytic_1form` relies on the separate `prepare_push` pass; it is not in `_KERNELS_PREPARING_ROWS`.
+- `PushRandomDiffusion` draws its noise on the device on CuPy (`xp.random.standard_normal`); NumPy runs keep
+  `multivariate_normal`, so the random numbers of the two backends differ.
+- `simulation/tests/test_compile_cuda_kernels.py` builds its own kernel without CUDA version (`unported`).

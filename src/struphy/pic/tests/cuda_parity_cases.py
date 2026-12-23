@@ -23,6 +23,7 @@ from struphy.pic.tests.kernel_test_args import (
     BOUNDARY_CONDITIONS,
     DERHAM_CELLS,
     DERHAM_DEGREE,
+    MARKER_INDICES,
     N_ANALYTIC_DOMAINS,
     N_GEOMETRY_DOMAINS,
     N_MARKERS,
@@ -983,6 +984,125 @@ def thermal_energy_args(domain):
     )
 
 
+# ---------------------------------------------------------------- field_pushers
+
+# ---------------------------------------------------------------- field pushers (1-form fields, Pauli, diffusion)
+
+
+def push_bxu_Hdiv_pauli_args(domain):
+    return (
+        0.2,
+        0,
+        *hybrid_6d_markers(domain),
+        derham_arguments(),
+        *DERHAM_DEGREE,
+        *spline_coefficients(n=7, seed=121),  # b2, u2, b0
+        xp.asarray(np.random.default_rng(122).random(N_MARKERS)),  # mu
+    )
+
+
+def push_vxb_1form_args(domain):
+    """The first planes of the coefficients vanish, and with them the field at markers with small eta1, whose velocity
+    must not change; markers 0 and 3 are skipped, marker 1 (a boundary particle) by the analytic kernel only."""
+    coefficients = spline_coefficients(n=3, seed=123)
+    for c in coefficients:
+        c[:7] = 0.0
+    return (0.2, 0, *gc_marker_arguments((0, 0, 0), domain), derham_arguments(), *coefficients)
+
+
+def push_v_with_efield_mu_args(domain):
+    """The magnetic moment is in marker row 7 (row 4, the default of marker_arguments, holds a velocity here)."""
+    args_markers, args_domain = hybrid_6d_markers(domain)
+    args_markers = type(args_markers)(
+        args_markers.markers.copy(),
+        args_markers.valid_mks.copy(),
+        N_MARKERS,
+        *MARKER_INDICES[:-1],
+        7,  # mu_idx
+        args_markers.bc_type.copy(),
+        False,
+    )
+    return (0.2, 0, args_markers, args_domain, derham_arguments(), *spline_coefficients(n=6, seed=124), 0.7)
+
+
+def push_vpar_with_efield_args(domain):
+    """The fields keep B*_parallel, by which the kernel divides, away from zero."""
+    (curl_unit_b_dot_b0,) = spline_coefficients(n=1, seed=129)
+    return (
+        0.2,
+        0,
+        *gc_marker_arguments((0, 0, 0), domain),
+        derham_arguments(),
+        0.37,
+        *spline_coefficients(n=3, seed=125),  # e1
+        *offset_coefficients(3, 126, 3.0),  # b2
+        *spline_coefficients(n=3, seed=127),  # curl_unit_b2
+        *offset_coefficients(1, 128, 5.0),  # B_dot_b
+        0.1 * curl_unit_b_dot_b0,
+        0.7,
+    )
+
+
+# (boundary conditions, Butcher method, stage, index into geometry_domain()): the GC_DOMAINS without a singular
+# Jacobian at eta1 = 0, since markers are placed next to every boundary
+DIFFUSION_DOMAINS = (0, 2, 5, 12)
+DIFFUSION_STAGE_CASES = tuple(
+    (bc, method, stage, DIFFUSION_DOMAINS[n % len(DIFFUSION_DOMAINS)])
+    for n, (bc, method, stage) in enumerate(
+        (bc, method, stage)
+        for bc in BOUNDARY_CONDITIONS
+        for method in ("forward_euler", "rk4")
+        for stage in range(ButcherTableau(method).n_stages)
+    )
+)
+
+
+def diffusion_markers(bc, domain):
+    """Markers of :func:`marker_arguments`; markers 5 to 34 are next to a boundary (distance 2e-4), ten per axis on
+    alternating sides, so that the small steps of the diffusion pushers take some of them across it."""
+    args_markers, _ = marker_arguments(bc)
+    markers = args_markers.markers
+    for axis in range(3):
+        markers[axis, 5 + axis : 35 : 6] = 2e-4
+        markers[axis, 8 + axis : 35 : 6] = 1.0 - 2e-4
+    markers[8:11] = markers[:3]  # the start positions, at first_pusher_idx
+    return args_markers, geometry_domain(domain).args_domain
+
+
+def push_deterministic_diffusion_stage_args(case):
+    from struphy.pic.pushing.kernels.push_deterministic_diffusion_stage import push_deterministic_diffusion_stage
+
+    bc, method, stage, domain = case
+    args = (
+        *diffusion_markers(bc, domain),
+        derham_arguments(),
+        *offset_coefficients(1, 130, 5.0),  # pi_u, a positive density
+        *spline_coefficients(n=3, seed=131),  # pi_grad_u
+        1.3,
+        *butcher_arguments(method)[:3],
+    )
+    # reach this stage independently on each backend (one thread per marker, as Pusher launches it)
+    for previous in range(stage):
+        push_deterministic_diffusion_stage(0.05, previous, *args, n_threads=args[0].n_markers)
+    return (0.05, stage, *args)
+
+
+def push_random_diffusion_stage_args(case):
+    from struphy.pic.pushing.kernels.push_random_diffusion_stage import push_random_diffusion_stage
+
+    bc, method, stage, domain = case
+    args = (
+        *diffusion_markers(bc, domain),
+        xp.asarray(np.random.default_rng(132).normal(size=(3, N_MARKERS))),  # noise
+        0.5,
+        *butcher_arguments(method)[:3],
+    )
+    # reach this stage independently on each backend (one thread per marker, as Pusher launches it)
+    for previous in range(stage):
+        push_random_diffusion_stage(0.02, previous, *args, n_threads=args[0].n_markers)
+    return (0.02, stage, *args)
+
+
 PARITY_CASES = {
     # atomic additions: the summation order over elements differs from pyccel
     "kernel_3d_mat": ParityCases((0, 1), kernel_3d_mat_args, rtol=1e-12, atol=1e-13, n_threads=kernel_3d_mat_threads),
@@ -1168,5 +1288,35 @@ PARITY_CASES = {
     # one thread per quadrature point
     "thermal_energy": ParityCases(
         GC_DOMAINS, thermal_energy_args, n_threads=thermal_energy_threads, rtol=1e-10, atol=1e-10
+    ),
+    # field_pushers
+    # pushers with 1-form fields, a magnetic moment or diffusion, one thread per marker
+    **{
+        f"push_bxu_{space}_1form": ParityCases(BXU_CASES, push_bxu_args, n_threads=markers_of(2), **GEOMETRY_TOLERANCES)
+        for space in U_SPACES
+    },
+    "push_bxu_Hdiv_pauli": ParityCases(
+        GC_DOMAINS, push_bxu_Hdiv_pauli_args, n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+    ),
+    **{
+        f"push_vxb_{algo}_1form": ParityCases(
+            GC_DOMAINS, push_vxb_1form_args, n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+        )
+        for algo in ("analytic", "implicit")
+    },
+    "push_v_with_efield_mu": ParityCases(
+        GC_DOMAINS, push_v_with_efield_mu_args, n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+    ),
+    "push_vpar_with_efield": ParityCases(
+        GC_DOMAINS, push_vpar_with_efield_args, n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+    ),
+    "push_deterministic_diffusion_stage": ParityCases(
+        DIFFUSION_STAGE_CASES,
+        push_deterministic_diffusion_stage_args,
+        n_threads=markers_of(2),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "push_random_diffusion_stage": ParityCases(
+        DIFFUSION_STAGE_CASES, push_random_diffusion_stage_args, n_threads=markers_of(2), **GEOMETRY_TOLERANCES
     ),
 }

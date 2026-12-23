@@ -3,8 +3,9 @@
 import logging
 from dataclasses import dataclass
 
+import cunumpy as xp
 from line_profiler import profile
-from numpy import array, random
+from numpy import random
 
 from struphy.io.options import OptionsBase
 from struphy.models.variables import PICVariable
@@ -111,7 +112,7 @@ class PushRandomDiffusion(Propagator):
         particles = self.variables.var.particles
 
         # one column per marker, like the markers
-        self._noise = array(particles.markers[:3])
+        self._noise = xp.array(particles.markers[:3])
 
         self._butcher = self.options.butcher
         # temp fix due to refactoring of ButcherTableau:
@@ -147,11 +148,15 @@ class PushRandomDiffusion(Propagator):
 
         particles = self.variables.var.particles
 
-        self._noise[:] = random.multivariate_normal(
-            self._mean,
-            self._cov,
-            particles.n_markers_max,
-        ).T
+        if xp.cupy_backend:
+            # drawn on the device (the covariance is the identity)
+            self._noise[:] = xp.random.standard_normal(self._noise.shape)
+        else:
+            self._noise[:] = random.multivariate_normal(
+                self._mean,
+                self._cov,
+                particles.n_markers_max,
+            ).T
 
         # push markers
         self._pusher(dt)
