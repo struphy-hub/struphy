@@ -3,6 +3,7 @@ equilibria of a sheared and a homogeneous slab: allocation of the ideal models, 
 coefficient diagnostics, and the frequency of a standing wave."""
 
 import functools
+import os
 
 import cunumpy as xp
 from maybempi import MPI
@@ -19,7 +20,7 @@ from struphy import (
     perturbations,
 )
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
-from struphy.models import VariationalMHD_with_q
+from struphy.models import ColdFluid
 from struphy.propagators.base import Propagator
 
 GAMMA = 5.0 / 3.0
@@ -45,11 +46,15 @@ def linear_cn(model_class):
     return constructor
 
 
+def _fluid(model):
+    """The fluid species: ``fluid`` in the variational fluid family (MHDWithQ), ``mhd`` in the variational linear MHD
+    models."""
+    return model.fluid if hasattr(model, "fluid") else model.mhd
+
+
 def _variant(model):
-    """The option `model` of the variational density and pb/qb propagators for this model."""
-    if isinstance(model, VariationalMHD_with_q):
-        return "full_q"
-    return model.propagator_variants["variat_dens"]
+    """The variant `model` of the variational density and pb/qb propagators of this model."""
+    return model.propagators.variat_dens.model
 
 
 def sheared_slab(num_elements=16):
@@ -88,11 +93,16 @@ def allocate_ideal(
     "frozen" in the sound step of the q model). Models must be
     allocated and run one after the other, since they share the class attributes of Propagator (derham, ...)."""
     equil, domain, num_elements, degree = setup
-    model = model_class(with_viscosity=False, with_resistivity=False)
+    # the ideal models: the models of the variational fluid family (e.g. MHDWithQ, full-f) have no dissipation flags
+    cls = getattr(model_class, "func", model_class)
+    if isinstance(cls, type) and issubclass(cls, ColdFluid):
+        model = model_class()
+    else:
+        model = model_class(with_viscosity=False, with_resistivity=False)
     variant = _variant(model)
 
     model.propagators.variat_dens.options = model.propagators.variat_dens.Options(
-        model=variant, solver_params=SOLVER, nonlin_solver=NONLIN
+        solver_params=SOLVER, nonlin_solver=NONLIN
     )
     if hasattr(model.propagators, "variat_mom"):
         model.propagators.variat_mom.options = model.propagators.variat_mom.Options(
@@ -105,23 +115,19 @@ def allocate_ideal(
             solver_params=SOLVER, schur_precond=schur_precond, **cn_weights
         )
         # the sound step of the q model has only the weights at t^n
-        sound_variant = model.propagator_variants["variat_lin_sound"]
-        sound_weights = {"weights": "frozen"} if sound_variant == "linear_q" else cn_weights
-        props.variat_lin_sound.options = props.variat_lin_sound.Options(
-            model=sound_variant, solver_params=SOLVER, **sound_weights
-        )
+        sound_weights = {"weights": "frozen"} if props.variat_lin_sound.model == "linear_q" else cn_weights
+        props.variat_lin_sound.options = props.variat_lin_sound.Options(solver_params=SOLVER, **sound_weights)
     if hasattr(props, "variat_pb"):
         props.variat_pb.options = props.variat_pb.Options(
-            model=variant, solver_params=SOLVER, nonlin_solver=NONLIN, schur_precond=schur_precond
+            solver_params=SOLVER, nonlin_solver=NONLIN, schur_precond=schur_precond
         )
     if hasattr(props, "variat_qb"):
         props.variat_qb.options = props.variat_qb.Options(
-            model=variant, solver_params=SOLVER, nonlin_solver=NONLIN, implicit_weights=implicit_weights
+            solver_params=SOLVER, nonlin_solver=NONLIN, implicit_weights=implicit_weights
         )
     # the two substeps of split_sound=True (the Alfven step does not depend on the thermodynamic variable)
     if hasattr(props, "variat_alfven"):
         props.variat_alfven.options = props.variat_alfven.Options(
-            model=variant.removesuffix("_q"),
             solver_params=SOLVER,
             nonlin_solver=NONLIN,
             implicit_weights=implicit_weights,
@@ -129,12 +135,12 @@ def allocate_ideal(
         )
     if hasattr(props, "variat_sound"):
         props.variat_sound.options = props.variat_sound.Options(
-            model=variant, solver_params=SOLVER, nonlin_solver=NONLIN, implicit_weights=implicit_weights
+            solver_params=SOLVER, nonlin_solver=NONLIN, implicit_weights=implicit_weights
         )
 
     if variant == "full_q":
-        model.mhd.density.add_background(FieldsBackground(type="FluidEquilibrium", variable="n3"))
-        model.mhd.sqrt_p.add_background(FieldsBackground(type="FluidEquilibrium", variable="q3"))
+        _fluid(model).density.add_background(FieldsBackground(type="FluidEquilibrium", variable="n3"))
+        _fluid(model).sqrt_p.add_background(FieldsBackground(type="FluidEquilibrium", variable="q3"))
         model.em_fields.b_field.add_background(FieldsBackground(type="FluidEquilibrium", variable="b2"))
 
     if perturb is not None:
@@ -146,7 +152,7 @@ def allocate_ideal(
 
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder=name),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, name)),
         time_opts=Time(dt=dt, Tend=dt),
         domain=domain,
         equil=equil,
@@ -159,9 +165,10 @@ def allocate_ideal(
 
 def state(model):
     """Local coefficient arrays of (rho, u, q or p, B), comparable between different simulations."""
-    thermo = model.mhd.sqrt_p if hasattr(model.mhd, "sqrt_p") else model.mhd.pressure
+    thermo = _fluid(model).sqrt_p if hasattr(_fluid(model), "sqrt_p") else _fluid(model).pressure
     return [
-        var.spline.vector.toarray() for var in (model.mhd.density, model.mhd.velocity, thermo, model.em_fields.b_field)
+        var.spline.vector.toarray()
+        for var in (_fluid(model).density, _fluid(model).velocity, thermo, model.em_fields.b_field)
     ]
 
 
@@ -177,7 +184,7 @@ def perturb_velocity(amp, direction="x", L=1.0):
 
     def perturb(model):
         for comp, (mode, phase) in enumerate(((1, 0.0), (1, 1.0), (2, 2.0))):
-            model.mhd.velocity.add_perturbation(
+            _fluid(model).velocity.add_perturbation(
                 perturbations.ModesSin(
                     **{modes: (mode,)}, amps=(amp,), theta=(phase,), comp=comp, given_in_basis="physical", **lengths
                 )
@@ -209,19 +216,19 @@ def standing_wave(tmp_path, model_class, setup, Lz, comp, amp, dt, n_steps):
         model_class,
         setup,
         dt,
-        lambda m: m.mhd.velocity.add_perturbation(
+        lambda m: _fluid(m).velocity.add_perturbation(
             perturbations.ModesSin(ns=(1,), amps=(amp,), comp=comp, Lz=Lz, given_in_basis="physical")
         ),
     )
     Mv = Propagator.mass_ops.Mv
-    u0 = model.mhd.velocity.spline.vector.copy()
+    u0 = _fluid(model).velocity.spline.vector.copy()
     norm0 = Mv.dot_inner(u0, u0)
     proj = [1.0]
     for _ in range(n_steps):
         model.integrate(dt)
-        proj.append(Mv.dot_inner(model.mhd.velocity.spline.vector, u0) / norm0)
+        proj.append(Mv.dot_inner(_fluid(model).velocity.spline.vector, u0) / norm0)
     proj = xp.array(proj)
     i = int(xp.argmax(proj < 0.0))
     assert i > 0, f"no zero crossing of the projection in {n_steps} steps: {proj}"
     t_zero = dt * (i - 1 + proj[i - 1] / (proj[i - 1] - proj[i]))
-    return model.mhd.velocity.spline.vector.toarray(), xp.pi / 2 / t_zero
+    return _fluid(model).velocity.spline.vector.toarray(), xp.pi / 2 / t_zero

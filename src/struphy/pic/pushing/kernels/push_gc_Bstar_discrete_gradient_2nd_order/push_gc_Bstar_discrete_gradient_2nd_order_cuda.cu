@@ -37,8 +37,8 @@ using namespace struphy_cuda;
  * @param evaluate_e_field Whether the electric field is added to grad H.
  *
  * Converged markers and holes (first_pusher_idx == -1) are skipped. The residual (|eta^{n+1,k+1} - eta^{n+1,k}|^2 +
- * relative change of v_parallel squared)^{1/2}, absolute in v_parallel if v^{n+1,k} == 0, is written to residual_idx
- * and the kinetic boundary conditions are applied after the update.
+ * change of v_parallel squared)^{1/2} is written to residual_idx and the kinetic boundary conditions are applied after
+ * the update.
  */
 extern "C" __global__ void push_gc_Bstar_discrete_gradient_2nd_order(
     double dt, int stage, MarkerArgs args_markers, DomainArgs args_domain, DerhamArgs args_derham, double epsilon,
@@ -169,15 +169,12 @@ extern "C" __global__ void push_gc_Bstar_discrete_gradient_2nd_order(
     for (int j = 0; j < 3; ++j) args_markers.markers(j, ip) = eta_n[j] + dt * k[j];
     args_markers.markers(3, ip) = v_n + dt * k_v;
 
-    // residual (relative in v, absolute if v_k == 0)
-    double v_scale = fabs(v_k);
-    if (v_scale == 0.0) v_scale = 1.0;
-
+    // residual
     // CUDA-only d1, ..., d4: the increments whose squares pyccel sums
     double d1 = args_markers.markers(0, ip) - eta_k[0];
     double d2 = args_markers.markers(1, ip) - eta_k[1];
     double d3 = args_markers.markers(2, ip) - eta_k[2];
-    double d4 = (args_markers.markers(3, ip) - v_k) / v_scale;
+    double d4 = args_markers.markers(3, ip) - v_k;
     args_markers.markers(residual_idx, ip) = sqrt(d1 * d1 + d2 * d2 + d3 * d3 + d4 * d4);
 
     // apply kinetic boundary conditions

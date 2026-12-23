@@ -44,7 +44,7 @@ def _weibel_growth_rate(
     model = VlasovMaxwellQuasiNeutral(epsilon=-1.0, lam=lam, kappa=1.0)
 
     out_folders = os.path.join(test_folder, "VlasovMaxwellQuasiNeutral")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder=f"weibel_lam{lam:g}_Np{Np}_{loading}")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, f"weibel_lam{lam:g}_Np{Np}_{loading}"))
 
     k = 1.25
     vth1 = 0.02 / math.sqrt(2)

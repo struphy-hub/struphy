@@ -389,7 +389,7 @@ def marker_operator_dot_args(case):
 
 def eval_magnetic_energy_PBb_args(domain):
     """129 markers in domain `domain` of geometry_domain(): marker 0 is a hole, markers 1 and 2 have positions outside
-    [0, 1) (evaluated at mod(eta, 1)); the result goes to the diagnostics column."""
+    [0, 1) (folded in the non-periodic eta1, wrapped in the periodic eta2); the result goes to the diagnostics column."""
     args_markers, _ = marker_arguments((0, 0, 0))
     markers = args_markers.markers
     markers[0, 1] = 1.3
@@ -402,12 +402,13 @@ def eval_magnetic_energy_PBb_args(domain):
         args_markers.mu_idx,
         *offset_coefficients(1, 56, 2.0),  # abs_B0
         *spline_coefficients(n=1, seed=57),  # PBb
+        xp.array([False, True, True]),  # periodic
     )
 
 
 def eval_gradB_ediff_args(domain):
     """129 markers in domain `domain` of geometry_domain(): marker 0 is a hole, the old positions (first_pusher_idx)
-    are shifted by up to 0.05 and the midpoint of marker 2 lies outside [0, 1) (evaluated at mod(eta_mid, 1)); the
+    are shifted by up to 0.05 and the midpoint of marker 2 lies outside [0, 1) (folded in the non-periodic eta1); the
     result goes to column 19."""
     args_markers, _ = marker_arguments((0, 0, 0))
     markers = args_markers.markers
@@ -421,6 +422,7 @@ def eval_gradB_ediff_args(domain):
         derham_arguments(),
         *spline_coefficients(n=6, seed=59),  # gradB, grad_PB_b
         19,
+        xp.array([False, True, True]),  # periodic
     )
 
 
@@ -1153,7 +1155,8 @@ def gc_iteration_arguments(bc, domain, scheme):
     keeps away from zero (round-off), and the Newton update moves markers across both boundaries. In the AXIS_DOMAINS
     the shift in eta1 is ten times smaller, so mid-points keep away from the axis. Exceptions, for the branches: marker
     4 has no shift and the same v_parallel at n and (n+1, k) (zero-distance branch), marker 5 no shift in eta2 only,
-    marker 6 the same v_parallel, and marker 7 v_parallel = 0 at (n+1, k) (absolute residual)."""
+    marker 6 the same v_parallel, marker 7 v_parallel = 0 at (n+1, k) (absolute residual), and marker 8 shifts of 1e-9
+    (below the threshold of the Newton kernels)."""
     args_markers, args_domain = gc_marker_arguments(bc, domain)
     old = args_markers.markers
     # ten free columns before the last one (the ID), more than marker_arguments() has
@@ -1165,6 +1168,7 @@ def gc_iteration_arguments(bc, domain, scheme):
         shifts[0] *= 0.1
     shifts[:, 4] = 0.0
     shifts[1, 5] = 0.0
+    shifts[:, 8] = 1e-9
     v_n = rng.uniform(0.5, 2.0, N_MARKERS)
     v_k = v_n + rng.uniform(0.1, 0.4, N_MARKERS)
     v_k[[4, 6]] = v_n[[4, 6]]
@@ -1288,10 +1292,10 @@ def gc_coupling_aligned_fields(seed):
     )
 
 
-def gc_coupling_velocity(space, seed, scale=1.0):
-    """Coefficients of U in `space` ("Hdiv", "H1vec", "Hcurl") times `scale`; the 2-form is smaller by another factor
-    of ten, because its D-splines are of order 8 (cells) per axis."""
-    factor = 0.1 * scale if space == "Hdiv" else scale
+def gc_coupling_velocity(space, seed):
+    """Coefficients of U in `space` ("Hdiv", "H1vec", "Hcurl"); the 2-form is smaller by a factor of ten, because its
+    D-splines are of order 8 (cells) per axis."""
+    factor = 0.1 if space == "Hdiv" else 1.0
     return tuple(factor * c for c in spline_coefficients(3, seed))
 
 
@@ -1360,17 +1364,18 @@ def push_gc_cc_J2_dg_init_Hdiv_args(domain):
     )
 
 
-# (index into geometry_domain(), const_factor, alpha): with and without the discrete-gradient term and the relaxation
+# (index into geometry_domain(), alpha, periodic): with and without the relaxation, eta1 folded or wrapped
 GC_COUPLING_DG_CASES = tuple(
-    (domain, const_factor, alpha)
-    for domain, (const_factor, alpha) in zip(GC_DOMAINS, ((0.7, 0.5), (0.0, 1.0), (-0.4, 1.0)) * 2)
+    (domain, alpha, (periodic1, True, True))
+    for domain, (alpha, periodic1) in zip(GC_DOMAINS, ((0.5, False), (1.0, True), (1.0, False)) * 2)
 )
 
 
 def push_gc_cc_J2_dg_Hdiv_args(case):
     """The old positions (first_pusher_idx) are shifted by up to 0.05; the mid-point of marker 2 is above 1 and that of
-    marker 3 (first_pusher_idx == -1, not skipped by this kernel) below 0, both evaluated at mod(eta_mid, 1)."""
-    domain, const_factor, alpha = case
+    marker 3 (first_pusher_idx == -1, not skipped by this kernel) below 0, both wrapped in periodic directions and folded in the
+    others."""
+    domain, alpha, periodic = case
     args_markers, args_domain = gc_marker_arguments((0, 0, 0), domain)
     markers = args_markers.markers
     first = args_markers.first_pusher_idx
@@ -1385,9 +1390,8 @@ def push_gc_cc_J2_dg_Hdiv_args(case):
         0.37,
         *gc_coupling_aligned_fields(145),
         *gc_coupling_velocity("Hdiv", 148),
-        *gc_coupling_velocity("Hdiv", 149, scale=0.5),  # ud
-        const_factor,
         alpha,
+        xp.array(periodic),
     )
 
 
@@ -1508,7 +1512,7 @@ def cc_lin_mhd_5d_gradB_dg_init_args(fields):
 
 def cc_lin_mhd_5d_gradB_dg_args(fields):
     """As the initial guess, with old positions (first_pusher_idx) shifted by up to 0.05; the midpoints of markers 2 and
-    5 lie outside [0, 1) (evaluated at mod(eta_mid, 1)), above and below."""
+    5 lie outside [0, 1), above (folded in the non-periodic eta1) and below (wrapped in the periodic eta2)."""
     init = cc_lin_mhd_5d_gradB_dg_init_args(fields)
 
     def build(case):
@@ -1521,7 +1525,7 @@ def cc_lin_mhd_5d_gradB_dg_args(fields):
         markers[first, 2] = 1.2
         markers[1, 5] = -0.2
         markers[first + 1, 5] = -0.3
-        return (*args, 1.7)
+        return (*args, 1.7, xp.array([False, True, True]))
 
     return build
 

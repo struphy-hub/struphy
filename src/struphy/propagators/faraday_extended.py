@@ -233,8 +233,6 @@ class FaradayExtended(Propagator):
             ],
             "tol": 1.0e-8,
             "maxiter": 3000,
-            "info": False,
-            "verbose": False,
             "recycle": True,
         }
         return dct

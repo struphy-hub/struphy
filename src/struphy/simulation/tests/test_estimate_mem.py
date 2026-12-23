@@ -41,7 +41,7 @@ def test_estimate_mem_feec_only_matches_allocation(out_folders):
     exactly match the real (backing-array) memory footprint after allocate()."""
     model = Maxwell()
 
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="light_wave_1d")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "light_wave_1d"))
     time_opts = Time(dt=0.05, Tend=50.0)
     domain = domains.Cuboid(r3=20.0)
     grid = grids.TensorProductGrid(num_elements=(1, 1, 32))
@@ -104,7 +104,7 @@ def test_estimate_mem_hybrid_feec_and_pic(out_folders):
     (separately estimated) marker-saving buffer."""
     model = VlasovAmpereOneSpecies(alpha=1.0, epsilon=-1.0)
 
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="weak_Landau")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "weak_Landau"))
     time_opts = Time(dt=0.05, Tend=15)
     domain = domains.Cuboid(r1=12.56)
     grid = grids.TensorProductGrid(num_elements=(16, 1, 1))

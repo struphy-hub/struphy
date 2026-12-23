@@ -116,8 +116,6 @@ def test_propagator1D(num_elements, degree, bcs, mapping, epsilon, dt):
     solver["type"] = ["gmres", None]
     solver["tol"] = 1.0e-8
     solver["maxiter"] = 3000
-    solver["info"] = True
-    solver["verbose"] = True
     solver["recycle"] = True
 
     TwoFluidQuasiNeutralFull.derham = derham
@@ -319,8 +317,6 @@ def test_propagator2D(num_elements, degree, bcs, mapping, epsilon, dt):
     solver["type"] = ["gmres", None]
     solver["tol"] = 1.0e-8
     solver["maxiter"] = 3000
-    solver["info"] = True
-    solver["verbose"] = True
     solver["recycle"] = True
 
     TwoFluidQuasiNeutralFull.derham = derham

@@ -69,7 +69,7 @@ def test_shear_alfven_cc5d_stiffness_preconditioner(monkeypatch, nonlinear: bool
         )
         prop = model.propagators.shear_alf
         prop.options = prop.Options(
-            precond=precond, nonlinear=nonlinear, solver_params=SolverParameters(tol=1e-12, maxiter=1000, info=True)
+            precond=precond, nonlinear=nonlinear, solver_params=SolverParameters(tol=1e-12, maxiter=1000)
         )
         sim = Simulation(
             model=model,
@@ -263,9 +263,9 @@ def test_density_matrix_free(u_space: str):
     args = (
         model.energetic_ions.equation_params.epsilon,
         2.0,
-        *[blk._data for blk in eq.b2.blocks],
-        *[blk._data for blk in eq.unit_b1.blocks],
-        *[blk._data for blk in eq.curl_unit_b2.blocks],
+        *[blk._data for blk in eq.tp.b2.blocks],
+        *[blk._data for blk in eq.tp.unit_b1.blocks],
+        *[blk._data for blk in eq.tp.curl_unit_b2.blocks],
         form_int,
     )
     column = particles.args_markers.first_free_idx

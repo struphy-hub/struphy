@@ -28,11 +28,9 @@ def _setup(beta: float, pc: float, u_space: str = "Hdiv"):
     props = model.propagators
     lin = SolverParameters(tol=1e-13, maxiter=3000)
     nl = NonlinearSolverParameters(tol=1e-12, maxiter=100)
-    props.variat_dens.options = props.variat_dens.Options(model="perturbative", solver_params=lin, nonlin_solver=nl)
+    props.variat_dens.options = props.variat_dens.Options(solver_params=lin, nonlin_solver=nl)
     props.variat_lin_alfven.options = props.variat_lin_alfven.Options(solver_params=lin)
-    props.variat_lin_sound.options = props.variat_lin_sound.Options(
-        model="linear_p", solver_params=lin, nonlin_solver=nl
-    )
+    props.variat_lin_sound.options = props.variat_lin_sound.Options(solver_params=lin, nonlin_solver=nl)
     props.variat_nonlinear.options = props.variat_nonlinear.Options(solver_params=lin, nonlin_solver=nl)
     Simulation(
         model=model,

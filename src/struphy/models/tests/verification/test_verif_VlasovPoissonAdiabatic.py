@@ -54,7 +54,7 @@ def test_ion_acoustic_Landau(
     # environment options
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "VlasovPoissonAdiabatic")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder=f"ion_acoustic_qn_{quasi_neutral}")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, f"ion_acoustic_qn_{quasi_neutral}"))
 
     # time stepping
     time_opts = Time(dt=0.05, Tend=15)
@@ -169,7 +169,7 @@ def test_neutral_full_f_background(
 
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "VlasovPoissonAdiabatic")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="neutral_full_f")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "neutral_full_f"))
 
     # n0 = 1 and T_e = p / n0 = beta |B0|^2 / 2 = 1
     equil = equils.HomogenSlab(B0z=1.0, beta=2.0, n0=1.0)

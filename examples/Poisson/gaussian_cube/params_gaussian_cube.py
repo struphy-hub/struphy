@@ -12,7 +12,7 @@ import argparse
 from pathlib import Path
 
 # Command line options
-# `--out-folder` and `--sim-folder` set the output folder; the profiling driver passes its own
+# `--path-out` sets the output folder; the profiling driver passes its own
 # (see `ProfilingCase.build_commands`).
 # `--precond` selects the preconditioner (the variant), see the submit script; pproc_gaussian_cube.py takes the
 # same flags.
@@ -20,14 +20,14 @@ from pathlib import Path
 # no -h here when imported by the pproc script, which has its own help
 parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
-    "--out-folder",
-    default=str(Path(__file__).resolve().parent),
-    help="Folder in which the output folder is created (default: beside this file).",
+    "--path-out",
+    default=str(Path(__file__).resolve().parent / "sim_1"),
+    help="Output folder of the run (default: sim_1 beside this file; a relative path is "
+    "relative to the current directory).",
 )
-parser.add_argument("--sim-folder", default="sim_1", help="Name of the output folder.")
 parser.add_argument(
     "--precond",
-    default="None",
+    default="StiffnessPreconditioner",
     choices=["None", "MultiGrid", "StiffnessPreconditioner"],
     help="Name of the preconditioner (None for no preconditioner).",
 )
@@ -163,8 +163,7 @@ model.em_fields.source.save_data = not args.no_output
 
 # Environment options
 env = EnvironmentOptions(
-    out_folders=args.out_folder,
-    sim_folder=args.sim_folder,
+    path_out=args.path_out,
     restart=False,
     save_step=args.steps,  # save the first and the last snapshot only
     save_restart=not args.no_output,
@@ -239,7 +238,7 @@ sim = Simulation(
 
 from struphy.linear_algebra.solver import SolverParameters
 
-solver_params = SolverParameters(tol=1e-8, maxiter=3000, info=True, recycle=False)
+solver_params = SolverParameters(tol=1e-8, maxiter=3000, recycle=False)
 model.propagators.poisson.options = model.propagators.poisson.Options(
     stab_eps=0.0,
     solver=args.solver,

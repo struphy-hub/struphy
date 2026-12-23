@@ -20,6 +20,7 @@ from struphy.linear_algebra.schur_solver import SchurSolverFull
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
 from struphy.models.variables import FEECVariable
 from struphy.propagators.base import Propagator
+from struphy.propagators.utils import check_deprecated_model_option, warn_deprecated_model_option
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
@@ -29,7 +30,7 @@ class VariationalSoundEvolve(Propagator):
     r""":ref:`FEEC <gempic>` discretization of the coupling of the velocity and :math:`q = \sqrt p` (sound waves) of the
     variational MHD models in :math:`q`: find :math:`\mathbf u \in (H^1)^3` and :math:`q \in L^2` such that, with the
     transport operator :math:`\mathcal S_{\bar q}(\mathbf v) = \nabla \cdot (\bar q \mathbf v) + \left(\frac \gamma 2 -
-    1\right) \bar q\, \nabla \cdot \mathbf v`, depending on the option ``model``:
+    1\right) \bar q\, \nabla \cdot \mathbf v`, depending on the variant ``model`` (constructor argument, set by the model):
 
     * ``"full_q"`` (full MHD):
 
@@ -129,7 +130,11 @@ class VariationalSoundEvolve(Propagator):
             assert new.space == "L2"
             self._q = new
 
-    def __init__(self, div_u: FEECVariable = None, u2: FEECVariable = None, qt3: FEECVariable = None):
+    OptsModel = Literal["full_q", "linear_q", "perturbative_q"]
+
+    def __init__(
+        self, div_u: FEECVariable = None, u2: FEECVariable = None, qt3: FEECVariable = None, model: OptsModel = "full_q"
+    ):
         r"""
         Parameters
         ----------
@@ -141,8 +146,13 @@ class VariationalSoundEvolve(Propagator):
             Auxiliary second-order variable :math:`\hat q` (``"L2"`` space) of the linear and perturbative models,
             advanced with :math:`\partial_t \hat q + \mathcal S_q(\mathbf u) = 0`. It enters only the energy, not the
             momentum equation.
+
+        model : {"full_q", "linear_q", "perturbative_q"}, default="full_q"
+            Variant of the propagator, fixed by the model.
         """
+        check_option(model, self.OptsModel)
         self.variables = self.Variables()
+        self.model = model
         self.div_u = div_u
         self.u2 = u2
         self.qt3 = qt3
@@ -153,8 +163,9 @@ class VariationalSoundEvolve(Propagator):
 
         Parameters
         ----------
-        model : {"full_q", "linear_q", "perturbative_q"}, default="full_q"
-            Model variant.
+        model : str, default=None
+            Deprecated and ignored: the variant is the constructor argument ``model``, set by the model. A value
+            that differs from it raises an error.
         gamma : float, default=5/3
             Adiabatic index.
         solver : LiteralOptions.OptsSymmSolver, default="pcg"
@@ -176,9 +187,8 @@ class VariationalSoundEvolve(Propagator):
         """
 
         # specific literals
-        OptsModel = Literal["full_q", "linear_q", "perturbative_q"]
         # propagator options
-        model: OptsModel = "full_q"
+        model: str = None
         gamma: float = 5.0 / 3.0
         solver: LiteralOptions.OptsSymmSolver = "pcg"
         precond: LiteralOptions.OptsMassPrecond = "MassMatrixPreconditioner"
@@ -188,7 +198,7 @@ class VariationalSoundEvolve(Propagator):
 
         def __post_init__(self):
             # checks
-            check_option(self.model, self.OptsModel)
+            warn_deprecated_model_option(self)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsMassPrecond)
 
@@ -197,8 +207,6 @@ class VariationalSoundEvolve(Propagator):
                 self.solver_params = SolverParameters()
             if self.nonlin_solver is None:
                 self.nonlin_solver = NonlinearSolverParameters()
-            if self.implicit_weights is None:
-                self.implicit_weights = self.model in ("linear_q", "perturbative_q")
 
     @property
     def options(self) -> Options:
@@ -214,17 +222,19 @@ class VariationalSoundEvolve(Propagator):
 
     @profile
     def allocate(self):
-        self._model = self.options.model
+        check_deprecated_model_option(self)
+        self._model = self.model
         self._lin_solver = self.options.solver_params
         self._nonlin_solver = self.options.nonlin_solver
         self._linearize = self.options.nonlin_solver.linearize
         self._gamma = self.options.gamma
         self._implicit_weights = self.options.implicit_weights
+        if self._implicit_weights is None:
+            self._implicit_weights = self._model in ("linear_q", "perturbative_q")
         self._divu = None if self.div_u is None else self.div_u.spline.vector
         self._u2 = None if self.u2 is None else self.u2.spline.vector
         self._qt3 = None if self.qt3 is None else self.qt3.spline.vector
         self._rank = self.derham.comm.Get_rank() if self.derham.comm is not None else 0
-        self._info = self._nonlin_solver.info and (self.rank == 0)
 
         # assembly of WMMnew happens in VariationalDensityEvolve
         self._Mrho = self.mass_ops.WMMnew
@@ -251,7 +261,7 @@ class VariationalSoundEvolve(Propagator):
         self._linear_form_dl_dq = q.space.zeros()
 
         if self._linearize:
-            self._extracted_q3 = self.derham.extraction_ops["3"].dot(self.projected_equil.q3)
+            self._extracted_q3 = self.projected_equil.q3
 
     @profile
     def __call__(self, dt):
@@ -261,9 +271,7 @@ class VariationalSoundEvolve(Propagator):
         if self._nonlin_solver.type != "Picard":
             raise ValueError("Only the Picard solver is implemented for VariationalSoundEvolve")
 
-        if self._info:
-            logger.info("")
-            logger.info("Newton iteration in VariationalSoundEvolve")
+        logger.debug("Newton iteration in VariationalSoundEvolve")
 
         un = self.variables.u.spline.vector
         qn = self.variables.q.spline.vector
@@ -302,8 +310,7 @@ class VariationalSoundEvolve(Propagator):
             mn_diff += advection
 
             stop = conv.stop(self._get_error(mn_diff, qn_diff), it)
-            if self._info:
-                logger.info(f"iteration : {it} relative error : {conv.err}")
+            logger.debug(f"iteration : {it} relative error : {conv.err}")
             if stop:
                 break
 
@@ -312,8 +319,7 @@ class VariationalSoundEvolve(Propagator):
             self._tmp_f[0] = mn_diff
             self._tmp_f[1] = qn_diff
             incr = dot_normalized(self._inv_Jacobian, self._tmp_f, self._tmp_incr)
-            if self._info:
-                logger.info(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
+            logger.debug(f"information on the linear solver : {self._inv_Jacobian._solver._info}")
             un1 -= incr[0]
             qn1 -= incr[1]
             mn1 = self._Mrho.dot(un1, out=self._tmp_mn1)
@@ -374,7 +380,7 @@ class VariationalSoundEvolve(Propagator):
 
         # inverse mass matrix for the error norm
         self.pc_Mv = preconditioner.MassMatrixPreconditioner(self.mass_ops.Mv, dim_reduce=None)
-        self._inv_Mv = inverse(self.mass_ops.Mv, "pcg", pc=self.pc_Mv, tol=1e-10, maxiter=1000, verbose=False)
+        self._inv_Mv = inverse(self.mass_ops.Mv, "pcg", pc=self.pc_Mv, tol=1e-10, maxiter=1000)
 
         if self._model in ("linear_q", "perturbative_q"):
             self._transop_q0 = Pressure_transport_operator(
@@ -410,7 +416,6 @@ class VariationalSoundEvolve(Propagator):
             pc=self._Mrho_pc,
             tol=self._lin_solver.tol,
             maxiter=self._lin_solver.maxiter,
-            verbose=self._lin_solver.verbose,
             recycle=True,
         )
 

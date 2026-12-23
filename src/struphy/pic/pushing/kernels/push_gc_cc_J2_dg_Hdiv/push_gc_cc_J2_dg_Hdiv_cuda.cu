@@ -8,9 +8,9 @@ using namespace struphy_cuda;
  * One fixed-point iteration of the discrete-gradient position push of CurrentCoupling5DGradB with U in H(div), as in
  * push_gc_cc_J2_dg_Hdiv_kernels.push_gc_cc_J2_dg_Hdiv.
  *
- * eta_p <- alpha (eta_p^n - dt (b_0 x)(B x) (U^2 + const_factor Ud^2) / (sqrt(g) B*_parallel)) + (1 - alpha) eta_p,
- * evaluated at the mid-point mod((eta_p + eta_p^n) / 2, 1), with eta_p^n in the marker rows from first_pusher_idx; one
- * thread per marker.
+ * eta_p <- alpha (eta_p^n - dt (b_0 x)(B x) U^2 / (sqrt(g) B*_parallel)) + (1 - alpha) eta_p,
+ * evaluated at the mid-point (eta_p + eta_p^n) / 2, wrapped into [0, 1) in periodic directions and folded (mirrored)
+ * into [0, 1] in non-periodic directions, with eta_p^n in the marker rows from first_pusher_idx; one thread per marker.
  *
  * @param dt Time step.
  * @param args_markers Marker buffer (n_cols x n_markers, one column per marker) and column indices.
@@ -29,11 +29,8 @@ using namespace struphy_cuda;
  * @param u1 Coefficients of the first component of U as a 2-form.
  * @param u2 Coefficients of the second component of U as a 2-form.
  * @param u3 Coefficients of the third component of U as a 2-form.
- * @param ud1 Coefficients of the first component of the difference Ud = U^(n+1,k) - U^n as a 2-form.
- * @param ud2 Coefficients of the second component of the difference Ud = U^(n+1,k) - U^n as a 2-form.
- * @param ud3 Coefficients of the third component of the difference Ud = U^(n+1,k) - U^n as a 2-form.
- * @param const_factor Discrete-gradient factor of Ud (energy defect divided by the squared distance).
  * @param alpha Relaxation factor of the fixed-point iteration (1: no relaxation).
+ * @param periodic Whether each direction is periodic.
  *
  * Holes (markers[0, ip] == -1) are skipped. The kernel applies no boundary conditions, as in pyccel.
  */
@@ -42,7 +39,7 @@ extern "C" __global__ void push_gc_cc_J2_dg_Hdiv(
     Array3D<double> b1, Array3D<double> b2, Array3D<double> b3, Array3D<double> norm_b11, Array3D<double> norm_b12,
     Array3D<double> norm_b13, Array3D<double> curl_norm_b1, Array3D<double> curl_norm_b2,
     Array3D<double> curl_norm_b3, Array3D<double> u1, Array3D<double> u2, Array3D<double> u3,
-    Array3D<double> ud1, Array3D<double> ud2, Array3D<double> ud3, double const_factor, double alpha) {
+    double alpha, const bool* periodic) {
     // CUDA-only: the marker of this thread replaces the pyccel loop variable
     int ip = blockDim.x * blockIdx.x + threadIdx.x;
     int n_markers = args_markers.n_markers;
@@ -53,10 +50,9 @@ extern "C" __global__ void push_gc_cc_J2_dg_Hdiv(
 
     // containers for fields
     double tmp1[9] = {0., 0., 0., 0., 0., 0., 0., 0., 0.};
-    double tmp2[3] = {0., 0., 0.};
     double b_prod[9] = {0., 0., 0., 0., 0., 0., 0., 0., 0.};
     double norm_b_prod[9] = {0., 0., 0., 0., 0., 0., 0., 0., 0.};
-    double e[3], u[3], ud[3], bb[3], b_star[3], norm_b1[3], curl_norm_b[3];
+    double e[3], u[3], bb[3], b_star[3], norm_b1[3], curl_norm_b[3];
     double eta_old[3], eta_mid[3];
 
     // get marker arguments
@@ -69,8 +65,13 @@ extern "C" __global__ void push_gc_cc_J2_dg_Hdiv(
     for (int j = 0; j < 3; ++j) {
         eta_old[j] = args_markers.markers(j, ip);
         eta_mid[j] = (args_markers.markers(j, ip) + args_markers.markers(first_pusher_idx + j, ip)) / 2.0;
-        // numpy.mod(eta_mid, 1.0) (Fortran MODULO): the result has the sign of the divisor
-        eta_mid[j] = eta_mid[j] - floor(eta_mid[j]);
+        // numpy.mod (Fortran MODULO): the result has the sign of the divisor
+        if (periodic[j]) {
+            eta_mid[j] = eta_mid[j] - floor(eta_mid[j]);
+        } else {
+            eta_mid[j] = eta_mid[j] - 2.0 * floor(eta_mid[j] / 2.0);
+            if (eta_mid[j] > 1.0) eta_mid[j] = 2.0 - eta_mid[j];
+        }
     }
 
     double v = args_markers.markers(3, ip);
@@ -94,9 +95,6 @@ extern "C" __global__ void push_gc_cc_J2_dg_Hdiv(
 
     // u; 2form
     evaluation_kernels_3d::eval_2form_spline_mpi(span1, span2, span3, args_derham, scratch, u1, u2, u3, u);
-
-    // ud; 2form
-    evaluation_kernels_3d::eval_2form_spline_mpi(span1, span2, span3, args_derham, scratch, ud1, ud2, ud3, ud);
 
     // norm_b1; 1form
     evaluation_kernels_3d::eval_1form_spline_mpi(span1, span2, span3, args_derham, scratch, norm_b11, norm_b12,
@@ -129,11 +127,8 @@ extern "C" __global__ void push_gc_cc_J2_dg_Hdiv(
 
     linalg_kernels::matrix_matrix(norm_b_prod, b_prod, tmp1);
     linalg_kernels::matrix_vector(tmp1, u, e);
-    linalg_kernels::matrix_vector(tmp1, ud, tmp2);
 
     for (int j = 0; j < 3; ++j) {
-        tmp2[j] *= const_factor;
-        e[j] += tmp2[j];
         e[j] /= abs_b_star_para;
         e[j] /= det_df;
     }

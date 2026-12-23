@@ -7,7 +7,7 @@ from typing import Literal
 import cunumpy as xp
 from line_profiler import profile
 
-from struphy.io.options import LiteralOptions, OptionsBase
+from struphy.io.options import OptionsBase
 from struphy.models.variables import SPHVariable
 from struphy.pic.pushing.kernel_setup import KernelSetup
 from struphy.pic.pushing.kernels.push_v_sph_pressure import push_v_sph_pressure
@@ -15,29 +15,50 @@ from struphy.pic.pushing.kernels.push_v_sph_pressure_ideal_gas import push_v_sph
 from struphy.pic.pushing.kernels.sph_pressure_coeffs import sph_pressure_coeffs
 from struphy.pic.pushing.pusher import Pusher
 from struphy.propagators.base import Propagator
+from struphy.propagators.utils import check_removed_kernel_options
 from struphy.utils.utils import check_option
 
 logger = logging.getLogger("struphy")
 
 
 class PushVinSPHpressure(Propagator):
-    r"""For each marker :math:`p`, solves
+    r"""Pressure force and constant acceleration on SPH markers, see :ref:`sph_pressure`.
+
+    **Continuous problem:** the velocity is accelerated by the pressure gradient and a constant acceleration
+    :math:`\mathbf g`,
 
     .. math::
 
-        \frac{\textnormal d \mathbf v_p(t)}{\textnormal d t} = \mathbf g - \sum_{i=1}^N w_i \left( \frac{\partial \mathcal U}{\partial \rho}(\boldsymbol \eta_p) + \frac{\partial \mathcal U}{\partial \rho}(\boldsymbol \eta_i) \right) DF^{-\top}\nabla W_h(\boldsymbol \eta_p - \boldsymbol \eta_i) \,,
+        \partial_t \mathbf u = - \frac{1}{\rho} \nabla p(\rho) + \mathbf g\,, \qquad
+        p(\rho) = \rho^2\, \frac{\partial \mathcal U}{\partial \rho}(\rho)\,,
 
-    where :math:`\mathbf g` is a constant acceleration and the second term corresponds to the pressure gradient.
-    Here, :math:`\mathcal U(\rho)` denotes the internal energy per unit mass
-    as a function of the mass density :math:`\rho` and :math:`DF^{-\top}` denotes the inverse transpose Jacobian
-    arising in the pull back of the gradient of the smoothing kernel :math:`W_h`
-    chosen from :mod:`~struphy.pic.sph_smoothing_kernels`.
-    Two choices of the internal energy are implemented:
+    with the internal energy per unit mass :math:`\mathcal U(\rho)` of one of two closures (option ``thermodynamics``):
 
-    * Isothermal closure: :math:`\mathcal U(\rho) = \kappa \, \ln(\rho)`, where :math:`\kappa` is constant.
-    * Polytropic closure: :math:`\mathcal U(\rho) = \kappa \, \rho^{\gamma - 1} / (\gamma - 1)`, where :math:`\kappa` is the polytropic constant and :math:`\gamma = C_p / C_v` is the polytropic index.
+    * ``"isothermal"``: :math:`\mathcal U(\rho) = \kappa\, \ln \rho`, i.e. :math:`p = \kappa \rho`;
+    * ``"polytropic"``: :math:`\mathcal U(\rho) = \kappa\, \rho^{\gamma - 1} / (\gamma - 1)`, i.e. :math:`p = \kappa \rho^\gamma`,
+      with the adiabatic index :math:`\gamma > 1` (option ``gamma``).
 
-    Time stepping is forward Euler.
+    **Semi-discrete problem:** the Euler-Lagrange equations of the SPH Lagrangian
+    :math:`L_N = \sum_p w_p \big(\frac 12 |\mathbf v_p|^2 - \mathcal U(\rho_p)\big)`. The radial kernel :math:`W_h`
+    is defined and normalized in physical space (:class:`~struphy.particles.parameters.SPHParameters`) and evaluated
+    at the physical marker positions :math:`\mathbf x_j = F(\boldsymbol\eta_j)`, so the SPH sum gives the physical
+    density :math:`\rho_p = \sum_j w_j W_h(\mathbf x_p - \mathbf x_j)` directly, on any mapping. For each marker
+    :math:`p`,
+
+    .. math::
+
+        \frac{\textnormal d \mathbf v_p}{\textnormal d t} = \mathbf g -
+        \sum_{j=1}^N w_j \big( \mathcal U'(\rho_p) + \mathcal U'(\rho_j) \big)\, \nabla W_h(\mathbf x_p - \mathbf x_j)\,,
+
+    with :math:`\mathcal U' = \partial_\rho \mathcal U`, i.e. :math:`\kappa/\rho` (isothermal) and
+    :math:`\kappa \rho^{\gamma - 2}` (polytropic). The force is antisymmetric in :math:`p, j`, so momentum is
+    conserved, and the coefficients :math:`w_j \mathcal U'(\rho_j)` are computed once per time step (kernel
+    :func:`~struphy.pic.pushing.kernels.sph_pressure_coeffs.sph_pressure_coeffs_kernels.sph_pressure_coeffs`) and
+    stored in the marker array.
+
+    **Time discretization:** forward Euler (``algo="forward_euler"``),
+    :math:`\mathbf v_p^{n+1} = \mathbf v_p^n + \Delta t\, \frac{\textnormal d \mathbf v_p}{\textnormal d t}\big|^n`.
+    Since the positions are fixed during this step, the update is exact.
     """
 
     class Variables:
@@ -71,13 +92,6 @@ class PushVinSPHpressure(Propagator):
 
         Parameters
         ----------
-        kernel_type : LiteralOptions.OptsKernel, default="gaussian_2d"
-            Smoothing kernel used for density and pressure-force evaluation.
-
-        kernel_width : tuple, default=None
-            Kernel widths per logical direction. If ``None``, defaults to
-            ``(1 / n_i)`` based on sorting boxes.
-
         algo : {"forward_euler"}, default="forward_euler"
             Time stepping algorithm for velocity pushing.
 
@@ -89,24 +103,33 @@ class PushVinSPHpressure(Propagator):
 
         thermodynamics : {"isothermal", "polytropic"}, default="isothermal"
             Thermodynamic closure selecting the SPH pressure kernel.
+
+        gamma : float, default=5/3
+            Adiabatic index (gamma > 1) of the polytropic closure (not used for ``"isothermal"``).
+
+        kernel_type, kernel_width : None
+            Removed: the smoothing kernel is set per species with
+            :class:`~struphy.particles.parameters.SPHParameters` (``set_markers(sph_params=...)``).
         """
 
         # specific literals
         OptsAlgo = Literal["forward_euler"]
         OptsThermo = Literal["isothermal", "polytropic"]
         # propagator options
-        kernel_type: LiteralOptions.OptsKernel = "gaussian_2d"
-        kernel_width: tuple = None
         algo: OptsAlgo = "forward_euler"
         gravity: tuple = (0.0, 0.0, 0.0)
         kappa: float = 1.0
         thermodynamics: OptsThermo = "isothermal"
+        gamma: float = 5.0 / 3.0
+        kernel_type: None = None
+        kernel_width: None = None
 
         def __post_init__(self):
             # checks
-            check_option(self.kernel_type, LiteralOptions.OptsKernel)
+            check_removed_kernel_options(self)
             check_option(self.algo, self.OptsAlgo)
             check_option(self.thermodynamics, self.OptsThermo)
+            assert self.gamma > 1.0, f"The adiabatic index gamma must be > 1, got {self.gamma}."
 
     @property
     def options(self) -> Options:
@@ -122,60 +145,32 @@ class PushVinSPHpressure(Propagator):
 
     @profile
     def allocate(self):
+        check_removed_kernel_options(self.options)
         # init kernel for evaluating density etc. before each time step.
         init_kernel = sph_pressure_coeffs
 
         particles = self.variables.fluid.particles
-
         first_free_idx = particles.args_markers.first_free_idx
-
-        boxes = particles.sorting_boxes.boxes
-        neighbours = particles.sorting_boxes.neighbours
-        holes = particles.holes
-        periodic = [bci == "periodic" for bci in particles.bc]
-        kernel_nr = particles.ker_dct()[self.options.kernel_type]
-
-        if self.options.kernel_width is None:
-            self.options.kernel_width = tuple([1 / ni for ni in particles.boxes_per_dim])
-        else:
-            assert all([hi <= 1 / ni for hi, ni in zip(self.options.kernel_width, particles.boxes_per_dim)])
+        kernel_args = particles.sph_kernel_args
 
         # init kernel
-        args_init = (
-            boxes,
-            neighbours,
-            holes,
-            *periodic,
-            kernel_nr,
-            *self.options.kernel_width,
-        )
-
         self.add_init_kernel(
             KernelSetup(
                 kernel=init_kernel,
                 output_indices=(first_free_idx, first_free_idx + 1, first_free_idx + 2),
-                args=args_init,
+                args=kernel_args + (float(self.options.gamma),),
             ),
         )
+
+        gravity = xp.array(self.options.gravity, dtype=float)
+        args_kernel = kernel_args + (gravity, self.options.kappa)
 
         # pusher kernel
         if self.options.thermodynamics == "isothermal":
             kernel = push_v_sph_pressure
         elif self.options.thermodynamics == "polytropic":
             kernel = push_v_sph_pressure_ideal_gas
-
-        gravity = xp.array(self.options.gravity, dtype=float)
-
-        args_kernel = (
-            boxes,
-            neighbours,
-            holes,
-            *periodic,
-            kernel_nr,
-            *self.options.kernel_width,
-            gravity,
-            self.options.kappa,
-        )
+            args_kernel += (float(self.options.gamma),)
 
         # the Pusher class wraps around all kernels
         self._pusher = Pusher(

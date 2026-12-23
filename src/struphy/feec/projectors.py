@@ -609,8 +609,9 @@ class CommutingProjector:
                 op = self._I0T if apply_bc else self._IT
             else:
                 op = self._I0 if apply_bc else self._I
+            # warn=False: a non-converged solve is reported below with the polar context
             self._polar_krylov[key] = inverse(
-                op, "pbicgstab", pc=solver, tol=self._polar_rtol, maxiter=self._polar_maxiter, verbose=False
+                op, "pbicgstab", pc=solver, tol=self._polar_rtol, maxiter=self._polar_maxiter, warn=False
             )
         krylov = self._polar_krylov[key]
 
