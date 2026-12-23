@@ -199,8 +199,8 @@ class CurrentCoupling5DDensity(Propagator):
         curl_unit_b2 = self.projected_equil.tp.curl_unit_b2
         self._b_eq = getattr(self.projected_equil.tp, "b" + self._b_form)
 
-        # scaling factor
-        epsilon = self.energetic_ions.species.equation_params.epsilon
+        # scaling factor (a Python float: the units can be 0-d arrays on CuPy, which CUDA kernels reject)
+        epsilon = float(self.energetic_ions.species.equation_params.epsilon)
 
         # temporary vectors to avoid memory allocation
         self._b_full = self._b_eq.space.zeros()

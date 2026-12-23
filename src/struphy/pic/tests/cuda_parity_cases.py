@@ -1395,6 +1395,141 @@ def push_gc_cc_J2_dg_Hdiv_args(case):
     )
 
 
+# ---------------------------------------------------------------- accum_5d
+
+# ---------------------------------------------------------------- hybrid MHD-kinetic 5D accumulation (current coupling)
+
+
+def gc_coupling_fields_1form(seed):
+    """As :func:`gc_coupling_fields` for the 1-form kernels: B and b_0 are 1-forms, B*_parallel = b_0 . (G^{-1} B +
+    epsilon v curl b_0 / sqrt(g)). The larger b_0 and the smaller curl keep it away from zero for every metric."""
+    return (
+        *offset_coefficients(3, seed, 3.0),
+        *offset_coefficients(3, seed + 1, 2.0),
+        *(0.3 * c for c in spline_coefficients(3, seed + 2)),
+    )
+
+
+# (basis_u, index into geometry_domain())
+CC_LIN_MHD_5D_D_CASES = tuple((basis_u, domain) for basis_u in (0, 1, 2) for domain in GC_DOMAINS)
+CC_LIN_MHD_5D_CURLB_CASES = tuple((basis_u, domain) for basis_u in (0, 2) for domain in GC_DOMAINS)
+
+
+def cc_lin_mhd_5d_head(domain):
+    """The first three arguments of the 5D accumulation kernels."""
+    args_markers, args_domain = gc_marker_arguments((0, 0, 0), domain)
+    return args_markers, derham_arguments(), args_domain
+
+
+def cc_lin_mhd_5d_D_args(fields):
+    """Arguments of cc_lin_mhd_5d_D(_1form); `fields` builds B, b_0 and curl b_0."""
+
+    def build(case):
+        basis_u, domain = case
+        return (*cc_lin_mhd_5d_head(domain), *accumulation_blocks(3), 0.37, 0.8, *fields(70), basis_u)
+
+    return build
+
+
+def cc_lin_mhd_5d_D_mf_1form_args(case):
+    basis_u, domain, column = case
+    return (*cc_lin_mhd_5d_head(domain), 0.37, 0.8, *gc_coupling_fields_1form(73), basis_u, column)
+
+
+def cc_lin_mhd_5d_M_args(domain):
+    """The six matrix blocks are arguments of the kernel but not filled."""
+    return (
+        *cc_lin_mhd_5d_head(domain),
+        *accumulation_blocks(6),
+        *accumulation_vectors(3),
+        *offset_coefficients(3, 76, 1.0),  # unit_b1
+        0.8,
+    )
+
+
+def cc_lin_mhd_5d_curlb_args(fields):
+    """Arguments of cc_lin_mhd_5d_curlb(_1form); `fields` builds B, b_0 and curl b_0."""
+
+    def build(case):
+        basis_u, domain = case
+        return (
+            *cc_lin_mhd_5d_head(domain),
+            *accumulation_blocks(6),
+            *accumulation_vectors(3),
+            0.37,
+            0.8,
+            *fields(77),
+            basis_u,
+        )
+
+    return build
+
+
+def cc_lin_mhd_5d_curlb_mf_1form_args(case):
+    basis_u, domain, column = case
+    return (
+        *cc_lin_mhd_5d_head(domain),
+        *accumulation_vectors(3),
+        0.37,
+        0.8,
+        *gc_coupling_fields_1form(80),
+        basis_u,
+        column,
+    )
+
+
+def cc_lin_mhd_5d_gradB_1form_args(case):
+    basis_u, domain = case
+    return (
+        *cc_lin_mhd_5d_head(domain),
+        *accumulation_vectors(3),
+        0.37,
+        0.8,
+        *gc_coupling_fields_1form(83),
+        *spline_coefficients(n=6, seed=86),  # grad_PB, grad_PBeq
+        basis_u,
+    )
+
+
+def cc_lin_mhd_5d_gradB_dg_init_args(fields):
+    """Arguments of cc_lin_mhd_5d_gradB_dg_init(_1form); `fields` builds B_eq, b_0 and curl b_0."""
+
+    def build(case):
+        basis_u, domain = case
+        return (
+            *cc_lin_mhd_5d_head(domain),
+            *accumulation_vectors(3),
+            0.37,
+            0.8,
+            *(0.3 * c for c in spline_coefficients(n=3, seed=87)),  # the perturbation b
+            *fields(88),  # beq, unit_b1, curl_unit_b2
+            *spline_coefficients(n=6, seed=91),  # grad_PB, grad_PBeq
+            basis_u,
+        )
+
+    return build
+
+
+def cc_lin_mhd_5d_gradB_dg_args(fields):
+    """As the initial guess, with old positions (first_pusher_idx) shifted by up to 0.05; the midpoints of markers 2 and
+    5 lie outside [0, 1), above (folded in the non-periodic eta1) and below (wrapped in the periodic eta2)."""
+    init = cc_lin_mhd_5d_gradB_dg_init_args(fields)
+
+    def build(case):
+        args = init(case)
+        args_markers = args[0]
+        markers, first = args_markers.markers, args_markers.first_pusher_idx
+        shift = np.random.default_rng(92).uniform(-0.05, 0.05, (3, N_MARKERS - 1))
+        markers[first : first + 3, 1:] += xp.asarray(shift)
+        markers[0, 2] = 1.3
+        markers[first, 2] = 1.2
+        markers[1, 5] = -0.2
+        markers[first + 1, 5] = -0.3
+        return (*args, 1.7, xp.array([False, True, True]))
+
+    return build
+
+
 PARITY_CASES = {
     # atomic additions: the summation order over elements differs from pyccel
     "kernel_3d_mat": ParityCases((0, 1), kernel_3d_mat_args, rtol=1e-12, atol=1e-13, n_threads=kernel_3d_mat_threads),
@@ -1694,4 +1829,64 @@ PARITY_CASES = {
         )
         for form in ("", "_1form")
     },
+    # accum_5d
+    # hybrid 5D current coupling, one thread per marker; atomics add in another order than the serial loop
+    "cc_lin_mhd_5d_D": ParityCases(
+        CC_LIN_MHD_5D_D_CASES,
+        cc_lin_mhd_5d_D_args(gc_coupling_fields),
+        n_threads=markers_of(0),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "cc_lin_mhd_5d_D_1form": ParityCases(
+        CC_LIN_MHD_5D_D_CASES,
+        cc_lin_mhd_5d_D_args(gc_coupling_fields_1form),
+        n_threads=markers_of(0),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "cc_lin_mhd_5d_D_mf_1form": ParityCases(
+        CC_LIN_MHD_5D_D_MF_CASES, cc_lin_mhd_5d_D_mf_1form_args, n_threads=markers_of(0), **GEOMETRY_TOLERANCES
+    ),
+    "cc_lin_mhd_5d_M": ParityCases(GC_DOMAINS, cc_lin_mhd_5d_M_args, n_threads=markers_of(0), **GEOMETRY_TOLERANCES),
+    "cc_lin_mhd_5d_curlb": ParityCases(
+        CC_LIN_MHD_5D_CURLB_CASES,
+        cc_lin_mhd_5d_curlb_args(gc_coupling_fields),
+        n_threads=markers_of(0),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "cc_lin_mhd_5d_curlb_1form": ParityCases(
+        CC_LIN_MHD_5D_CURLB_CASES,
+        cc_lin_mhd_5d_curlb_args(gc_coupling_fields_1form),
+        n_threads=markers_of(0),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "cc_lin_mhd_5d_curlb_mf_1form": ParityCases(
+        CC_LIN_MHD_5D_CURLB_MF_CASES, cc_lin_mhd_5d_curlb_mf_1form_args, n_threads=markers_of(0), **GEOMETRY_TOLERANCES
+    ),
+    "cc_lin_mhd_5d_gradB_1form": ParityCases(
+        CC_LIN_MHD_5D_GRADB_CASES, cc_lin_mhd_5d_gradB_1form_args, n_threads=markers_of(0), **GEOMETRY_TOLERANCES
+    ),
+    "cc_lin_mhd_5d_gradB_dg_init": ParityCases(
+        CC_LIN_MHD_5D_GRADB_CASES,
+        cc_lin_mhd_5d_gradB_dg_init_args(gc_coupling_fields),
+        n_threads=markers_of(0),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "cc_lin_mhd_5d_gradB_dg_init_1form": ParityCases(
+        CC_LIN_MHD_5D_GRADB_CASES,
+        cc_lin_mhd_5d_gradB_dg_init_args(gc_coupling_fields_1form),
+        n_threads=markers_of(0),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "cc_lin_mhd_5d_gradB_dg": ParityCases(
+        CC_LIN_MHD_5D_GRADB_CASES,
+        cc_lin_mhd_5d_gradB_dg_args(gc_coupling_fields),
+        n_threads=markers_of(0),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "cc_lin_mhd_5d_gradB_dg_1form": ParityCases(
+        CC_LIN_MHD_5D_GRADB_CASES,
+        cc_lin_mhd_5d_gradB_dg_args(gc_coupling_fields_1form),
+        n_threads=markers_of(0),
+        **GEOMETRY_TOLERANCES,
+    ),
 }

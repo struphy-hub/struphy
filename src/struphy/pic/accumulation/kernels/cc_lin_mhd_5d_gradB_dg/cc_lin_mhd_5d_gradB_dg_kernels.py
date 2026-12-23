@@ -65,7 +65,7 @@ def cc_lin_mhd_5d_gradB_dg(
     grad_PBeq2: "float[:,:,:]",
     grad_PBeq3: "float[:,:,:]",
     basis_u: "int",
-    const: "float",
+    const_factor: "float",
     periodic: "bool[:]",
 ):
     r"""Accumulation of :class:`~struphy.propagators.current_coupling_5d_gradb.CurrentCoupling5DGradB`
@@ -74,11 +74,11 @@ def cc_lin_mhd_5d_gradB_dg(
     .. math::
 
         \sum_p \frac{1}{\hat B^*_\parallel} \hat{\mathbf B} \times \Big( \hat{\mathbf b}_0 \times \big[
-        \textnormal{ep\_scale}\, w_p \mu_p\, \hat \nabla (|\hat B_0| + \hat b_\parallel) + \textnormal{const}\,
+        \textnormal{ep\_scale}\, w_p \mu_p\, \hat \nabla (|\hat B_0| + \hat b_\parallel) + \textnormal{const\_factor}\,
         (\boldsymbol \eta_p - \boldsymbol \eta^n_p) \big] \Big),
 
     evaluated at the mid-point :math:`(\boldsymbol \eta_p + \boldsymbol \eta^n_p)/2`, with the total field
-    :math:`\hat{\mathbf B} = \hat{\mathbf B}_0 + \tilde{\mathbf b}` (2-forms ``beq`` and ``b``). ``const`` is the
+    :math:`\hat{\mathbf B} = \hat{\mathbf B}_0 + \tilde{\mathbf b}` (2-forms ``beq`` and ``b``). ``const_factor`` is the
     discrete gradient correction. ``basis_u`` is the space of u (0: H1vec, 2: Hdiv). The mid-point is folded into
     [0, 1] in the directions where ``periodic`` is False.
     """
@@ -211,7 +211,7 @@ def cc_lin_mhd_5d_gradB_dg(
 
             # beq * dg term contribution
             linalg_kernels.matrix_vector(tmp, eta_diff, tmp_v)
-            filling_v[:] += tmp_v / abs_b_star_para * const
+            filling_v[:] += tmp_v / abs_b_star_para * const_factor
 
             # b * gradPBeq contribution
             linalg_kernels.matrix_matrix(b_prod, norm_b_prod, tmp)
@@ -224,7 +224,7 @@ def cc_lin_mhd_5d_gradB_dg(
 
             # b * dg term contribution
             linalg_kernels.matrix_vector(tmp, eta_diff, tmp_v)
-            filling_v[:] += tmp_v / abs_b_star_para * const
+            filling_v[:] += tmp_v / abs_b_star_para * const_factor
 
             # call the appropriate matvec filler
             particle_to_mat_kernels.vec_fill_v0vec(
@@ -246,7 +246,7 @@ def cc_lin_mhd_5d_gradB_dg(
             # beq * dg term contribution
             linalg_kernels.matrix_vector(tmp, eta_diff, tmp_v)
 
-            filling_v[:] += tmp_v / abs_b_star_para / det_df * const
+            filling_v[:] += tmp_v / abs_b_star_para / det_df * const_factor
 
             # b * gradPBeq contribtuion
             linalg_kernels.matrix_matrix(b_prod, norm_b_prod, tmp)
@@ -262,7 +262,7 @@ def cc_lin_mhd_5d_gradB_dg(
             # b * dg term contribution
             linalg_kernels.matrix_vector(tmp, eta_diff, tmp_v)
 
-            filling_v[:] += tmp_v / abs_b_star_para / det_df * const
+            filling_v[:] += tmp_v / abs_b_star_para / det_df * const_factor
 
             # call the appropriate matvec filler
             particle_to_mat_kernels.vec_fill_v2(
