@@ -698,7 +698,7 @@ class MarkerParallelShift:
                 push_gc_pullback,
                 (
                     derham.args_derham,
-                    var.species.equation_params.epsilon,
+                    float(var.species.equation_params.epsilon),
                     self._c_tp._data,
                     self._g_tp[0]._data,
                     self._g_tp[1]._data,

@@ -1614,6 +1614,114 @@ def dk_maxwell_mf_args(case):
     )
 
 
+# ---------------------------------------------------------------- pullback and implicit parallel drift-kinetic kernels
+
+
+def push_gc_pullback_args(case):
+    """dt = 0: only the shift by the 0-form; the mapping and the 1-form are then not evaluated."""
+    domain, dt = case
+    return (
+        dt,
+        0,
+        *gc_marker_arguments((0, 0, 0), domain),
+        derham_arguments(),
+        0.37,
+        *spline_coefficients(n=4, seed=110),  # c, grad
+        *offset_coefficients(3, 111, 1.0),  # unit_b2
+    )
+
+
+def push_gc_em_pullback_stage_args(case):
+    from struphy.pic.pushing.kernels.push_gc_em_pullback_stage import push_gc_em_pullback_stage
+
+    bc, method, stage, domain, pole, _ = case
+    args = (
+        *gc_marker_arguments(bc, domain, pole=pole),
+        derham_arguments(),
+        0.37,
+        *offset_coefficients(3, 112, 3.0),  # b2
+        *spline_coefficients(n=3, seed=113),  # curl_unit_b2
+        *offset_coefficients(3, 114, 1.0),  # unit_b1
+        *spline_coefficients(n=3, seed=115),  # grad_b
+        *offset_coefficients(1, 116, 5.0),  # abs_b0
+        # small, so that B*_parallel stays away from zero (see push_gc_Bstar_explicit_multistage_args)
+        0.1 * spline_coefficients(n=1, seed=117)[0],
+        *spline_coefficients(n=11, seed=118),  # grad_phi, grad_a_s, a_h, grad_a_h, dt_a_s
+        *butcher_arguments(method)[:3],
+    )
+    # reach this stage independently on each backend (one thread per marker, as Pusher launches it)
+    for previous in range(stage):
+        push_gc_em_pullback_stage(GC_DT, previous, *args, n_threads=args[0].n_markers)
+    return (GC_DT, stage, *args)
+
+
+# first of the six marker rows with c = B* / (sqrt(g) B*_parallel) and the mid-point
+DK_IMPLICIT_COLUMN = 17
+
+
+def dk_implicit_arguments(bc, domain):
+    """Markers with random c and mid-points in the six rows from DK_IMPLICIT_COLUMN, and the coefficients of the
+    magnetic field: B, curl b_0, |B_0| and a small curl b_0 . b_0 (B*_parallel stays away from zero)."""
+    args_markers, args_domain = gc_marker_arguments(bc, domain)
+    rng = np.random.default_rng(120)
+    rows = np.concatenate((rng.normal(size=(3, N_MARKERS)), rng.random((3, N_MARKERS))))
+    args_markers.markers[DK_IMPLICIT_COLUMN : DK_IMPLICIT_COLUMN + 6] = xp.asarray(rows)
+    fields = (
+        *offset_coefficients(3, 121, 3.0),
+        *spline_coefficients(n=3, seed=122),
+        *offset_coefficients(1, 123, 5.0),
+        0.1 * spline_coefficients(n=1, seed=124)[0],
+    )
+    return args_markers, args_domain, fields
+
+
+# (index into geometry_domain(), mode): the right-hand side (0) and the matrix-vector product (1)
+DK_PARALLEL_IMPLICIT_CASES = tuple((domain, mode) for domain in GC_DOMAINS for mode in (0, 1))
+
+
+def dk_parallel_implicit_args(case):
+    domain, mode = case
+    args_markers, args_domain, fields = dk_implicit_arguments((0, 0, 0), domain)
+    return (
+        args_markers,
+        derham_arguments(),
+        args_domain,
+        *accumulation_vectors(2),
+        mode,
+        *spline_coefficients(n=2, seed=125),  # x_phi, x_b
+        0.05,
+        0.37,
+        1.7,
+        DK_IMPLICIT_COLUMN,
+        *fields,
+    )
+
+
+# (boundary conditions, index into geometry_domain(), stage): the predictor (0) and the update (1)
+PUSH_GC_PARALLEL_IMPLICIT_CASES = tuple(
+    (bc, GC_DOMAINS[(n + stage) % len(GC_DOMAINS)], stage)
+    for n, bc in enumerate(BOUNDARY_CONDITIONS)
+    for stage in (0, 1)
+) + tuple(((0, 0, 0), domain, 0) for domain in GC_DOMAINS)
+
+
+def push_gc_parallel_implicit_args(case):
+    bc, domain, stage = case
+    args_markers, args_domain, fields = dk_implicit_arguments(bc, domain)
+    return (
+        GC_DT,
+        stage,
+        args_markers,
+        args_domain,
+        derham_arguments(),
+        0.37,
+        DK_IMPLICIT_COLUMN,
+        *fields,
+        *spline_coefficients(n=3, seed=126),  # grad_b
+        *spline_coefficients(n=2, seed=127),  # x_phi, x_b
+    )
+
+
 # ---------------------------------------------------------------- splines
 
 EVALUATE_DEGREES = (2, 3, 1)
@@ -2521,6 +2629,15 @@ def sph_isotherm_kappa_args(column):
     return (xp.zeros(3), xp.asarray([column], dtype=np.int64), args_markers, args_domain)
 
 
+def sph_physical_positions_args(domain):
+    """All markers of :func:`sph_markers`, the last 40 (ghost particles) mirrored at the walls of the unit cube."""
+    args_markers, _, _, _, holes = sph_markers()
+    etas = np.random.default_rng(92).random((3, 40))
+    outside = np.random.default_rng(93).integers(-1, 2, (3, 40))  # below 0, inside, above 1
+    args_markers.markers[:3, -40:] = xp.asarray(np.where(outside < 0, -etas, np.where(outside > 0, 2 - etas, etas)))
+    return (args_markers, geometry_domain(domain).args_domain, holes, SPH_X_IDX)
+
+
 # (arguments as in SPH_PUSH_CASES, marker row of the coefficient, value (0) or derivative (1, 2, 3))
 SPH_EVALUATION_CASES = tuple(
     (case, 6 if n % 3 else 18, component) for n, case in enumerate(SPH_PUSH_CASES) for component in range(4)
@@ -3029,6 +3146,28 @@ PARITY_CASES = {
     "dk_maxwell_mf": ParityCases(
         DK_MAXWELL_MF_CASES, dk_maxwell_mf_args, n_threads=markers_of(0), rtol=1e-10, atol=1e-10
     ),
+    "gc_current_0form": ParityCases(
+        ((0, 0, 0), (2, 0, 1)), charge_density_0form_args, n_threads=markers_of(0), rtol=1e-12, atol=1e-13
+    ),
+    # pullback and implicit parallel drift-kinetic step
+    "push_gc_pullback": ParityCases(
+        tuple((domain, dt) for domain in GC_DOMAINS for dt in (0.0, GC_DT)),
+        push_gc_pullback_args,
+        n_threads=markers_of(2),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "push_gc_em_pullback_stage": ParityCases(
+        GC_STAGE_CASES, push_gc_em_pullback_stage_args, n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+    ),
+    "push_gc_parallel_implicit": ParityCases(
+        PUSH_GC_PARALLEL_IMPLICIT_CASES,
+        push_gc_parallel_implicit_args,
+        n_threads=markers_of(2),
+        **GEOMETRY_TOLERANCES,
+    ),
+    "dk_parallel_implicit": ParityCases(
+        DK_PARALLEL_IMPLICIT_CASES, dk_parallel_implicit_args, n_threads=markers_of(0), rtol=1e-10, atol=1e-10
+    ),
     # splines
     "evaluate_vector": ParityCases(
         EVALUATE_KINDS_1D, evaluate_spline_args(1, "tensor_product"), n_threads=size_of(-2), **EVALUATE_TOLERANCES
@@ -3214,6 +3353,13 @@ PARITY_CASES = {
     ),
     "sph_viscosity_tensor": ParityCases(
         SPH_PUSH_CASES, sph_coeffs_args(range(21, 30), 0.7), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+    ),
+    # one thread per column of the marker array
+    "sph_physical_positions": ParityCases(
+        range(N_GEOMETRY_DOMAINS),
+        sph_physical_positions_args,
+        n_threads=lambda args: args[0].markers.shape[1],
+        **GEOMETRY_TOLERANCES,
     ),
     # one thread per evaluation point
     "box_based_evaluation_flat": ParityCases(

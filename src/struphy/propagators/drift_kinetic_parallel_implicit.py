@@ -566,7 +566,7 @@ class DriftKineticParallelImplicit(Propagator):
                 )
             )
             args_kernel = (
-                (derham.args_derham, eps, column)
+                (derham.args_derham, float(eps), column)
                 + args_b_star
                 + (
                     tp.gradB1[0]._data,
@@ -692,7 +692,16 @@ class DriftKineticParallelImplicit(Propagator):
         out_phi *= 0.0
         out_b *= 0.0
         for accum, eps, mass, column in zip(self._accums, self._eps_s, self._mass_s, self._columns):
-            accum(mode, self._x_phi_tp._data, self._x_b_tp._data, half_dt, eps, mass, column, *self._args_b_star)
+            accum(
+                mode,
+                self._x_phi_tp._data,
+                self._x_b_tp._data,
+                float(half_dt),
+                float(eps),
+                float(mass),
+                column,
+                *self._args_b_star,
+            )
             vec_phi, vec_b = accum.vectors
             out_phi += vec_phi
             out_b += vec_b
