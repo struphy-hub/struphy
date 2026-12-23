@@ -2183,52 +2183,35 @@ class BasisProjectionOperator(LinearOperator):
 
             # input vector space (domain), column of block
             for j, (Vspace, V1d, loc_weight) in enumerate(zip(_Vspaces, _V1ds, weight_line)):
-                _starts_in = np.array(Vspace.starts)
-                _ends_in = np.array(Vspace.ends)
-                _pads_in = np.array(Vspace.pads)
-
-                _starts_out = np.array(Wspace.starts)
-                _ends_out = np.array(Wspace.ends)
-                _pads_out = np.array(Wspace.pads)
-
                 # use cached information if asked
-                if self._use_cache:
-                    if (i, j) in self._cache:
-                        _ptsG, _wtsG, _spans, _bases, _subs = self._cache[
-                            (
-                                i,
-                                j,
-                            )
-                        ]
-                    else:
-                        _ptsG, _wtsG, _spans, _bases, _subs = prepare_projection_of_basis(
-                            V1d,
-                            W1d,
-                            _starts_out,
-                            _ends_out,
-                            nq,
-                            polar_shift,
-                        )
-
-                        self._cache[(i, j)] = (
-                            _ptsG,
-                            _wtsG,
-                            _spans,
-                            _bases,
-                            _subs,
-                        )
+                if self._use_cache and (i, j) in self._cache:
+                    _indices, _ptsG, _wtsG, _spans, _bases, _subs = self._cache[(i, j)]
                 else:
-                    # no cache
+                    # starts, ends and pads of the input space and of the output space
+                    _indices = [
+                        np.array(index, dtype=int)
+                        for space in (Vspace, Wspace)
+                        for index in (space.starts, space.ends, space.pads)
+                    ]
+
                     _ptsG, _wtsG, _spans, _bases, _subs = prepare_projection_of_basis(
                         V1d,
                         W1d,
-                        _starts_out,
-                        _ends_out,
+                        np.array(Wspace.starts),
+                        np.array(Wspace.ends),
                         nq,
                         polar_shift,
                     )
+                    _ptsG = [pts.flatten() for pts in _ptsG]
 
-                _ptsG = [pts.flatten() for pts in _ptsG]
+                    # these are numpy (host) arrays; the kernel and the weight callables work on xp arrays
+                    _indices, _ptsG, _wtsG, _spans, _bases, _subs = (
+                        [xp.asarray(array) for array in arrays]
+                        for arrays in (_indices, _ptsG, _wtsG, _spans, _bases, _subs)
+                    )
+
+                    if self._use_cache:
+                        self._cache[(i, j)] = (_indices, _ptsG, _wtsG, _spans, _bases, _subs)
 
                 _Vnbases = [int(space.nbasis) for space in V1d]
                 _Wnbases = [int(space.nbasis) for space in W1d]
@@ -2236,8 +2219,7 @@ class BasisProjectionOperator(LinearOperator):
                 # Evaluate weight function at quadrature points
                 # evaluate weight at quadrature points
                 if callable(loc_weight):
-                    # point sets are numpy (host); the weight callables work on xp arrays
-                    PTS = xp.meshgrid(*[xp.asarray(pts) for pts in _ptsG], indexing="ij")
+                    PTS = xp.meshgrid(*_ptsG, indexing="ij")
                     mat_w = loc_weight(*PTS).copy()
                 elif isinstance(loc_weight, xp.ndarray):
                     assert loc_weight.shape == (len(_ptsG[0]), len(_ptsG[1]), len(_ptsG[2]))
@@ -2283,12 +2265,7 @@ class BasisProjectionOperator(LinearOperator):
                     logger.debug(f"Assemble block {i, j}")
                     kernel(
                         dofs_mat._data,
-                        _starts_in,
-                        _ends_in,
-                        _pads_in,
-                        _starts_out,
-                        _ends_out,
-                        _pads_out,
+                        *_indices,
                         mat_w,
                         *_wtsG,
                         *_spans,

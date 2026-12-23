@@ -1185,12 +1185,16 @@ class ProjectionAdjointMatrix(LinearOperator):
                     off = np.where(off < -z_pads[d], off + n_out[d], off)
                     z_idx += [off + z_pads[d]]
                     rep += [np.repeat(np.arange(sel[d].size), pts[d].shape[1])]
-                weight = z_c[i]._data[np.ix_(*z_idx)][np.ix_(*rep)]
+                # the grids are host arrays; the coefficients, the kernel and g work on arrays of the active backend
+                weight = z_c[i]._data[xp.ix_(*[xp.asarray(idx[r]) for idx, r in zip(z_idx, rep)])]
                 if g is not None:
-                    weight = weight * g(*[pts[d][sel[d]].flatten() for d in range(3)])
-                wts_k = [np.array(wts[d][sel[d]], dtype=float, order="C") for d in range(3)]
-                spans = [np.array(spans_k[d][sel[d], 0], dtype=int, order="C") for d in range(3)]
-                b_test = [np.transpose(bases_k[d][sel[d]], (0, 2, 1))[:, :, None, :].copy(order="C") for d in range(3)]
+                    weight = weight * g(*[xp.asarray(pts[d][sel[d]].flatten()) for d in range(3)])
+                wts_k = [xp.asarray(np.array(wts[d][sel[d]], dtype=float, order="C")) for d in range(3)]
+                spans = [xp.asarray(np.array(spans_k[d][sel[d], 0], dtype=int, order="C")) for d in range(3)]
+                b_test = [
+                    xp.asarray(np.transpose(bases_k[d][sel[d]], (0, 2, 1))[:, :, None, :].copy(order="C"))
+                    for d in range(3)
+                ]
                 starts_k = [int(st) for st in Vk.coeff_space.starts]
                 for m, Vm in enumerate(Vf_c):
                     if (i, k, m) not in coeffs:
@@ -1200,9 +1204,10 @@ class ProjectionAdjointMatrix(LinearOperator):
                         # the mass kernel assumes the same first non-zero basis index for both spaces on a cell
                         assert np.all(spans_k[d][sel[d]] - Vk.degree[d] == spans_m[d][sel[d]] - Vm.degree[d])
                     b_trial = [
-                        np.transpose(bases_m[d][sel[d]], (0, 2, 1))[:, :, None, :].copy(order="C") for d in range(3)
+                        xp.asarray(np.transpose(bases_m[d][sel[d]], (0, 2, 1))[:, :, None, :].copy(order="C"))
+                        for d in range(3)
                     ]
-                    mat_fun = np.array(coeffs[(i, k, m)] * weight, dtype=float, order="C")
+                    mat_fun = xp.array(coeffs[(i, k, m)] * weight, dtype=float, order="C")
                     kernel_3d_mat(
                         *spans,
                         *Vk.degree,

@@ -2859,7 +2859,7 @@ class WeightedMassOperator(LinearOperator):
         for a, wspace in enumerate(Wspaces):
             # knot span indices of elements of local domain
             spans = [
-                quad_grid[nquad].spans
+                xp.asarray(quad_grid[nquad].spans)
                 for quad_grid, nquad in zip(get_quad_grids(wspace, nquads=self.nquads), self.nquads)
             ]
 
@@ -2881,7 +2881,7 @@ class WeightedMassOperator(LinearOperator):
 
             # evaluated basis functions at quadrature points of codomain space
             basis = [
-                quad_grid[nquad].basis
+                xp.asarray(quad_grid[nquad].basis)
                 for quad_grid, nquad in zip(get_quad_grids(wspace, nquads=self.nquads), self.nquads)
             ]
 
@@ -3063,9 +3063,13 @@ class StencilMatrixFreeMassOperator(LinearOperator):
         # temporary with ghost regions for the diagonal (contributions to other processes are exchanged)
         self._diag_tmp = W.coeff_space.zeros()
 
+        # The kernel arguments below are arrays of the active backend (the quadrature grids keep some of them on the
+        # host), converted once here since the kernels are called in every dot product.
+
         # knot span indices of elements of local domain
         self._codomain_spans = [
-            quad_grid[nquad].spans for quad_grid, nquad in zip(get_quad_grids(self._W, nquads=self.nquads), self.nquads)
+            xp.asarray(quad_grid[nquad].spans)
+            for quad_grid, nquad in zip(get_quad_grids(self._W, nquads=self.nquads), self.nquads)
         ]
 
         # global start spline index on process
@@ -3075,12 +3079,14 @@ class StencilMatrixFreeMassOperator(LinearOperator):
 
         # evaluated basis functions at quadrature points of codomain space
         self._codomain_basis = [
-            quad_grid[nquad].basis for quad_grid, nquad in zip(get_quad_grids(self._W, nquads=self.nquads), self.nquads)
+            xp.asarray(quad_grid[nquad].basis)
+            for quad_grid, nquad in zip(get_quad_grids(self._W, nquads=self.nquads), self.nquads)
         ]
 
         # knot span indices of elements of local domain
         self._domain_spans = [
-            quad_grid[nquad].spans for quad_grid, nquad in zip(get_quad_grids(self._V, nquads=self.nquads), self.nquads)
+            xp.asarray(quad_grid[nquad].spans)
+            for quad_grid, nquad in zip(get_quad_grids(self._V, nquads=self.nquads), self.nquads)
         ]
 
         # global start spline index on process
@@ -3091,7 +3097,8 @@ class StencilMatrixFreeMassOperator(LinearOperator):
 
         # evaluated basis functions at quadrature points of domain space
         self._domain_basis = [
-            quad_grid[nquad].basis for quad_grid, nquad in zip(get_quad_grids(self._V, nquads=self.nquads), self.nquads)
+            xp.asarray(quad_grid[nquad].basis)
+            for quad_grid, nquad in zip(get_quad_grids(self._V, nquads=self.nquads), self.nquads)
         ]
 
         # global quadrature points (flattened) and weights in format (local element, local weight)
@@ -3100,7 +3107,7 @@ class StencilMatrixFreeMassOperator(LinearOperator):
             for quad_grid, nquad in zip(get_quad_grids(self._W, nquads=self.nquads), self.nquads)
         ]
         self._wts = [
-            quad_grid[nquad].weights
+            xp.asarray(quad_grid[nquad].weights)
             for quad_grid, nquad in zip(
                 get_quad_grids(self._W, nquads=self.nquads),
                 self.nquads,
@@ -3390,9 +3397,12 @@ class L2Projector:
 
         # other quad grid info
         self._tensor_fem_spaces = self.mass_ops.derham.spline_attributes[self.space_key].tensor_spaces
-        self._wts_l = self.mass_ops.derham.spline_attributes[self.space_key].quad_grid_wts
-        self._spans_l = self.mass_ops.derham.spline_attributes[self.space_key].quad_grid_spans
-        self._bases_l = self.mass_ops.derham.spline_attributes[self.space_key].quad_grid_bases
+        # kernel arguments, as arrays of the active backend: the Derham keeps some of them on the host
+        attr = self.mass_ops.derham.spline_attributes[self.space_key]
+        self._wts_l, self._spans_l, self._bases_l = (
+            tuple(tuple(xp.asarray(array) for array in arrays) for arrays in grid)
+            for grid in (attr.quad_grid_wts, attr.quad_grid_spans, attr.quad_grid_bases)
+        )
 
         # Preconditioner
         if precond_name is None:

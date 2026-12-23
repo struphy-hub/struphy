@@ -133,9 +133,12 @@ class BoundaryMassOperator(LinearOperator):
 
         self._space = self._derham.fem_spaces[self._space_key]
         self._quad_grid_pts = self._derham.spline_attributes[self._space_key].quad_grid_pts
-        self._spans_l = self._derham.spline_attributes[self._space_key].quad_grid_spans
-        self._wts_l = self._derham.spline_attributes[self._space_key].quad_grid_wts
-        self._bases_l = self._derham.spline_attributes[self._space_key].quad_grid_bases
+        # kernel arguments, as arrays of the active backend: the Derham keeps some of them on the host
+        attr = self._derham.spline_attributes[self._space_key]
+        self._spans_l, self._wts_l, self._bases_l = (
+            [[xp.asarray(array) for array in arrays] for arrays in grid]
+            for grid in (attr.quad_grid_spans, attr.quad_grid_wts, attr.quad_grid_bases)
+        )
         self._tensor_fem_spaces = self._derham.spline_attributes[self._space_key].tensor_spaces
         self._nbasis = self._derham.spline_attributes[self._space_key].nbasis
 
