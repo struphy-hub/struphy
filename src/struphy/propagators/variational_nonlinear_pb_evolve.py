@@ -7,7 +7,7 @@ from feectools.linalg.solvers import inverse
 from line_profiler import profile
 from maybempi import MPI
 
-from struphy.feec.preconditioner import MassMatrixPreconditioner
+from struphy.feec.preconditioner import MassMatrixPreconditioner, mass_matrix_preconditioner
 from struphy.feec.variational_utilities import Hdiv0_transport_operator
 from struphy.io.options import OptionsBase
 from struphy.linear_algebra.solver import NonlinearSolverParameters, SolverParameters
@@ -200,7 +200,6 @@ class VariationalNonlinearPBEvolve(Propagator):
     @profile
     def allocate(self):
         self._u_space = self.variables.u.space
-        self._info = self.options.nonlin_solver.info and (self.rank == 0)
         u_form = self.derham.space_to_form[self._u_space]
         self._bop_u = self.derham.boundary_ops[u_form]
 
@@ -214,7 +213,7 @@ class VariationalNonlinearPBEvolve(Propagator):
             # assembly of WMMnew (total density) happens in VariationalDensityEvolve
             self._velocity_mass = None
             self._Mrho = self.mass_ops.WMMnew
-        pc = None if self.options.precond is None else MassMatrixPreconditioner(self._Mrho, dim_reduce=None)
+        pc = None if self.options.precond is None else mass_matrix_preconditioner(self._Mrho)
         self._Mrho_pc = pc
         sp = self.options.solver_params
 
@@ -226,9 +225,7 @@ class VariationalNonlinearPBEvolve(Propagator):
         # dt^2/4 K, the scalar is set in every call
         self._dt2K = 2.0 * self._K
         self._A = self._Mrho + self._dt2K
-        self._A_inv = inverse(
-            self._A, self.options.solver, pc=pc, tol=sp.tol, maxiter=sp.maxiter, verbose=sp.verbose, recycle=True
-        )
+        self._A_inv = inverse(self._A, self.options.solver, pc=pc, tol=sp.tol, maxiter=sp.maxiter, recycle=True)
 
         # temporaries
         u = self.variables.u.spline.vector
@@ -313,7 +310,6 @@ class VariationalNonlinearPBEvolve(Propagator):
                     f"{self.__class__.__name__}: Picard iteration not converged in {maxiter} iterations "
                     f"(relative change {err:.2e})."
                 )
-        if self._info:
-            logger.info(f"{self.__class__.__name__}: {it + 1} Picard iterations, relative change {err:.2e}")
+        logger.debug(f"{self.__class__.__name__}: {it + 1} Picard iterations, relative change {err:.2e}")
 
         self.update_feec_variables(u=un1, b=bn1)

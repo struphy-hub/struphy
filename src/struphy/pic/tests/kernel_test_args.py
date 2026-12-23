@@ -20,7 +20,7 @@ from struphy.ode.utils import ButcherTableau
 
 N_MARKERS = 129  # not a multiple of the block size
 N_COLS = 25
-MARKER_INDICES = (3, 6, 7, 8, 14, 17, 18, 4)  # vdim, weight_idx, ..., mu_idx
+MARKER_INDICES = (3, 6, 8, 7, 8, 14, 17, 18, 4)  # vdim, weight_idx, w0_idx, ..., mu_idx
 BOUNDARY_CONDITIONS = ((0, 0, 0), (1, 1, 1), (2, 0, 1))  # periodic, reflect, mixed with remove
 
 

@@ -125,7 +125,6 @@ class OhmCold(Propagator):
 
     @profile
     def allocate(self):
-        self._info = self.options.solver_params.info
 
         self._alpha = self.variables.j.species.equation_params.alpha
         self._epsilon = self.variables.j.species.equation_params.epsilon
@@ -180,9 +179,8 @@ class OhmCold(Propagator):
         # write new coeffs into Propagator.variables
         diffs = self.update_feec_variables(e=en1, j=jn1)
 
-        if self._info:
-            logger.info(f"Status     for OhmCold: {info['success']}")
-            logger.info(f"Iterations for OhmCold: {info['niter']}")
-            logger.info(f"Maxdiff e1 for OhmCold: {diffs['e']}")
-            logger.info(f"Maxdiff j1 for OhmCold: {diffs['j']}")
-            logger.info("")
+        logger.debug(f"Status     for OhmCold: {info['success']}")
+        logger.debug(f"Iterations for OhmCold: {info['niter']}")
+        logger.debug(f"Maxdiff e1 for OhmCold: {diffs['e']}")
+        logger.debug(f"Maxdiff j1 for OhmCold: {diffs['j']}")
+        logger.debug("")

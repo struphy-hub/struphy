@@ -80,6 +80,12 @@ or pass it directly when creating the simulation:
 
     sim = Simulation(model=model, logging_level=logging.INFO)
 
+At ``logging.DEBUG``, the propagators log the statistics of their linear solvers in every time step
+(e.g. ``Iterations for ShearAlfven: 14``) and the feectools solvers the residual of every iteration.
+The level of the ``feectools`` logger can be set separately, e.g.
+``set_logging_level(logging.DEBUG, feectools_level=logging.WARNING)`` keeps only the per-step statistics.
+A linear solve that does not converge logs a warning at any level.
+
 Environment configuration is done with :class:`~struphy.EnvironmentOptions`.
 This affects runtime behavior and output organization, not the physics:
 
@@ -88,8 +94,7 @@ This affects runtime behavior and output organization, not the physics:
     from struphy import EnvironmentOptions, Simulation
 
     env = EnvironmentOptions(
-        out_folders="./runs",
-        sim_folder="vm1s_scan_A",
+        path_out="runs/vm1s_scan_A",
         restart=False,
         save_step=5,
         sort_step=20,
@@ -98,7 +103,10 @@ This affects runtime behavior and output organization, not the physics:
 
     sim = Simulation(model=model, env=env)
 
-Tip: keep one ``sim_folder`` per parameter set to make post-processing and
+``path_out`` is the output folder of the run; a relative path is resolved against the current
+working directory when the options are created.
+
+Tip: keep one output folder per parameter set to make post-processing and
 comparisons reproducible.
 
 
@@ -548,6 +556,14 @@ not configuration applied to the model afterwards, such as backgrounds or pertur
     out = struphy.Output("./runs/vm1s_scan_A/sim_1")
     out.domain, out.model.units
 
+The metadata also records how the run was produced: the number of MPI ranks
+(``out.mpi_ranks``), the command line of the run (``out.metadata["command_line"]``) and
+the Struphy version and git state of the code (``out.code_info``, a dict with ``version``,
+``git_commit``, ``git_dirty`` and ``git_branch``; the git entries are ``None`` unless Struphy
+was imported from a git checkout, e.g. an editable install; ``feectools_version`` and
+``feectools_git_commit`` for the FEEC library feectools). The command line is stored as typed, so
+don't pass secrets on the command line of a run.
+
 
 Choosing post-processing options: ``out.pproc()``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -679,7 +695,7 @@ structure of the poloidal harmonics of a field component:
 
     from struphy.post_processing import mode_analysis as ma
 
-    # Fourier coefficients c_m(r, t) of the radial velocity (normalized basis) for m = 0..3, n = -1 along eta3
+    # Fourier coefficients c_m(r, t) of the radial velocity (unit basis) for m = 0..3, n = -1 along eta3
     coeffs = ma.mode_coefficients(out, "mhd/velocity", ms=(0, 1, 2, 3), n=-1, component=0)
     spectrum = ma.time_spectrum(coeffs)                   # amplitudes A_m(r, omega), omega >= 0
     omega = ma.peak_frequency(spectrum, m=1, r=0.5)       # frequency of the largest peak at r = 0.5

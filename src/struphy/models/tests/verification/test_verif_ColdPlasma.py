@@ -27,7 +27,7 @@ def _simulation(out_folder: str, name: str, dt: float, comp: int, ls=(1,), amps=
     )
     return Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder=name),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, name)),
         time_opts=Time(dt=dt, Tend=dt, split_algo="Strang"),
         domain=domains.Cuboid(r1=LX),
         equil=equils.HomogenSlab(B0x=0.0, B0y=0.0, B0z=1.0, n0=N0),

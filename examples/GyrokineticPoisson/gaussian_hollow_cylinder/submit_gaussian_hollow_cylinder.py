@@ -27,7 +27,7 @@ VARIANTS = {
         "gyrokinetic_poisson_hollow_cylinder_strong_scaling",
         "GyrokineticPoisson on hollow cylinder strong scaling test, no preconditioner",
         "Strong scaling of the GyrokineticPoisson model (adiabatic electrons, epsilon=1, Z=1) with manufactured solution on a hollow cylinder in a screw pinch equilibrium (HollowCylinder, a1=1e-2, a2=1, Lz=2*pi; ScrewPinch, a=1, R0=1), solved with unpreconditioned CG.",
-        [],
+        ["--precond", "None"],
     ),
     "multigrid": (
         "gyrokinetic_poisson_hollow_cylinder_strong_scaling_multigrid",

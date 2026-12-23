@@ -10,11 +10,11 @@ using namespace struphy_cuda;
  *
  * With a_p = B*2 / B*3_par, B*2 = B2 + epsilon v_par curl(b0)^2, B*3_par = det(DF) (B_par + epsilon v_par
  * curl(b0) . b0) and S_p x = x cross b0^1 / B*3_par (all at eta_p), the filling functions are
- *     A_p = w_p (a_p a_p^T + skew S_p),   B_p = w_p v_par a_p;
+ *     A_p = w_p0 (a_p a_p^T + skew S_p),   B_p = w_p v_par a_p;
  * one thread per marker.
  *
- * @param args_markers Marker buffer (n_cols x n_markers, one column per marker); v_par is in column 3 and the weight in
- *                     column 5.
+ * @param args_markers Marker buffer (n_cols x n_markers, one column per marker); v_par is in column 3, the
+ *                     simulation weight w_p in column weight_idx and the initial full-f weight w_p0 in column w0_idx.
  * @param args_derham Spline degrees (1 to 8), knots and start indices.
  * @param args_domain Mapping arguments; every spline and analytic mapping.
  * @param mat11 (1,1)-block data of the (non-symmetric) V1 -> V1 block matrix; written with atomic additions.
@@ -70,7 +70,8 @@ extern "C" __global__ void dk_maxwell(MarkerArgs args_markers, DerhamArgs args_d
     double eta2 = args_markers.markers(1, ip);
     double eta3 = args_markers.markers(2, ip);
     double v = args_markers.markers(3, ip);
-    double weight = args_markers.markers(5, ip);
+    double weight = args_markers.markers(args_markers.weight_idx, ip);
+    double weight0 = args_markers.markers(args_markers.w0_idx, ip);
 
     evaluation_kernels::df(eta1, eta2, eta3, args_domain, dfm);
     double det_df = linalg_kernels::det(dfm);
@@ -104,9 +105,9 @@ extern "C" __global__ void dk_maxwell(MarkerArgs args_markers, DerhamArgs args_d
 
     // filling: w (a a^T + skew S), with S x = x cross b0 / B*_parallel
     for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j) filling_m[3 * i + j] = weight * a[i] * a[j];
+        for (int j = 0; j < 3; ++j) filling_m[3 * i + j] = weight0 * a[i] * a[j];
 
-    double s = weight * skew / b_star_parallel;
+    double s = weight0 * skew / b_star_parallel;
     filling_m[1] += s * unit_b1[2];
     filling_m[2] -= s * unit_b1[1];
     filling_m[3] -= s * unit_b1[2];

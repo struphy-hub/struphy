@@ -14,6 +14,7 @@ from struphy.particles.parameters import (
     LoadingParameters,
     SavingParameters,
     SortingParameters,
+    SPHParameters,
     WeightsParameters,
 )
 from struphy.physics.physics import ConstantsOfNature, Units
@@ -54,7 +55,7 @@ class Species(metaclass=ABCMeta):
         Dimensionless parameter: plasma frequency / cyclotron frequency.
         If None, computed from units and charge/mass numbers.
     epsilon : float, optional
-        Normalized cyclotron period: 1 / (cyclotron frequency × time unit).
+        Normalized cyclotron period: 1 / (cyclotron frequency × time unit), with the sign of the charge.
         If None, computed from units and charge/mass numbers.
     lam : float, optional
         Cyclotron frequency × length unit / speed of light.
@@ -126,7 +127,7 @@ class Species(metaclass=ABCMeta):
             Dimensionless parameter: plasma frequency / cyclotron frequency.
             If None, computed from units and charge/mass numbers (default = None).
         epsilon : float, optional
-            Normalized cyclotron period: 1 / (cyclotron frequency × time unit).
+            Normalized cyclotron period: 1 / (cyclotron frequency × time unit), with the sign of the charge.
             If None, computed from units and charge/mass numbers (default = None).
         kappa : float, optional
             Plasma frequency × length unit / speed of light.
@@ -178,7 +179,7 @@ class Species(metaclass=ABCMeta):
 
     @property
     def epsilon(self) -> float:
-        """The normalized cyclotron period, 1/(Omega_c * time_unit), default = None."""
+        """The normalized cyclotron period, 1/(Omega_c * time_unit), with the sign of the charge (default = None)."""
         if not hasattr(self, "_epsilon"):
             self._epsilon = None
         return self._epsilon
@@ -267,10 +268,13 @@ class Species(metaclass=ABCMeta):
     def setup_equation_params(self, units: Units):
         """Set the following equation parameters:
 
-        * alpha = plasma-frequenca / cyclotron frequency
+        * alpha = plasma frequency / cyclotron frequency
         * epsilon = 1 / (cyclotron frequency * time unit)
         * lam = cyclotron frequency * length unit / speed of light
         * kappa = plasma frequency * length unit / speed of light
+
+        The cyclotron frequency is signed (charge number Z) and the units are positive, so alpha, epsilon and lam
+        carry the sign of the charge.
         """
         self._equation_params = self.EquationParameters(
             species=self,
@@ -321,7 +325,7 @@ class ParticleSpecies(Species):
 
     Methods
     -------
-    set_markers(loading_params, weights_params, boundary_params, sorting_params, saving_params, bufsize)
+    set_markers(loading_params, weights_params, boundary_params, sorting_params, saving_params, bufsize, sph_params)
         Configure marker initialization and parameters.
 
     Examples
@@ -340,6 +344,7 @@ class ParticleSpecies(Species):
             "sorting_params",
             "saving_params",
             "bufsize",
+            "sph_params",
         ):
             if hasattr(self, name):
                 data[name] = _serialize_parameter(getattr(self, name))
@@ -353,6 +358,7 @@ class ParticleSpecies(Species):
         sorting_params: SortingParameters = None,
         saving_params: SavingParameters = None,
         bufsize: float = 1.0,
+        sph_params: SPHParameters = None,
     ):
         """Set marker parameters for loading, weight calculation, kernel density reconstruction
         and boundary conditions in parameter/launch files.
@@ -371,6 +377,9 @@ class ParticleSpecies(Species):
 
         bufsize : float
             Size of buffer (as multiple of total size, default=.25) in markers array.
+
+        sph_params : SPHParameters
+            Smoothing kernel of SPH species (ignored for PIC species).
         """
 
         # defaults
@@ -389,12 +398,16 @@ class ParticleSpecies(Species):
         if saving_params is None:
             saving_params = SavingParameters()
 
+        if sph_params is None:
+            sph_params = SPHParameters()
+
         self.loading_params = loading_params
         self.weights_params = weights_params
         self.boundary_params = boundary_params
         self.sorting_params = sorting_params
         self.saving_params = saving_params
         self.bufsize = bufsize
+        self.sph_params = sph_params
 
         logger.info(f"\nMarker parameters for species '{self.__class__.__name__}':")
         logger.info(self.loading_params.__repr_no_defaults__())
