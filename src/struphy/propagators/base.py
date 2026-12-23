@@ -187,8 +187,10 @@ class Propagator(metaclass=ABCMeta):
 
     @property
     def rank(self):
-        """MPI rank, is 0 if no communicator."""
-        return self._rank
+        """MPI rank (of the communicator of :attr:`derham`), is 0 if no communicator."""
+        derham = self.derham
+        comm = getattr(derham, "comm", None) if derham is not None else None
+        return comm.Get_rank() if comm is not None else 0
 
     @property
     def derham(self) -> Derham:

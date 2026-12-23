@@ -6,7 +6,7 @@ from cunumpy.kernels import Kernel
 from struphy.utils.cuda_arguments import CUDA_STRUCTS
 
 # the arguments the kernel writes to, by position: out
-OUTPUTS = (13,)
+OUTPUTS = (20,)
 
 
 def _n_threads(args):

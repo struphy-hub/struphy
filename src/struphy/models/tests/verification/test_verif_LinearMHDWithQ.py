@@ -39,7 +39,7 @@ def test_slab_waves_1d(mpi_out_folder: str, b_space: str, projected: bool):
 
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, f"LinearMHDWithQ_{b_space}{'_projected' if projected else ''}")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="slab_waves_1d")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "slab_waves_1d"))
 
     B0x, B0y, B0z = 0.0, 1.0, 1.0
     beta = 3.0
@@ -122,10 +122,7 @@ def _one_step_spectrum(out_folders: str, model_class, dt: float):
     R0 = 20.0
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(
-            out_folders=out_folders,
-            sim_folder=model_class.__name__,
-        ),
+        env=EnvironmentOptions(path_out=os.path.join(out_folders, model_class.__name__)),
         time_opts=Time(dt=dt, Tend=dt),
         domain=domains.HollowCylinder(a1=0.1, a2=1.0, Lz=2 * np.pi * R0),
         equil=equils.ScrewPinch(a=1.0, R0=R0, B0=1.0, q0=1.25, q1=2.25, n1=0.0, n2=0.0, na=1.0, beta=0.1),

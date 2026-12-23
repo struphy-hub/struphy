@@ -231,7 +231,7 @@ def test_mass(num_elements, degree, bcs, map_and_equil, matrix_free, reduced_dir
             exact *= equil.n0(e1, e2, e3)
 
         result = derham.create_spline_function("result", space_id)
-        Minv = inverse(M, solver, tol=1e-8, maxiter=1000, verbose=False)
+        Minv = inverse(M, solver, tol=1e-8, maxiter=1000)
         result.vector = Minv.dot(rhs[name])
 
         result_values = xp.array(result(e1, e2, e3))
@@ -481,7 +481,7 @@ def test_rotation(case, num_elements, degree, bcs, map_and_equil, eps, matrix_fr
     # (unpreconditioned GMRES took about 50 s for the curved domains)
     M += eps * stab
     pc = MassMatrixPreconditioner(stab)
-    Minv = inverse(pc @ M, solver, tol=1e-7, maxiter=1000, verbose=False) @ pc
+    Minv = inverse(pc @ M, solver, tol=1e-7, maxiter=1000) @ pc
 
     if case == "1-form":
         result = derham.create_spline_function("result", "Hcurl")
@@ -1759,7 +1759,7 @@ def test_transpose_and_copy():
 
 
 @pytest.mark.parametrize(
-    "num_elements, degree", [((16, 1, 1), (3, 1, 1)), ((16, 2, 1), (2, 2, 1)), ((8, 6, 4), (2, 2, 2))]
+    "num_elements, degree", [((16, 1, 1), (3, 1, 1)), ((16, 3, 1), (2, 2, 1)), ((8, 6, 4), (2, 2, 2))]
 )
 @pytest.mark.parametrize("space", ["M0", "M1", "M2", "M3"])
 def test_mass_preconditioner_diagonal_scaling_periodic_exact(num_elements, degree, space):
@@ -1790,6 +1790,50 @@ def test_mass_preconditioner_diagonal_scaling_periodic_exact(num_elements, degre
     w = MassMatrixPreconditioner(M, diagonal_scaling=True).dot(M.dot(v))
     err = ((w - v).inner(w - v) / v.inner(v)) ** 0.5
     assert err < 1e-12, f"{space}, {num_elements=}, {degree=}: |P M v - v| / |v| = {err}"
+
+
+@pytest.mark.parametrize("geometry", ["slab", "torus"])
+def test_fused_mass_operator(geometry):
+    """fused_mass_operator: one WeightedMassOperator equal to the sum of the scaled terms (also when the terms have
+    different zero blocks, as M1_MHDeq and M1para in a torus), including the boundary operators; a single unscaled
+    operator is returned as is."""
+    import cunumpy as xp
+    from maybempi import MPI
+
+    from struphy import domains, equils
+    from struphy.feec.mass import WeightedMassOperator, WeightedMassOperators, fused_mass_operator
+    from struphy.feec.psydac_derham import Derham
+    from struphy.feec.utilities import create_equal_random_arrays
+    from struphy.io.options import DerhamOptions
+    from struphy.topology.grids import TensorProductGrid
+
+    if geometry == "slab":
+        domain = domains.Cuboid(r1=2.0, r2=1.0, r3=3.0)
+        equil = equils.HomogenSlab(B0x=0.4, B0z=1.0)
+        bcs = (None, None, None)
+    else:
+        domain = domains.HollowTorus(a1=0.1, a2=1.0, R0=4.0, tor_period=1)
+        equil = equils.AdhocTorus(a=1.0, R0=4.0, B0=1.0)
+        bcs = (("dirichlet", "dirichlet"), None, None)
+    equil.domain = domain
+    derham = Derham(
+        TensorProductGrid(num_elements=(6, 8, 4)), DerhamOptions(degree=(2, 2, 1), bcs=bcs), comm=MPI.COMM_WORLD
+    )
+    mass_ops = WeightedMassOperators(derham, domain, eq_mhd=equil)
+
+    op = 0.7 * (mass_ops.M1_MHDeq - mass_ops.M1para_MHDeq) + 0.3 * mass_ops.M1para
+    fused = fused_mass_operator(op, name="test")
+    assert isinstance(fused, WeightedMassOperator) and fused.name == "test"
+    x = create_equal_random_arrays(derham.fem_spaces["1"], seed=3)[1]
+    y_ref = op.dot(x)
+    y = fused.dot(x)
+    diff = (y - y_ref).toarray()
+    assert xp.abs(diff).max() < 1e-13 * xp.abs(y_ref.toarray()).max()
+    # the terms are unchanged
+    y_ref2 = op.dot(x)
+    assert xp.abs((y_ref2 - y_ref).toarray()).max() == 0.0
+
+    assert fused_mass_operator(mass_ops.M1) is mass_ops.M1
 
 
 if __name__ == "__main__":

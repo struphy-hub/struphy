@@ -1,7 +1,7 @@
 """Post-process and plot the slab drift wave.
 
-Run as ``python pproc_slab_drift_wave.py [sim_folder] [flags of params_slab_drift_wave.py] [--show]``; the flags
-must be those of the run. The figures are written into ``<sim_folder>/results`` (``--show`` shows them instead):
+Run as ``python pproc_slab_drift_wave.py [path_out] [flags of params_slab_drift_wave.py] [--show]``; the flags
+must be those of the run. The figures are written into ``<path_out>/results`` (``--show`` shows them instead):
 the amplitude and phase of the initial (k_y, k_z) mode against time with the measured and predicted frequencies,
 the field energy, and phi in the (x, y) plane at the first, middle and last saved time.
 """
@@ -23,7 +23,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import params_slab_drift_wave as params  # noqa: E402
 
-DEFAULT_OUTPUT = Path(params.args.out_folder) / params.args.sim_folder
+DEFAULT_OUTPUT = Path(params.args.path_out)
 
 
 def plasma_Z(zeta):

@@ -4,7 +4,7 @@ from feectools.linalg.basic import IdentityOperator, LinearOperator, ScaledLinea
 from feectools.linalg.block import BlockLinearOperator, BlockVectorSpace
 from feectools.linalg.solvers import inverse
 
-from struphy.feec.preconditioner import MassMatrixPreconditioner
+from struphy.feec.preconditioner import MassMatrixPreconditioner, mass_matrix_preconditioner
 from struphy.feec.variational_utilities import dot_normalized
 from struphy.linear_algebra.schur_solver import SchurSolverFull
 from struphy.propagators.base import Propagator
@@ -71,7 +71,7 @@ class VariationalLinearEvolve(Propagator):
         else:
             self._velocity_mass = None
             self._Mrho = self.mass_ops.WMMnew
-        self._Mrho_pc = None if precond is None else MassMatrixPreconditioner(self._Mrho, dim_reduce=None)
+        self._Mrho_pc = None if precond is None else mass_matrix_preconditioner(self._Mrho)
 
     def _refresh_mass_pc(self):
         """Re-assemble the mass matrix of the total density (perturbative model with a velocity in Hdiv), and update
@@ -122,7 +122,6 @@ class VariationalLinearEvolve(Propagator):
             **self._pc_kwargs(),
             tol=solver_params.tol,
             maxiter=solver_params.maxiter,
-            verbose=solver_params.verbose,
             recycle=True,
         )
 
@@ -134,7 +133,6 @@ class VariationalLinearEvolve(Propagator):
             **self._pc_kwargs(),
             tol=solver_params.tol,
             maxiter=solver_params.maxiter,
-            verbose=solver_params.verbose,
             recycle=True,
         )
 
@@ -155,6 +153,5 @@ class VariationalLinearEvolve(Propagator):
             incr = dot_normalized(self._inv_J, self._tmp_f, self._tmp_incr)
         else:
             incr = self._inv_J.dot(self._tmp_f, out=self._tmp_incr)
-        if self._info:
-            logger.info(f"{self.__class__.__name__}, linear solver: {self._inv_J._solver._info}")
+        logger.debug(f"{self.__class__.__name__}, linear solver: {self._inv_J._solver._info}")
         return incr

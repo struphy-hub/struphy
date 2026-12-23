@@ -39,7 +39,7 @@ def _errors(out_folder: str, n_steps: int, T: float = 1.0):
     model.propagators.push_v.potential = _phi
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder=f"n{n_steps}"),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, f"n{n_steps}")),
         time_opts=Time(dt=T / n_steps, Tend=T, split_algo="Strang"),
         domain=domains.Cuboid(r1=L),
         equil=equils.ConstantVelocity(ux=0.0),

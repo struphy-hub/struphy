@@ -2,7 +2,6 @@ import logging
 from dataclasses import dataclass
 
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.io.options import LiteralOptions, OptionsBase
@@ -162,7 +161,6 @@ class MagnetosonicUniform(Propagator):
 
     @profile
     def allocate(self):
-        self._info = self.options.solver_params.info
         self._bc = self.derham.dirichlet_bc
 
         # define block matrix [[A B], [C I]] (without time step size dt in the diagonals)
@@ -233,10 +231,9 @@ class MagnetosonicUniform(Propagator):
         # write new coeffs into self.feec_vars
         diffs = self.update_feec_variables(n=nn1, u=un1, p=pn1)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for Magnetosonic: {info['success']}")
-            logger.info(f"Iterations for Magnetosonic: {info['niter']}")
-            logger.info(f"Maxdiff n3 for Magnetosonic: {diffs['n']}")
-            logger.info(f"Maxdiff up for Magnetosonic: {diffs['u']}")
-            logger.info(f"Maxdiff p3 for Magnetosonic: {diffs['p']}")
-            logger.info("")
+        logger.debug(f"Status     for Magnetosonic: {info['success']}")
+        logger.debug(f"Iterations for Magnetosonic: {info['niter']}")
+        logger.debug(f"Maxdiff n3 for Magnetosonic: {diffs['n']}")
+        logger.debug(f"Maxdiff up for Magnetosonic: {diffs['u']}")
+        logger.debug(f"Maxdiff p3 for Magnetosonic: {diffs['p']}")
+        logger.debug("")

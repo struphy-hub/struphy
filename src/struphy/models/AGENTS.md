@@ -35,7 +35,18 @@ and **ask whether to add it to that family** as a child, before writing code. Th
   `VlasovPoissonAdiabatic` → `VlasovPoissonAdiabaticPauli`; `Vlasov` → `VlasovPauli`; `Vlasov` →
   `VlasovMaxwellQuasiNeutral`; `Vlasov` → `LinearVlasovAmpereOneSpecies` → `LinearVlasovMaxwellOneSpecies`.
 - **Guiding-center family**: `GuidingCenter` → `DriftKineticElectrostaticAdiabatic`; `GuidingCenter` →
-  `DriftKineticMaxwell`.
+  `DriftKineticElectrostaticTwoSpecies` (kinetic electrons) → `DriftKineticElectromagneticTwoSpecies` (potentials
+  phi and A_par; `time_stepping="rk4"`: one RK4 propagator, `"split"`: the parent's drift pushers plus an implicit,
+  energy-conserving parallel step). The two electrostatic models have the same schemes without A_par
+  (`time_stepping="split"` and `"rk4"`, with the same propagators in their electrostatic version) besides the default
+  `"frozen"` (explicit pushers, potential frozen between quasi-neutrality solves); `GuidingCenter` →
+  `DriftKineticAmpere` (electrostatic field formulation: Ampère's law in weak gradient form, E = -grad phi) →
+  `DriftKineticAmpereTwoSpecies` (kinetic electrons), → `DriftKineticAmpereAdiabatic` (adiabatic electrons), →
+  `DriftKineticMaxwell` (magnetic perturbation: curl B in Ampère's law, Faraday) → `DriftKineticMaxwellTwoSpecies`
+  (kinetic electrons). All share the coupling propagator `DriftKineticMaxwellCoupling` (electrostatic version when
+  no `b` is linked). Exception to the inheritance rules: `DriftKineticMaxwell` does not extend the species and hooks
+  of `DriftKineticAmpere` (own `EMFields` without `phi`, own links, `post_allocate` and parameter file), since its
+  electric field is no longer a gradient; it inherits the propagators, normalization and coupling scalars.
 - **LinearEuler family** (zero-flow equilibrium): `LinearEuler` → `LinearMHD` → `LinearMHDVlasovCC`,
   `LinearMHDVlasovPC`, `LinearMHDDriftkineticCC` (hybrid models with energetic ions).
 - **LinearEulerWithQ family** (zero-flow equilibrium, variable q = sqrt(p)): `LinearEulerWithQ` →
@@ -46,8 +57,17 @@ and **ask whether to add it to that family** as a child, before writing code. Th
   `utils.py`). Shares the equilibrium scalars, the magnetic field and the energetic-ion scalars with the LinearEuler
   family through utilities in `utils.py`.
 - **Maxwell family**: `Maxwell` → `ColdPlasma` → `ColdPlasmaVlasov`.
-- **Variational MHD family** (zero-flow equilibrium, variational discretization, pressure): `VariationalLinearMHD` →
-  `VariationalPerturbativeMHD` (the nonlinear terms in the perturbations: momentum advection and `VariationalNonlinearPBEvolve`).
+- **Variational fluid family** (nonlinear, variational discretization): `ColdFluid` (free flow) → `BarotropicFluid`;
+  `ColdFluid` → `CompressibleFluid` (entropy) → `ViscousFluid`, → `MHD` → `ViscoResistiveMHD`; `ColdFluid` →
+  `MHDWithP` → `ViscoResistiveMHDWithP`; `ColdFluid` → `MHDWithQ` → `ViscoResistiveMHDWithQ`. The variants of the
+  variational propagators (constructor argument `model`) are set in the `Propagators` of each model; a child that
+  changes the variant replaces the parent's propagator under the same name (e.g. `variat_dens`). Children add their
+  thermodynamic variable to the parent's `Fluid` after `super().__init__()` (keeps the variable order) and their
+  energies in the hook `_energies` (summed into `en_tot`).
+- **Variational Linear MHD family** (zero-flow equilibrium, variational discretization): `VariationalLinearMHD` →
+  `VariationalPerturbativeMHD` (the nonlinear terms in the perturbations: momentum advection and
+  `VariationalNonlinearPBEvolve`); `VariationalPerturbativeMHD_with_q` (with q = sqrt(p), `linear=True` for the linear
+  model).
 - **SPH family**: `ColdEulerSPH` → `EulerSPH` → `ViscousEulerSPH`; `ColdEulerSPH` → `IncompressibleNavierStokesSPH`.
 
 A parent model is the base of everything below it, so it must be well tested: verification tests against analytic

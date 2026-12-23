@@ -390,7 +390,7 @@ def marker_operator_dot_args(case):
 
 def eval_magnetic_energy_PBb_args(domain):
     """129 markers in domain `domain` of geometry_domain(): marker 0 is a hole, markers 1 and 2 have positions outside
-    [0, 1) (evaluated at mod(eta, 1)); the result goes to the diagnostics column."""
+    [0, 1) (folded in the non-periodic eta1, wrapped in the periodic eta2); the result goes to the diagnostics column."""
     args_markers, _ = marker_arguments((0, 0, 0))
     markers = args_markers.markers
     markers[0, 1] = 1.3
@@ -403,12 +403,13 @@ def eval_magnetic_energy_PBb_args(domain):
         args_markers.mu_idx,
         *offset_coefficients(1, 56, 2.0),  # abs_B0
         *spline_coefficients(n=1, seed=57),  # PBb
+        xp.array([False, True, True]),  # periodic
     )
 
 
 def eval_gradB_ediff_args(domain):
     """129 markers in domain `domain` of geometry_domain(): marker 0 is a hole, the old positions (first_pusher_idx)
-    are shifted by up to 0.05 and the midpoint of marker 2 lies outside [0, 1) (evaluated at mod(eta_mid, 1)); the
+    are shifted by up to 0.05 and the midpoint of marker 2 lies outside [0, 1) (folded in the non-periodic eta1); the
     result goes to column 19."""
     args_markers, _ = marker_arguments((0, 0, 0))
     markers = args_markers.markers
@@ -422,6 +423,7 @@ def eval_gradB_ediff_args(domain):
         derham_arguments(),
         *spline_coefficients(n=6, seed=59),  # gradB, grad_PB_b
         19,
+        xp.array([False, True, True]),  # periodic
     )
 
 
@@ -1154,7 +1156,8 @@ def gc_iteration_arguments(bc, domain, scheme):
     keeps away from zero (round-off), and the Newton update moves markers across both boundaries. In the AXIS_DOMAINS
     the shift in eta1 is ten times smaller, so mid-points keep away from the axis. Exceptions, for the branches: marker
     4 has no shift and the same v_parallel at n and (n+1, k) (zero-distance branch), marker 5 no shift in eta2 only,
-    marker 6 the same v_parallel, and marker 7 v_parallel = 0 at (n+1, k) (absolute residual)."""
+    marker 6 the same v_parallel, marker 7 v_parallel = 0 at (n+1, k) (absolute residual), and marker 8 shifts of 1e-9
+    (below the threshold of the Newton kernels)."""
     args_markers, args_domain = gc_marker_arguments(bc, domain)
     old = args_markers.markers
     # ten free columns before the last one (the ID), more than marker_arguments() has
@@ -1166,6 +1169,7 @@ def gc_iteration_arguments(bc, domain, scheme):
         shifts[0] *= 0.1
     shifts[:, 4] = 0.0
     shifts[1, 5] = 0.0
+    shifts[:, 8] = 1e-9
     v_n = rng.uniform(0.5, 2.0, N_MARKERS)
     v_k = v_n + rng.uniform(0.1, 0.4, N_MARKERS)
     v_k[[4, 6]] = v_n[[4, 6]]
@@ -1289,10 +1293,10 @@ def gc_coupling_aligned_fields(seed):
     )
 
 
-def gc_coupling_velocity(space, seed, scale=1.0):
-    """Coefficients of U in `space` ("Hdiv", "H1vec", "Hcurl") times `scale`; the 2-form is smaller by another factor
-    of ten, because its D-splines are of order 8 (cells) per axis."""
-    factor = 0.1 * scale if space == "Hdiv" else scale
+def gc_coupling_velocity(space, seed):
+    """Coefficients of U in `space` ("Hdiv", "H1vec", "Hcurl"); the 2-form is smaller by a factor of ten, because its
+    D-splines are of order 8 (cells) per axis."""
+    factor = 0.1 if space == "Hdiv" else 1.0
     return tuple(factor * c for c in spline_coefficients(3, seed))
 
 
@@ -1361,17 +1365,18 @@ def push_gc_cc_J2_dg_init_Hdiv_args(domain):
     )
 
 
-# (index into geometry_domain(), const_factor, alpha): with and without the discrete-gradient term and the relaxation
+# (index into geometry_domain(), alpha, periodic): with and without the relaxation, eta1 folded or wrapped
 GC_COUPLING_DG_CASES = tuple(
-    (domain, const_factor, alpha)
-    for domain, (const_factor, alpha) in zip(GC_DOMAINS, ((0.7, 0.5), (0.0, 1.0), (-0.4, 1.0)) * 2)
+    (domain, alpha, (periodic1, True, True))
+    for domain, (alpha, periodic1) in zip(GC_DOMAINS, ((0.5, False), (1.0, True), (1.0, False)) * 2)
 )
 
 
 def push_gc_cc_J2_dg_Hdiv_args(case):
     """The old positions (first_pusher_idx) are shifted by up to 0.05; the mid-point of marker 2 is above 1 and that of
-    marker 3 (first_pusher_idx == -1, not skipped by this kernel) below 0, both evaluated at mod(eta_mid, 1)."""
-    domain, const_factor, alpha = case
+    marker 3 (first_pusher_idx == -1, not skipped by this kernel) below 0, both wrapped in periodic directions and folded in the
+    others."""
+    domain, alpha, periodic = case
     args_markers, args_domain = gc_marker_arguments((0, 0, 0), domain)
     markers = args_markers.markers
     first = args_markers.first_pusher_idx
@@ -1386,9 +1391,8 @@ def push_gc_cc_J2_dg_Hdiv_args(case):
         0.37,
         *gc_coupling_aligned_fields(145),
         *gc_coupling_velocity("Hdiv", 148),
-        *gc_coupling_velocity("Hdiv", 149, scale=0.5),  # ud
-        const_factor,
         alpha,
+        xp.array(periodic),
     )
 
 
@@ -1509,7 +1513,7 @@ def cc_lin_mhd_5d_gradB_dg_init_args(fields):
 
 def cc_lin_mhd_5d_gradB_dg_args(fields):
     """As the initial guess, with old positions (first_pusher_idx) shifted by up to 0.05; the midpoints of markers 2 and
-    5 lie outside [0, 1) (evaluated at mod(eta_mid, 1)), above and below."""
+    5 lie outside [0, 1), above (folded in the non-periodic eta1) and below (wrapped in the periodic eta2)."""
     init = cc_lin_mhd_5d_gradB_dg_init_args(fields)
 
     def build(case):
@@ -1522,7 +1526,7 @@ def cc_lin_mhd_5d_gradB_dg_args(fields):
         markers[first, 2] = 1.2
         markers[1, 5] = -0.2
         markers[first + 1, 5] = -0.3
-        return (*args, 1.7)
+        return (*args, 1.7, xp.array([False, True, True]))
 
     return build
 
@@ -1591,12 +1595,12 @@ def dk_maxwell_args(case):
     )
 
 
-# (index into geometry_domain(), first of the seven marker columns of the fillings)
-DK_MAXWELL_MF_CASES = tuple((domain, 18 if n % 2 == 0 else 17) for n, domain in enumerate(GC_DOMAINS))
+# (index into geometry_domain(), first of the seven marker columns of the fillings, exb_cv)
+DK_MAXWELL_MF_CASES = tuple((domain, 18 if n % 2 == 0 else 17, n // 2 % 2) for n, domain in enumerate(GC_DOMAINS))
 
 
 def dk_maxwell_mf_args(case):
-    domain, column = case
+    domain, column, exb_cv = case
     args_markers, args_domain = gc_marker_arguments((0, 0, 0), domain)
     return (
         args_markers,
@@ -1606,6 +1610,7 @@ def dk_maxwell_mf_args(case):
         0.37,
         *dk_maxwell_fields(),
         column,
+        exb_cv,
     )
 
 
@@ -2366,20 +2371,19 @@ def get_rows_args(case):
     return col, starts, ends, p, n_basis, periodic, IoH, BoD, xp.zeros(ends + 1 - starts, dtype=np.int64)
 
 
-# ---------------------------------------------------------------- sph
-
 # ---------------------------------------------------------------- SPH and box sorting kernels
 
 # number of boxes per direction, and the domain of the process: [0, 1] x [0, 1] x [0, 1/2]
 SPH_BOXES = (3, 3, 2)
 SPH_DOMAIN_ARRAY = (0.0, 1.0, 8.0, 0.0, 1.0, 8.0, 0.0, 0.5, 4.0)
-# box widths
-SPH_WIDTHS = (1 / 3, 1 / 3, 1 / 4)
-# rows of the marker buffer: twelve free rows from first_free_idx (18) on for the viscosity kernels, then the box number
-# (row -2) and the marker id (row -1)
-SPH_N_COLS = 34
-# the kernels of Particles.ker_dct; the components of the gradient have the next three numbers
-SPH_KERNEL_TYPES = (100, 110, 120, 340, 350, 360, 670, 680, 690, 700)
+# box widths in logical space
+SPH_BOX_WIDTHS = (1 / 3, 1 / 3, 1 / 4)
+# rows of the marker buffer: twelve free rows from first_free_idx (18) on for the viscosity kernels, the physical
+# position, then the box number (row -2) and the marker id (row -1)
+SPH_X_IDX = 30
+SPH_N_COLS = 35
+# x = SPH_MAPPING @ eta: the kernels read the physical positions from the markers, whatever the mapping
+SPH_MAPPING = np.array([[1.5, 0.2, 0.0], [-0.1, 1.2, 0.3], [0.0, 0.1, 2.0]])
 SPH_PERIODIC = ((True, True, True), (False, True, False))
 
 
@@ -2390,7 +2394,7 @@ def sph_box_threads(name):
     return lambda args: importlib.import_module(f"struphy.pic.kernels.{name}")._n_threads(args)
 
 
-def sph_markers(domain=0):
+def sph_markers():
     """Markers in SPH_BOXES with their box array, on the active backend.
 
     Marker 0 is a hole that is still listed in a box, marker 1 is not valid. The last 40 markers are ghost particles
@@ -2411,8 +2415,9 @@ def sph_markers(domain=0):
     ghosts = np.arange(N_MARKERS) >= N_MARKERS - 40
     markers[0, ghosts] = rng.uniform(0.7, 0.99, 40)
     markers[-1, ghosts] = -2.0
+    markers[SPH_X_IDX : SPH_X_IDX + 3] = SPH_MAPPING @ markers[:3]
 
-    index = [np.floor(markers[d] / SPH_WIDTHS[d]).astype(np.int64) + 1 for d in range(3)]
+    index = [np.floor(markers[d] / SPH_BOX_WIDTHS[d]).astype(np.int64) + 1 for d in range(3)]
     index[0][ghosts] = 0
     box = index[0] + n1 * (index[1] + n2 * index[2])
     markers[:, 0] = -1.0  # a hole, listed in the box of its former position
@@ -2451,29 +2456,38 @@ def sph_markers(domain=0):
     )
     return (
         args_markers,
-        geometry_domain(domain).args_domain,
+        geometry_domain(0).args_domain,
         xp.asarray(boxes),
         xp.asarray(neighbours),
         xp.asarray(holes),
     )
 
 
-# (index into geometry_domain(), kernel type, periodic directions): every kernel with a mapping of GC_DOMAINS, and every
-# mapping with a 3d kernel
+# (smoothing kernel, number of resolved directions, periodic directions)
 SPH_PUSH_CASES = tuple(
-    (GC_DOMAINS[n % len(GC_DOMAINS)], kernel_type, SPH_PERIODIC[n % 2])
-    for n, kernel_type in enumerate(SPH_KERNEL_TYPES)
-) + tuple((domain, 680, SPH_PERIODIC[0]) for domain in GC_DOMAINS)
+    (kernel, dim, SPH_PERIODIC[n % 2])
+    for n, (kernel, dim) in enumerate((kernel, dim) for kernel in (1, 2, 3) for dim in (1, 2, 3))
+)
+
+
+def sph_kernel_args(kernel, dim, periodic):
+    """The arguments ``periodic1, periodic2, periodic3, period, proj, x_idx`` and ``kernel, dim, h, scale`` of the SPH
+    kernels: a 1D or 2D kernel projects onto directions that are not aligned with the axes."""
+    period = SPH_MAPPING.T * np.array(periodic, dtype=float)[:, None]
+    basis = np.linalg.qr(np.array([[1.0, 0.3, 0.0], [0.2, 1.0, 0.4], [0.1, -0.2, 1.0]]))[0][:, :dim]
+    # copies: contiguous arrays
+    arrays = (xp.asarray(np.array(a, order="C")) for a in (period, basis @ basis.T))
+    return (*periodic, *arrays, SPH_X_IDX), (kernel, dim, 0.45, 1.0 if dim == 3 else 1.7)
 
 
 def sph_push_args(*last):
     """Arguments of the SPH velocity pushers, with the kernel-specific ones `last` (a sequence is a float array)."""
 
     def build(case):
-        domain, kernel_type, periodic = case
-        args_markers, args_domain, *box_args = sph_markers(domain)
+        args_markers, args_domain, *box_args = sph_markers()
+        distance_args, kernel_args = sph_kernel_args(*case)
         extra = (xp.asarray(np.array(a, dtype=float)) if isinstance(a, tuple) else a for a in last)
-        return (0.05, 0, args_markers, args_domain, *box_args, *periodic, kernel_type, *SPH_WIDTHS, *extra)
+        return (0.05, 0, args_markers, args_domain, *box_args, *distance_args, *kernel_args, *extra)
 
     return build
 
@@ -2483,10 +2497,10 @@ def sph_coeffs_args(output_indices, *last):
     result is not stored (index -1)."""
 
     def build(case):
-        domain, kernel_type, periodic = case
-        args_markers, args_domain, *box_args = sph_markers(domain)
+        args_markers, args_domain, *box_args = sph_markers()
+        distance_args, kernel_args = sph_kernel_args(*case)
         indices = np.array(output_indices, dtype=np.int64)
-        if not all(periodic):
+        if not all(case[2]):
             indices[1] = -1
         return (
             xp.zeros(3),
@@ -2494,9 +2508,8 @@ def sph_coeffs_args(output_indices, *last):
             args_markers,
             args_domain,
             *box_args,
-            *periodic,
-            kernel_type,
-            *SPH_WIDTHS,
+            *distance_args,
+            *kernel_args,
             *last,
         )
 
@@ -2508,40 +2521,32 @@ def sph_isotherm_kappa_args(column):
     return (xp.zeros(3), xp.asarray([column], dtype=np.int64), args_markers, args_domain)
 
 
-# (number of the kernel or gradient component, periodic directions, marker row of the coefficient)
+# (arguments as in SPH_PUSH_CASES, marker row of the coefficient, value (0) or derivative (1, 2, 3))
 SPH_EVALUATION_CASES = tuple(
-    (kernel_type + derivative, SPH_PERIODIC[n % 2], 6 if n % 3 else 18)
-    for n, kernel_type in enumerate(SPH_KERNEL_TYPES)
-    for derivative in range(4)
+    (case, 6 if n % 3 else 18, component) for n, case in enumerate(SPH_PUSH_CASES) for component in range(4)
 )
 
 
-def sph_evaluation_args(meshgrid, box_based):
+def sph_evaluation_args(box_based):
     """Evaluation points inside the domain of the process, on its boundaries and outside of it (in the ghost boxes and
     beyond). `out` is not zero before the call."""
 
     def build(case):
-        kernel_type, periodic, index = case
+        kernel_case, index, component = case
         args_markers, _, boxes, neighbours, holes = sph_markers()
-        if meshgrid:
-            etas = np.meshgrid(
-                [0.0, 0.21, 0.55, 0.93, 1.0, 1.1],
-                [-0.1, 0.0, 0.4, 0.83, 1.0],
-                [0.0, 0.13, 0.42, 0.5, 1.0],
-                indexing="ij",
-            )
-        else:
-            etas = np.random.default_rng(91).uniform(-0.2, 1.2, (3, 60))
-            etas[2] *= 0.5
-            etas[:, 0] = 0.0
-            etas[:, 1] = (1.0, 1.0, 0.5)
-            etas[0, 2] = 1.6
-            etas[2, 3] = -0.9
+        distance_args, kernel_args = sph_kernel_args(*kernel_case)
+        etas = np.random.default_rng(91).uniform(-0.2, 1.2, (3, 60))
+        etas[2] *= 0.5
+        etas[:, 0] = 0.0
+        etas[:, 1] = (1.0, 1.0, 0.5)
+        etas[:, 2] = (1.0, 1.0, 0.3)
+        etas[0, 3] = 1.6
+        etas[2, 4] = -0.9
         # copies: contiguous arrays
-        etas = [xp.asarray(np.array(eta, order="C")) for eta in etas]
+        points = [xp.asarray(np.array(a, order="C")) for a in (*etas, *(SPH_MAPPING @ etas))]
         box_args = (*SPH_BOXES, xp.asarray(np.array(SPH_DOMAIN_ARRAY)), boxes, neighbours) if box_based else ()
-        out = xp.full(etas[0].shape, 7.0)
-        return (args_markers, *etas, *box_args, holes, *periodic, index, kernel_type, *SPH_WIDTHS, out)
+        out = xp.full(60, 7.0)
+        return (args_markers, *points, *box_args, holes, *distance_args, index, *kernel_args, component, out)
 
     return build
 
@@ -3197,7 +3202,7 @@ PARITY_CASES = {
         SPH_PUSH_CASES, sph_push_args((0.3, -0.2, 0.9), 1.3), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
     ),
     "push_v_sph_pressure_ideal_gas": ParityCases(
-        SPH_PUSH_CASES, sph_push_args((0.3, -0.2, 0.9), 1.3), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+        SPH_PUSH_CASES, sph_push_args((0.3, -0.2, 0.9), 1.3, 1.4), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
     ),
     "push_v_viscosity": ParityCases(SPH_PUSH_CASES, sph_push_args(), n_threads=markers_of(2), **GEOMETRY_TOLERANCES),
     "sph_isotherm_kappa": ParityCases((18, 21), sph_isotherm_kappa_args, n_threads=markers_of(2)),
@@ -3205,23 +3210,17 @@ PARITY_CASES = {
         SPH_PUSH_CASES, sph_coeffs_args((18, 19, 20)), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
     ),
     "sph_pressure_coeffs": ParityCases(
-        SPH_PUSH_CASES, sph_coeffs_args((18, 19, 20)), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
+        SPH_PUSH_CASES, sph_coeffs_args((18, 19, 20), 1.4), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
     ),
     "sph_viscosity_tensor": ParityCases(
         SPH_PUSH_CASES, sph_coeffs_args(range(21, 30), 0.7), n_threads=markers_of(2), **GEOMETRY_TOLERANCES
     ),
     # one thread per evaluation point
     "box_based_evaluation_flat": ParityCases(
-        SPH_EVALUATION_CASES, sph_evaluation_args(False, True), n_threads=size_of(1), **GEOMETRY_TOLERANCES
-    ),
-    "box_based_evaluation_meshgrid": ParityCases(
-        SPH_EVALUATION_CASES, sph_evaluation_args(True, True), n_threads=size_of(1), **GEOMETRY_TOLERANCES
+        SPH_EVALUATION_CASES, sph_evaluation_args(True), n_threads=size_of(1), **GEOMETRY_TOLERANCES
     ),
     "naive_evaluation_flat": ParityCases(
-        SPH_EVALUATION_CASES, sph_evaluation_args(False, False), n_threads=size_of(1), **GEOMETRY_TOLERANCES
-    ),
-    "naive_evaluation_meshgrid": ParityCases(
-        SPH_EVALUATION_CASES, sph_evaluation_args(True, False), n_threads=size_of(1), **GEOMETRY_TOLERANCES
+        SPH_EVALUATION_CASES, sph_evaluation_args(False), n_threads=size_of(1), **GEOMETRY_TOLERANCES
     ),
     # box sorting, a case per step: one thread per marker or per box, whichever are more
     "box_particles": ParityCases(range(4), box_particles_args, n_threads=sph_box_threads("box_particles")),

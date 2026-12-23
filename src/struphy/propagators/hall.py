@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 from scope_profiler import ProfileManager
 
 from struphy.feec import preconditioner
@@ -120,10 +119,8 @@ class Hall(Propagator):
         else:
             epsilon = self.epsilon_from.equation_params.epsilon
 
-        self._info = self.options.solver_params.info
         self._tol = self.options.solver_params.tol
         self._maxiter = self.options.solver_params.maxiter
-        self._verbose = self.options.solver_params.verbose
 
         # mass matrix in system (M - dt/2 * A)*b^(n + 1) = (M + dt/2 * A)*b^n
         id_M = "M1"
@@ -147,7 +144,6 @@ class Hall(Propagator):
             x0=self.variables.b.spline.vector,
             tol=self._tol,
             maxiter=self._maxiter,
-            verbose=self._verbose,
         )
 
         # allocate dummy vectors to avoid temporary array allocations
@@ -173,8 +169,7 @@ class Hall(Propagator):
         # write new coeffs into self.feec_vars
         max_db = self.update_feec_variables(b=bn1)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for Hall: {info['success']}")
-            logger.info(f"Iterations for Hall: {info['niter']}")
-            logger.info(f"Maxdiff b1 for Hall: {max_db['b']}")
-            logger.info("")
+        logger.debug(f"Status     for Hall: {info['success']}")
+        logger.debug(f"Iterations for Hall: {info['niter']}")
+        logger.debug(f"Maxdiff b1 for Hall: {max_db['b']}")
+        logger.debug("")

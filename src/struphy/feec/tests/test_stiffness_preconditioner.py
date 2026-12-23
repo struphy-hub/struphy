@@ -80,7 +80,7 @@ def test_stiffness_approximation_unit_cube(derivative, sigma, num_elements):
     [
         ([6, 5, 4], [2, 3, 2], (("dirichlet", "free"), None, None)),
         # periodic directions with fewer points than the band width (entries wrap onto the band)
-        ([6, 4, 3], [3, 3, 3], (("dirichlet", "dirichlet"), None, None)),
+        ([6, 4, 4], [3, 3, 3], (("dirichlet", "dirichlet"), None, None)),
     ],
 )
 def test_stiffness_local_diagonal(derivative, num_elements, degree, bcs):

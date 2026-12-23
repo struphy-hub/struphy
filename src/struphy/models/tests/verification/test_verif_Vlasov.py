@@ -43,7 +43,7 @@ def _errors(out_folder: str, domain_name: str, B0z: float, n_steps: int, T: floa
     domain = DOMAINS[domain_name]()
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder=f"{domain_name}_{n_steps}"),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, f"{domain_name}_{n_steps}")),
         time_opts=Time(dt=T / n_steps, Tend=T, split_algo="Strang"),
         domain=domain,
         equil=equils.HomogenSlab(B0x=0.0, B0y=0.0, B0z=B0z),

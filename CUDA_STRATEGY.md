@@ -69,7 +69,7 @@ CUDA kernels can be added one by one. If the code runs on the GPU and needs a ke
 | `src/struphy/utils/cuda_arguments.py` | `CUDA_STRUCTS`, `CUDA_OPTIONS`, `write_pusher_header()`, `write_local_projectors_header()` and `write_spline_header()` |
 | `src/struphy/kernel_arguments/pusher_args.cuh`, `local_projectors_args.cuh`, `spline_args.cuh` | the C structs `MarkerArgs`, `DerhamArgs`, `DomainArgs`, `LocalProjectorsArgs` and `SplineArgs`, generated from the CUDA classes, using cunumpy array views |
 | `src/struphy/geometry/base.py`, `src/struphy/pic/base.py`, `src/struphy/feec/psydac_derham.py` | `Domain.args_domain`, `Particles.args_markers` and `Derham.args_derham` are the pyccel class on NumPy and the CUDA class on CuPy, chosen once at construction; every kernel call goes through a `Kernel` |
-| `src/struphy/*/kernels/` (`pic/pushing`, `pic/accumulation`, `pic/diagnostics`, `pic/sph`, `bsplines`, `geometry`, `feec`, `feec/local_projectors`) | every kernel called from Python with argument objects, one folder each: 44 pusher/evaluation (incl. `reflect`), 16 accumulation, 10 marker diagnostics, 4 SPH evaluation, 4 spline evaluation, 4 geometry, 1 FEEC utility, 16 FEEC assembly (#411) and 8 local projector kernels. Each folder's `__init__.py` declares its `Kernel`; the code imports it (`from struphy.geometry.kernels.kernel_evaluate import kernel_evaluate`). All of them have CUDA versions, with parity cases in `pic/tests/cuda_parity_cases.py` |
+| `src/struphy/*/kernels/` (`pic/pushing`, `pic/accumulation`, `pic/diagnostics`, `pic/sph`, `bsplines`, `geometry`, `feec`, `feec/local_projectors`) | every kernel called from Python with argument objects, one folder each: 44 pusher/evaluation (incl. `reflect`), 16 accumulation, 10 marker diagnostics, 2 SPH evaluation, 4 spline evaluation, 4 geometry, 1 FEEC utility, 16 FEEC assembly (#411) and 8 local projector kernels. Each folder's `__init__.py` declares its `Kernel`; the code imports it (`from struphy.geometry.kernels.kernel_evaluate import kernel_evaluate`). All of them have CUDA versions, with parity cases in `pic/tests/cuda_parity_cases.py` |
 | `src/struphy/geometry/evaluation_kernels.cuh`, `transform_kernels.cuh`, `spline_mappings_kernels.cuh`, `geometry/domains/<name>/<name>_cuda.cuh` | device versions of the mapping helpers for every mapping: `f`/`df` per analytic domain (`kind_map` 10–12, 20–22, 30–32, PR 18) and the spline mappings `spline_3d`, `spline_2d_straight`, `spline_2d_torus` (`kind_map` 0–2, PR 19), the `kind_map` switch, `det_df`, `df_inv`, `g`, `g_inv`, `select_metric_coeff`, `pull`, `push`, `tran` |
 | `src/struphy/pic/tests/test_cuda_parity.py`, `test_cuda_emulation.py` | parity of every CUDA kernel with pyccel on the cases of `pic/tests/cuda_parity_cases.py` (`PARITY_CASES`): on a GPU (`assert_kernels_agree`), and without one by CPU emulation |
 | `src/struphy/pic/tests/test_kernel_backends.py` | the generated-header tests, the check that each CUDA class mirrors its pyccel class, signature check of all kernels, owner class selection, and (on a GPU) struct layout and copy/pickle checks |
@@ -1026,13 +1026,12 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
 - `J2_stage_*` test `first_pusher_idx == -1` (`Hdiv` also `markers[0] == -1`) and apply the kinetic boundary conditions
   in the kernel. `J2_dg_init_*` test `first_pusher_idx`, `J2_dg_*` test `markers[0]`; neither applies boundary
   conditions (the propagator does at the end of the step).
-- `push_gc_cc_J2_dg_Hdiv(_1form)`: the argument `const` is a C++ keyword and is now `const_factor` in both versions.
+- `push_gc_cc_J2_dg_Hdiv(_1form)` evaluate at the mid-point wrapped into [0, 1) in periodic directions and folded into
+  [0, 1] in the others (`periodic`), as `eval_gradB_ediff`.
 - `CurrentCoupling5DGradB` calls its pushers and `eval_gradB_ediff` directly, not through `Pusher`, and now passes
   `n_threads=args_markers.n_markers`: the inferred launch size is the first axis of the marker array, i.e. the number of
   marker quantities, so only the first few markers would have been pushed on CuPy. The Butcher arrays go through
   `xp.asarray`; `epsilon` and the discrete-gradient factor are Python floats (0-d arrays on CuPy otherwise).
-- Found, not fixed: in the discrete-gradient algorithm the pusher gets `_u_temp` as `ud`, which stays zero in that
-  branch (`_u_diff` is computed but not passed), so the `const_factor` term never acts on the markers.
 - Parity cases use B nearly parallel to b_0: with independent random fields b_0 . G^{-1} B can pass through zero on
   anisotropic mappings, which would amplify round-off in the later Runge-Kutta stages.
 
@@ -1046,7 +1045,8 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
   with atomic additions; `cc_lin_mhd_5d_D_mf_1form` writes only the columns of its own marker. No new device helper.
 - The `b_prod` matrices are zeroed per thread (pyccel zeroes them once; only their diagonal keeps the zeros).
 - `cc_lin_mhd_5d_gradB_dg(_1form)`: the parameter `const` is renamed to `const_factor` in both versions (C++ keyword).
-  The midpoint is `x - floor(x)`, the Fortran `MODULO` of pyccel (as in `eval_gradB_ediff`).
+  The midpoint is wrapped into [0, 1) in periodic directions and folded into [0, 1] in the others (as in
+  `eval_gradB_ediff`).
 - `CurrentCoupling5DDensity` passes `epsilon` as a Python float (a 0-d array on CuPy is rejected by a CUDA `double`), as
   the curl-B and grad-B propagators do. No propagator had a CuPy restriction because of these kernels.
 - The parity cases of the `_1form` kernels use a larger b_0 and a smaller curl b_0, so that B*_parallel, by which they
@@ -1176,7 +1176,8 @@ gradient (2-form and 1-form) and the explicit `bxEstar` and `Bstar` 1-form Runge
   pushers and coefficient kernels (`n_threads=` at the call).
 - **SPH marker kernels** read neighbours' positions, weights and coefficients and write other rows of their own marker,
   so there is no race as long as the output rows are not among the rows read (true for all call sites).
-- Shared headers: `pic/sorting_kernels.cuh`, `pic/sph_smoothing_kernels.cuh`, `pic/sph_eval_kernels.cuh`.
-- An unknown smoothing kernel number gives 0 in CUDA; the value is undefined in pyccel.
+- Shared headers: `pic/sorting_kernels.cuh`, `pic/sph_radial_kernels.cuh`, `pic/sph_eval_kernels.cuh`.
+- The SPH kernels work in physical space: they read the positions from three marker rows (`x_idx`) and get the period
+  vectors and the projection of `SPHKernelSetup`, which are device arrays on CuPy.
 
 

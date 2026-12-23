@@ -71,7 +71,7 @@ class UserCallableProfile:
 
 
 def make_sim(tmp_path, **kwargs):
-    env = EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim_1")
+    env = EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1"))
     return Simulation(model=Maxwell(), env=env, **kwargs)
 
 
@@ -100,14 +100,14 @@ def test_output_is_the_run_of_the_current_output_folder(tmp_path):
     assert "_sim" not in vars(run)
     assert sim.output is run
 
-    sim.env = EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim_2")
+    sim.env = EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_2"))
     assert sim.output is not run
     assert sim.output.path_out.name == "sim_2"
 
 
 def test_from_output_restores_metadata_and_follows_a_moved_folder(tmp_path):
     model = VlasovAmpereOneSpecies(base_units=BaseUnits(x=2.0, B=3.0, n=4.0), mass_number=4.0)
-    sim = Simulation(model=model, env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim_1"))
+    sim = Simulation(model=model, env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1")))
     os.makedirs(os.path.join(sim.env.path_out, "data"))
     sim._write_run_metadata()
 
@@ -181,7 +181,9 @@ def test_run_metadata_contains_serialized_initial_conditions(tmp_path):
 
     # A nested perturbation inside a summed kinetic distribution exercises the
     # recursive serializer used for PIC initial conditions.
-    kinetic_sim = Simulation(model=VlasovAmpereOneSpecies(), env=EnvironmentOptions(out_folders=str(tmp_path)))
+    kinetic_sim = Simulation(
+        model=VlasovAmpereOneSpecies(), env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1"))
+    )
     perturbation = perturbations.TorusModesCos(amps=(0.3,))
     background = maxwellians.Maxwellian3D(n=(1.0, None))
     kinetic_sim.model.kinetic_ions.var.add_background(background)
@@ -249,7 +251,9 @@ def test_canonical_maxwellian_deprecated_shifted_round_trip():
 
 
 def test_run_metadata_embeds_user_function_source(tmp_path):
-    sim = Simulation(model=VlasovAmpereOneSpecies(), env=EnvironmentOptions(out_folders=str(tmp_path)))
+    sim = Simulation(
+        model=VlasovAmpereOneSpecies(), env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1"))
+    )
     sim.model.kinetic_ions.var.add_background(maxwellians.Maxwellian3D(n=(user_density_profile, None)))
 
     density = json.loads(sim.to_run_metadata())["model"]["species"]["kinetic_ions"]["variables"]["var"][
@@ -286,7 +290,9 @@ def test_struphy_class_wrapping_user_function_round_trips():
 def test_from_output_restores_embedded_initial_condition_source(tmp_path, monkeypatch):
     path_out = tmp_path / "sim_1"
     path_out.mkdir()
-    sim = Simulation(model=VlasovAmpereOneSpecies(), env=EnvironmentOptions(out_folders=str(tmp_path)))
+    sim = Simulation(
+        model=VlasovAmpereOneSpecies(), env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1"))
+    )
     sim.model.kinetic_ions.var.add_background(maxwellians.Maxwellian3D(n=(user_density_profile, None)))
     sim.to_run_metadata(str(path_out / "run_metadata.json"))
 
@@ -312,7 +318,9 @@ def test_from_output_restores_embedded_initial_condition_source(tmp_path, monkey
 def test_from_output_restores_user_perturbation_subclasses_and_callable_objects(tmp_path):
     path_out = tmp_path / "sim_1"
     path_out.mkdir()
-    sim = Simulation(model=VlasovAmpereOneSpecies(), env=EnvironmentOptions(out_folders=str(tmp_path)))
+    sim = Simulation(
+        model=VlasovAmpereOneSpecies(), env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1"))
+    )
     perturbation = UserCosinePerturbation(amplitude=0.25)
     sim.model.em_fields.e_field.add_perturbation(perturbation)
     sim.model.kinetic_ions.var.add_background(maxwellians.Maxwellian3D(n=(UserCallableProfile(1.5), None)))
@@ -331,7 +339,7 @@ def test_versioned_initial_conditions_round_trip_allocates_and_runs_one_step(tmp
     sim = Simulation(
         model=LinearMHD(),
         equil=equils.HomogenSlab(),
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim_1"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1")),
     )
     sim.model.mhd.velocity.add_background(FieldsBackground(type="FluidEquilibrium", variable="uv"))
     sim.model.propagators.shear_alf.options = sim.model.propagators.shear_alf.Options()
@@ -348,7 +356,7 @@ def test_versioned_initial_conditions_round_trip_allocates_and_runs_one_step(tmp
 def test_restart_restores_sph_markers(tmp_path, monkeypatch):
     sim = Simulation(
         model=ColdEulerSPH(),
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim_1"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1")),
         time_opts=Time(dt=0.02, Tend=0.02),
         domain=domains.Cuboid(),
         equil=equils.HomogenSlab(),
@@ -384,7 +392,7 @@ def test_sph_with_fluid_equilibrium_without_magnetic_field(tmp_path):
     # push_vxb of the SPH models does nothing for a fluid equilibrium without magnetic field (no b2)
     sim = Simulation(
         model=ColdEulerSPH(),
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim_1"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1")),
         time_opts=Time(dt=0.02, Tend=0.02),
         domain=domains.Cuboid(),
         equil=equils.ConstantVelocity(ux=1.0),
@@ -400,7 +408,7 @@ def test_output_of_run_with_renamed_model_and_species(tmp_path):
     # an output written before PressureLessSPH was renamed ColdEulerSPH (and its species cold_fluid to fluid)
     sim = Simulation(
         model=ColdEulerSPH(),
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim_1"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1")),
         time_opts=Time(dt=0.02, Tend=0.04),
         domain=domains.Cuboid(),
         grid=grids.TensorProductGrid(num_elements=(4, 4, 1)),
@@ -426,7 +434,7 @@ def test_output_of_run_with_renamed_model_and_species(tmp_path):
 
 
 def test_run_metadata_names_variable_keys_in_propagator_options(tmp_path):
-    sim = Simulation(model=Poisson(), env=EnvironmentOptions(out_folders=str(tmp_path)))
+    sim = Simulation(model=Poisson(), env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1")))
     variable = sim.model.em_fields.source
     sim.model.propagators.poisson.options.filter_params = {variable: FilterParameters("fourier_in_tor", (1, 2))}
 
@@ -435,7 +443,14 @@ def test_run_metadata_names_variable_keys_in_propagator_options(tmp_path):
 
     assert metadata["model"]["species"]["em_fields"]["variables"]["source"]["space"] == "H1"
     assert metadata["model"]["propagator_options"]["poisson"]["filter_params"] == {
-        "em_fields.source": {"use_filter": "fourier_in_tor", "modes": [1, 2], "repeat": 1, "alpha": 0.5}
+        "em_fields.source": {
+            "use_filter": "fourier_in_tor",
+            "modes": [1, 2],
+            "repeat": 1,
+            "alpha": 0.5,
+            "k_perp_min": None,
+            "n_max": None,
+        }
     }
 
 
@@ -450,7 +465,7 @@ def test_cold_plasma_vlasov_species_and_variables_own_their_metadata(tmp_path):
     )
     model.hot_electrons.set_markers(loading_params=LoadingParameters(Np=1234))
     model.hot_electrons.var.save_data = False
-    sim = Simulation(model=model, env=EnvironmentOptions(out_folders=str(tmp_path)))
+    sim = Simulation(model=model, env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1")))
 
     species = json.loads(sim.to_run_metadata())["model"]["species"]
 
@@ -522,7 +537,7 @@ def test_kinetic_run_without_saved_markers_runs_and_processes(tmp_path, n_marker
     model.kinetic_ions.var.add_background(maxwellians.Maxwellian3D(n=(1.0, None)))
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim_1"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim_1")),
         time_opts=Time(dt=0.05, Tend=0.05),
         domain=domains.Cuboid(r1=12.56),
         grid=grids.TensorProductGrid(num_elements=(8, 1, 1)),

@@ -12,7 +12,7 @@ import argparse
 from pathlib import Path
 
 # Command line options
-# `--out-folder` and `--sim-folder` set the output folder; `--num-elements` the grid.
+# `--path-out` sets the output folder; `--num-elements` the grid.
 # `--a1` the radius of the hole around the magnetic axis (default 0.01).
 # `--test-run` selects a small grid and a short run (three saved time steps) for the tests (test_examples.py).
 # `--setup profiling` selects the setup of the profiling runs of submit_lowmode_tae_cpu_vs_gpu.py.
@@ -20,11 +20,11 @@ from pathlib import Path
 # no -h here when imported by another script, which has its own help
 parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
-    "--out-folder",
-    default=str(Path(__file__).resolve().parent),
-    help="Folder in which the output folder is created (default: beside this file).",
+    "--path-out",
+    default=str(Path(__file__).resolve().parent / "sim_data"),
+    help="Output folder of the run (default: sim_data beside this file; a relative path is "
+    "relative to the current directory).",
 )
-parser.add_argument("--sim-folder", default="sim_data", help="Name of the output folder.")
 parser.add_argument("--num-elements", type=int, nargs=3, default=[16, 16, 4], help="Number of elements per direction.")
 parser.add_argument("--Np", type=int, default=50_000, help="Number of markers of the energetic ions.")
 parser.add_argument(
@@ -207,9 +207,8 @@ model.mhd.pressure.save_data = True
 
 # Environment options
 env = EnvironmentOptions(
-    out_folders=args.out_folder,
+    path_out=args.path_out,
     save_step=4,
-    sim_folder=args.sim_folder,
     max_runtime=24 * 60,
     save_restart=not profiling,
 )
