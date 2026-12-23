@@ -6,7 +6,7 @@ import cunumpy as xp
 import h5py
 import yaml
 
-from struphy.post_processing.orbits.orbits_kernels import calculate_guiding_center_from_6d
+from struphy.post_processing.orbits.kernels.calculate_guiding_center_from_6d import calculate_guiding_center_from_6d
 from struphy.utils.progress import tqdm
 
 logger = logging.getLogger("struphy")

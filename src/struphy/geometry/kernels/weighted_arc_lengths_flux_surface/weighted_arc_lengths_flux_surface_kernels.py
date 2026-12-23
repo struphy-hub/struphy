@@ -1,4 +1,6 @@
-from numpy import shape, sqrt
+"""Weighted arc lengths between the points of a flux surface."""
+
+from numpy import sqrt
 
 
 def weighted_arc_lengths_flux_surface(r: "float[:]", z: "float[:]", grad_psi: "float[:]", dwls: "float[:]", kind: int):

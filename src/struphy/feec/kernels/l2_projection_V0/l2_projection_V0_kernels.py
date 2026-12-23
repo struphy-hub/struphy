@@ -1,11 +1,10 @@
+"""Integration of a function times the basis functions of V0."""
+
 from numpy import empty
 from pyccel.decorators import pure, stack_array
 
 import struphy.bsplines.bsplines_kernels as bsplines_kernels
-import struphy.geometry.evaluation_kernels as evaluation_kernels
-import struphy.kernel_arguments.pusher_args_kernels as pusher_args_kernels  # do not remove; needed to identify dependencies
 import struphy.pic.accumulation.filler_kernels as filler_kernels
-from struphy.kernel_arguments.pusher_args_kernels import DerhamArguments, DomainArguments
 
 
 @pure
@@ -85,39 +84,3 @@ def l2_projection_V0(
                 fill = fun_vals[i, j, k] * scaled_wts_1[i] * scaled_wts_2[j] * scaled_wts_3[k]
 
                 filler_kernels.fill_vec(pn1, pn2, pn3, bn1, bn2, bn3, span1, span2, span3, starts0, vec, fill)
-
-
-# # ================= 3d =================================
-# def hybrid_curlA(starts1: 'float[:,:]', starts2: 'float[:,:]', starts3: 'float[:,:]',
-#                  spans1: 'int[:]', spans2: 'int[:]', spans3: 'int[:]',
-#                  pi1: int, pi2: int, pi3: int,
-#                  nq1: int, nq2: int, nq3: int,
-#                  bi1: 'float[:,:,:,:]', bi2: 'float[:,:,:,:]', bi3: 'float[:,:,:,:]',
-#                  data: 'float[:,:,:]', coeffs: 'float[:,:,:]'):
-
-#     nel1 = spans1.size
-#     nel2 = spans2.size
-#     nel3 = spans3.size
-
-#     # -- removed omp: #$ omp parallel private (iel1, iel2, iel3, q1, q2, q3, value, il1, il2, il3, i1, i2, i3)
-#     for iel1 in range(nel1):
-#         for iel2 in range(nel2):
-#             for iel3 in range(nel3):
-
-#                 for q1 in range(nq1):
-#                     for q2 in range(nq2):
-#                         for q3 in range(nq3):
-
-#                             value = 0.0
-#                             for il1 in range(pi1 + 1):
-#                                 i1 = spans1[iel1] - pi1 + il1 - starts1
-#                                 for il2 in range(pi2 + 1):
-#                                     i2 = spans2[iel2] - pi2 + il2 - starts2
-#                                     for il3 in range(pi3 + 1):
-#                                         i3 = spans3[iel3] - pi3 + il3 - starts3
-#                                         value += bi1[iel1, il1, 0, q1] * bi2[iel2, il2, 0, q2] * \
-#                                             bi3[iel3, il3, 0, q3] * \
-#                                             coeffs[i1, i2, i3]
-
-#                             data[iel1*nq1+q1, iel2*nq2+q2, iel3*nq3+q3] = value
-#     # -- removed omp: #$ omp end parallel

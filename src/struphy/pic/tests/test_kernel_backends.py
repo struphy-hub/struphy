@@ -195,13 +195,15 @@ def test_catalog_signatures():
         catalog.check_signatures()
     assert {package.split(".", 1)[1]: len(catalog) for package, catalog in CATALOGS.items()} == {
         "pic.pushing.kernels": 63,
-        "pic.accumulation.kernels": 42,
-        "pic.diagnostics.kernels": 10,
+        "pic.accumulation.kernels": 43,
+        "pic.diagnostics.kernels": 11,
         "pic.sph.kernels": 3,
-        "pic.kernels": 4,
+        "pic.kernels": 7,
+        "linear_algebra.kernels": 4,
+        "post_processing.orbits.kernels": 1,
         "bsplines.kernels": 13,
-        "geometry.kernels": 4,
-        "feec.kernels": 17,
+        "geometry.kernels": 5,
+        "feec.kernels": 21,
         "feec.local_projectors.kernels": 8,
     }
 

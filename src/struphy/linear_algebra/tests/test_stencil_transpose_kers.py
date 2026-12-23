@@ -14,7 +14,7 @@ def test_1d(num_elements, degree, bcs, domain_ind, codomain_ind):
     """Compares the matrix transpose obtained from the Stencil .transpose method
     with
 
-    a) the result from kernel in struphy.linear_algebra.stencil_transpose_kernels.transpose_1d_kernel
+    a) the result from kernel in struphy.linear_algebra.kernels.transpose_1d_kernel
     b) the result from Stencil .transpose with precompiled=True"""
 
     import cunumpy as xp
@@ -24,7 +24,7 @@ def test_1d(num_elements, degree, bcs, domain_ind, codomain_ind):
 
     from struphy.feec.psydac_derham import Derham
     from struphy.io.options import DerhamOptions
-    from struphy.linear_algebra.stencil_transpose_kernels import transpose_1d_kernel
+    from struphy.linear_algebra.kernels.transpose_1d_kernel import transpose_1d_kernel
     from struphy.topology.grids import TensorProductGrid
 
     # only for M1 Mac users
@@ -133,7 +133,7 @@ def test_3d(num_elements, degree, bcs, domain_ind, codomain_ind):
     """Compares the matrix transpose obtained from the Stencil .transpose method
     with
 
-    a) the result from kernel in struphy.linear_algebra.stencil_transpose_kernels.transpose_3d_kernel
+    a) the result from kernel in struphy.linear_algebra.kernels.transpose_3d_kernel
     b) the result from Stencil .transpose with precompiled=True"""
 
     import cunumpy as xp
@@ -143,7 +143,7 @@ def test_3d(num_elements, degree, bcs, domain_ind, codomain_ind):
 
     from struphy.feec.psydac_derham import Derham
     from struphy.io.options import DerhamOptions
-    from struphy.linear_algebra.stencil_transpose_kernels import transpose_3d_kernel
+    from struphy.linear_algebra.kernels.transpose_3d_kernel import transpose_3d_kernel
     from struphy.topology.grids import TensorProductGrid
 
     # only for M1 Mac users

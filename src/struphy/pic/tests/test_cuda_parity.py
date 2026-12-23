@@ -32,6 +32,8 @@ PACKAGES = (
     "struphy.pic.diagnostics.kernels",
     "struphy.pic.sph.kernels",
     "struphy.pic.kernels",
+    "struphy.linear_algebra.kernels",
+    "struphy.post_processing.orbits.kernels",
     "struphy.bsplines.kernels",
     "struphy.geometry.kernels",
     "struphy.feec.kernels",

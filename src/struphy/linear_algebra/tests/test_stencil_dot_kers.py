@@ -14,7 +14,7 @@ def test_1d(num_elements, degree, bcs, domain_ind, codomain_ind):
     """Compares the matrix-vector product obtained from the Stencil .dot method
     with
 
-    a) the result from kernel in struphy.linear_algebra.stencil_dot_kernels.matvec_1d_kernel
+    a) the result from kernel in struphy.linear_algebra.kernels.matvec_1d_kernel
     b) the result from Stencil .dot with precompiled=True"""
 
     import cunumpy as xp
@@ -24,7 +24,7 @@ def test_1d(num_elements, degree, bcs, domain_ind, codomain_ind):
 
     from struphy.feec.psydac_derham import Derham
     from struphy.io.options import DerhamOptions
-    from struphy.linear_algebra.stencil_dot_kernels import matvec_1d_kernel
+    from struphy.linear_algebra.kernels.matvec_1d_kernel import matvec_1d_kernel
     from struphy.topology.grids import TensorProductGrid
 
     # only for M1 Mac users
@@ -139,7 +139,7 @@ def test_3d(num_elements, degree, bcs, domain_ind, codomain_ind):
     """Compares the matrix-vector product obtained from the Stencil .dot method
     with
 
-    a) the result from kernel in struphy.linear_algebra.stencil_dot_kernels.matvec_1d_kernel
+    a) the result from kernel in struphy.linear_algebra.kernels.matvec_3d_kernel
     b) the result from Stencil .dot with precompiled=True"""
 
     import cunumpy as xp
@@ -149,7 +149,7 @@ def test_3d(num_elements, degree, bcs, domain_ind, codomain_ind):
 
     from struphy.feec.psydac_derham import Derham
     from struphy.io.options import DerhamOptions
-    from struphy.linear_algebra.stencil_dot_kernels import matvec_3d_kernel
+    from struphy.linear_algebra.kernels.matvec_3d_kernel import matvec_3d_kernel
     from struphy.topology.grids import TensorProductGrid
 
     # only for M1 Mac users

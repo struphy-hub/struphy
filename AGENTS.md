@@ -73,7 +73,7 @@ the GitHub account that opened the pull request adding it.
   `struphy compile -y` and check `struphy compile --status` (all kernels must show as compiled; a parallel `-j N`
   build can skip some silently). Unexpected kernel test failures after a merge usually mean stale `.so` files.
 - Pyccel names Fortran modules after the file **basename**. A kernel that other kernels import must live in a
-  file whose basename is unique among all `*kernels.py` files (there are e.g. three `utilities_kernels.py`).
+  file whose basename is unique among all `*kernels.py` files (two files named e.g. `utilities_kernels.py` clash).
 - Adding a new cross-module kernel import may need a second `struphy compile` run, since dependencies are read from the old build.
 - Don't call `inspect.signature` on kernels: compiled kernels are Fortran builtins without a signature.
 
