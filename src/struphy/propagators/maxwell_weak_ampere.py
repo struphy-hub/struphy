@@ -5,7 +5,6 @@ from typing import Literal
 from feectools.linalg.block import BlockVector
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.io.options import LiteralOptions, OptionsBase
@@ -150,7 +149,7 @@ class MaxwellWeakAmpere(Propagator):
 
         solver_params : SolverParameters, default=None
             Iterative-solver controls (for example ``tol``, ``maxiter``,
-            ``verbose``, ``info``, ``recycle``).
+            ``recycle``).
             If ``None``, defaults to ``SolverParameters()``.
 
         butcher : ButcherTableau, default=None
@@ -221,7 +220,6 @@ class MaxwellWeakAmpere(Propagator):
             pc = pc_class(M1)
 
         if self.options.algo == "implicit":
-            self._info = self.options.solver_params.info
             # Define block matrix [[A B], [C I]] (without time step size dt in the diagonals)
             _A = M1
 
@@ -243,8 +241,6 @@ class MaxwellWeakAmpere(Propagator):
             # pre-allocate arrays
             self._byn = self._B.codomain.zeros()
         else:
-            self._info = False
-
             # define vector field
             M1_inv = inverse(
                 M1,
@@ -252,7 +248,6 @@ class MaxwellWeakAmpere(Propagator):
                 pc=pc,
                 tol=self.options.solver_params.tol,
                 maxiter=self.options.solver_params.maxiter,
-                verbose=self.options.solver_params.verbose,
             )
             weak_curl = M1_inv @ curl.T @ M2
 
@@ -314,10 +309,9 @@ class MaxwellWeakAmpere(Propagator):
         else:
             self._ode_solver(0.0, dt)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            if self.options.algo == "implicit":
-                logger.info(f"Status     for Maxwell: {info['success']}")
-                logger.info(f"Iterations for Maxwell: {info['niter']}")
-                logger.info(f"Maxdiff e for Maxwell: {diffs['e']}")
-                logger.info(f"Maxdiff b for Maxwell: {diffs['b']}")
-                logger.info("")
+        if self.options.algo == "implicit":
+            logger.debug(f"Status     for Maxwell: {info['success']}")
+            logger.debug(f"Iterations for Maxwell: {info['niter']}")
+            logger.debug(f"Maxdiff e for Maxwell: {diffs['e']}")
+            logger.debug(f"Maxdiff b for Maxwell: {diffs['b']}")
+            logger.debug("")

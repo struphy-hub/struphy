@@ -38,6 +38,7 @@ class CudaMarkerArguments(CudaStructArguments):
         ("Np", "int"),
         ("vdim", "int"),
         ("weight_idx", "int"),
+        ("w0_idx", "int"),
         ("first_diagnostics_idx", "int"),
         ("first_pusher_idx", "int"),
         ("first_shift_idx", "int"),
@@ -57,6 +58,7 @@ class CudaMarkerArguments(CudaStructArguments):
         Np: int,
         vdim: int,
         weight_idx: int,
+        w0_idx: int,
         first_diagnostics_idx: int,
         first_pusher_idx: int,
         first_shift_idx: int,
@@ -72,6 +74,7 @@ class CudaMarkerArguments(CudaStructArguments):
         self.Np = Np
         self.vdim = vdim
         self.weight_idx = weight_idx
+        self.w0_idx = w0_idx
         # markers (columns) the kernels loop over; Particles lowers it to the columns that can hold markers
         # (Particles.n_markers_used)
         self.n_markers = markers.shape[1]

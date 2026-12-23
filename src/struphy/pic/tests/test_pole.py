@@ -5,6 +5,8 @@ Run the MPI tests with::
     mpirun -n 4 pytest -p no:xdist --with-mpi src/struphy/pic/tests/test_pole.py
 """
 
+import os
+
 import numpy as np
 import pytest
 from maybempi import MPI
@@ -29,6 +31,7 @@ def _marker_args(markers, vdim, bc_type, pole):
         n_mks,
         vdim,
         3 + vdim,
+        5 + vdim,
         7,
         FIRST_PUSHER_IDX,
         FIRST_SHIFT_IDX,
@@ -232,7 +235,7 @@ def _run_pole_simulation(tmp_folder, model, domain, equil, background, bc, dt, n
 
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=tmp_folder, sim_folder="sim_pole"),
+        env=EnvironmentOptions(path_out=os.path.join(tmp_folder, "sim_pole")),
         time_opts=Time(dt=dt, Tend=dt * n_steps),
         domain=domain,
         equil=equil,

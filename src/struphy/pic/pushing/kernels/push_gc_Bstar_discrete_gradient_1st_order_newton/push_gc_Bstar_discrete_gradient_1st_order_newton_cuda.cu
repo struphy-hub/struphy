@@ -31,9 +31,9 @@ using namespace struphy_cuda;
  * @param phi_coeffs Coefficients of the 0-form electrostatic potential phi.
  * @param evaluate_e_field Whether the electric field and phi are evaluated (otherwise both are zero).
  *
- * Converged markers and holes (first_pusher_idx == -1) are skipped. The size of the update (k in eta, relative in
- * v_parallel, absolute if v^{n+1,k} == 0) is written to residual_idx and the kinetic boundary conditions are applied
- * after the update, with the periodic shifts accumulated (newton = true).
+ * Converged markers and holes (first_pusher_idx == -1) are skipped. The size of the update (in eta and
+ * v_parallel) is written to residual_idx and the kinetic boundary conditions are applied after the update, with the
+ * periodic shifts accumulated (newton = true).
  */
 extern "C" __global__ void push_gc_Bstar_discrete_gradient_1st_order_newton(
     double dt, int stage, MarkerArgs args_markers, DomainArgs args_domain, DerhamArgs args_derham, double epsilon,
@@ -113,7 +113,6 @@ extern "C" __global__ void push_gc_Bstar_discrete_gradient_1st_order_newton(
     double B_dot_b =
         evaluation_kernels_3d::eval_0form_spline_mpi(span1, span2, span3, args_derham, scratch, B_dot_b_coeffs);
 
-    double H_k = epsilon * (v_k * v_k) / 2.0 + epsilon * mu * B_dot_b + phi;
     double H_k123 = epsilon * (v_n * v_n) / 2.0 + epsilon * mu * B_dot_b + phi;
 
     // compute grad_H at (n+1, k)
@@ -133,28 +132,22 @@ extern "C" __global__ void push_gc_Bstar_discrete_gradient_1st_order_newton(
     }
 
     // compute the Itoh discrete gradient
-    double grad_H_v = epsilon * v_k;
-
-    if (eta_diff[0] == 0.0)
-        grad_I[0] = grad_H[0];
+    if (fabs(eta_diff[0]) < 1e-8)
+        grad_I[0] = grad_H_1;
     else
         grad_I[0] = (H_k1 - H_n) / eta_diff[0];
 
-    if (eta_diff[1] == 0.0)
-        grad_I[1] = grad_H[1];
+    if (fabs(eta_diff[1]) < 1e-8)
+        grad_I[1] = grad_H_12[1];
     else
         grad_I[1] = (H_k12 - H_k1) / eta_diff[1];
 
-    if (eta_diff[2] == 0.0)
+    if (fabs(eta_diff[2]) < 1e-8)
         grad_I[2] = grad_H[2];
     else
         grad_I[2] = (H_k123 - H_k12) / eta_diff[2];
 
-    double grad_I_v;
-    if (v_diff == 0.0)
-        grad_I_v = grad_H_v;
-    else
-        grad_I_v = (H_k - H_k123) / v_diff;
+    double grad_I_v = epsilon * (v_k + v_n) / 2.0;
 
     // compute F; the Poisson matrix is [[0, Jvec], [-Jvec^T, 0]]
     for (int j = 0; j < 3; ++j) {
@@ -170,13 +163,13 @@ extern "C" __global__ void push_gc_Bstar_discrete_gradient_1st_order_newton(
     func_v += v_diff;
 
     // compute the Jacobian of the discrete gradient; it has the form [[Ddg, 0], [0, Ddg_v]]
-    if (eta_diff[0] == 0.0) {
+    if (fabs(eta_diff[0]) < 1e-8) {
         Ddg[0] = 0.0;
     } else {
         Ddg[0] = (grad_H_1 * eta_diff[0] - (H_k1 - H_n)) / (eta_diff[0] * eta_diff[0]);
     }
 
-    if (eta_diff[1] == 0.0) {
+    if (fabs(eta_diff[1]) < 1e-8) {
         Ddg[4] = 0.0;
         Ddg[3] = 0.0;
     } else {
@@ -184,7 +177,7 @@ extern "C" __global__ void push_gc_Bstar_discrete_gradient_1st_order_newton(
         Ddg[3] = (grad_H_12[0] - grad_H_1) / eta_diff[1];
     }
 
-    if (eta_diff[2] == 0.0) {
+    if (fabs(eta_diff[2]) < 1e-8) {
         Ddg[8] = 0.0;
         Ddg[6] = 0.0;
         Ddg[7] = 0.0;
@@ -194,11 +187,7 @@ extern "C" __global__ void push_gc_Bstar_discrete_gradient_1st_order_newton(
         Ddg[7] = (grad_H[1] - grad_H_12[1]) / eta_diff[2];
     }
 
-    double Ddg_v;
-    if (v_diff == 0.0)
-        Ddg_v = 0.0;
-    else
-        Ddg_v = (grad_H_v * v_diff - (H_k - H_k123)) / (v_diff * v_diff);
+    double Ddg_v = epsilon / 2.0;
 
     // the matrix DF is [[I_3x3, -dt*J_vec*Ddg_v], [dt*(Ddg^T*J_vec)^T, 1]]
     // we compute its inverse with the Schur complement of [[I_3x3, B], [C, 1]]
@@ -235,12 +224,8 @@ extern "C" __global__ void push_gc_Bstar_discrete_gradient_1st_order_newton(
     for (int j = 0; j < 3; ++j) args_markers.markers(j, ip) -= k[j];
     args_markers.markers(3, ip) -= k_v;
 
-    // residual (relative in v, absolute if v_k == 0)
-    double v_scale = fabs(v_k);
-    if (v_scale == 0.0) v_scale = 1.0;
-
-    args_markers.markers(residual_idx, ip) =
-        sqrt(k[0] * k[0] + k[1] * k[1] + k[2] * k[2] + (k_v / v_scale) * (k_v / v_scale));
+    // residual
+    args_markers.markers(residual_idx, ip) = sqrt(k[0] * k[0] + k[1] * k[1] + k[2] * k[2] + k_v * k_v);
 
     // apply kinetic boundary conditions
     pusher_utilities_kernels::apply_kinetic_bc_marker(ip, args_markers, args_domain, true);

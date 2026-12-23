@@ -1,3 +1,5 @@
+import os
+
 import cunumpy as xp
 import pytest
 from feectools.linalg.solvers import inverse
@@ -37,7 +39,7 @@ def test_magnetosonic_uses_shared_b_field(tmp_path, algo, with_equil_background)
 
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim")),
         time_opts=Time(dt=0.05, Tend=0.05),
         equil=equils.HomogenSlab(),
         grid=grids.TensorProductGrid(num_elements=(8, 1, 1)),
@@ -83,7 +85,7 @@ def _lorentz_force_difference(tmp_path, num_elements):
     model.propagators.shear_alf.options = model.propagators.shear_alf.Options(precond="MassMatrixPreconditioner")
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder=f"sim_{num_elements[0]}"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), f"sim_{num_elements[0]}")),
         time_opts=Time(dt=0.1, Tend=0.1),
         domain=domains.HollowTorus(a1=0.1, a2=1.0, R0=3.0, tor_period=1),
         equil=equils.AdhocTorus(a=1.0, R0=3.0, q0=1.05, q1=1.8, beta=0.1),

@@ -1,3 +1,5 @@
+import os
+
 import cunumpy as xp
 import pytest
 
@@ -30,7 +32,7 @@ def _itpa_torus(tmp_path, num_elements):
     model = LinearMHD()
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim")),
         time_opts=Time(dt=0.1, Tend=0.1),
         domain=domains.HollowTorus(a1=0.1, a2=1.0, R0=10.0, sfl=False, tor_period=6),
         equil=equils.AdhocTorus(
@@ -80,7 +82,7 @@ def test_magnetosonic_cross_b0_uses_shared_b_field(tmp_path):
 
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="sim"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "sim")),
         time_opts=Time(dt=0.05, Tend=0.05),
         equil=equils.HomogenSlab(),
         grid=grids.TensorProductGrid(num_elements=(8, 1, 1)),

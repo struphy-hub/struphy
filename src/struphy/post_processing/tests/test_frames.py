@@ -1,5 +1,6 @@
 """Frames of videos of FEEC fields (struphy.post_processing.frames) from short runs on a torus and other domains."""
 
+import os
 import shutil
 
 import numpy as np
@@ -14,6 +15,8 @@ from struphy.post_processing.frames import (
     _finite,
     _grid_values,
     _limits,
+    _time_format,
+    _time_titles,
     frame_steps,
     frames_to_video,
     saved_times,
@@ -43,7 +46,7 @@ def short_torus_run(out_folder, polar=False, domain=None) -> Output:
     sim = Simulation(
         model=model,
         params_path=__file__,
-        env=EnvironmentOptions(out_folders=out_folder, sim_folder="sim_frames"),
+        env=EnvironmentOptions(path_out=os.path.join(out_folder, "sim_frames")),
         time_opts=Time(dt=0.05, Tend=(N_SAVED - 1) * 0.05),
         domain=domain,
         grid=grids.TensorProductGrid(num_elements=(4, 9 if polar else 8, 4)),
@@ -70,6 +73,20 @@ def check_frames(files, count):
     assert len(lines) == count + 1
 
 
+def assert_same_frame(a, b, label):
+    """The frames ``a`` and ``b`` show the same picture: mean difference at most 1e-3 and at most 0.2 % of the pixels
+    differ by more than 0.02 (colors in [0, 1]). Not bitwise, since the rendering of the 3D views (VTK/OpenGL) is not
+    bitwise reproducible across processes on all platforms (macOS). The frames of the next time steps of
+    :func:`short_torus_run` differ by a mean of >= 6e-3, with >= 0.78 % of the pixels by more than 0.02."""
+    image_a, image_b = imread(a), imread(b)
+    assert image_a.shape == image_b.shape and image_a.ndim == 3, label
+    diff = np.abs(image_a.astype(float) - image_b.astype(float)).max(axis=-1)
+    mean, off = diff.mean(), np.mean(diff > 0.02)
+    assert mean <= 1e-3 and off <= 2e-3, (
+        f"{label}: mean difference {mean:.2e}, {off:.2%} of the pixels differ by > 0.02 (max {diff.max():.3f})"
+    )
+
+
 def test_frames(mpi_out_folder):
     run = short_torus_run(mpi_out_folder)
     rank = MPI.COMM_WORLD.Get_rank()
@@ -82,7 +99,7 @@ def test_frames(mpi_out_folder):
     with pytest.raises(ValueError):
         frame_steps(run, max_frames=0)
 
-    # the radial component (normalized basis) in the poloidal plane, one scale over all frames
+    # the radial component (unit basis) in the poloidal plane, one scale over all frames
     files = write_slice_frames(run, "em_fields/e_field", folder / "e_r_rz", component=0, points_per_cell=2)
     if rank == 0:
         check_frames(files, N_SAVED)
@@ -150,7 +167,6 @@ def test_frames(mpi_out_folder):
     if rank == 0:
         with pytest.raises(ValueError):
             write_slice_frames(run, "em_fields/e_field", folder / "bad", plane="ab")
-    MPI.COMM_WORLD.Barrier()
 
 
 @pytest.mark.mpi_skip
@@ -180,7 +196,7 @@ def test_frames_polar_axis(mpi_out_folder):
     next ring, so that the color scale stays finite."""
     run = short_torus_run(mpi_out_folder, polar=True)
     etas = {"eta1": np.linspace(0, 1, 5), "eta2": np.linspace(0, 1, 9), "eta3": np.linspace(0, 1, 5)}
-    for component, basis in ((0, "norm"), (None, None), (0, "physical")):
+    for component, basis in ((0, "unit"), (None, None), (0, "physical")):
         arrays, _ = _grid_values(run, "em_fields/e_field", N_SAVED - 1, etas, component, basis)
         assert all(np.all(np.isfinite(values)) for values in arrays.values())
     files = write_slice_frames(run, "em_fields/e_field", run.path_out / "frames" / "rz", component=0, max_frames=2)
@@ -194,7 +210,6 @@ def test_frames_polar_axis(mpi_out_folder):
     )
     if MPI.COMM_WORLD.Get_rank() == 0:
         assert len(files) == 4
-    MPI.COMM_WORLD.Barrier()
 
 
 @pytest.mark.mpi_skip
@@ -211,6 +226,33 @@ def test_frame_helpers():
     for clim in ("global", (1.0, 0.0), np.array([1.0, 0.0]), (0.0, 1.0, 2.0)):
         with pytest.raises(ValueError):
             _check_clim(clim)
+
+
+@pytest.mark.mpi_skip
+def test_time_titles(monkeypatch):
+    """The time in the titles has a fixed width (decimals of the spacing of the saved times, padded with figure
+    spaces), so that the titles of the frames of a video do not change their width."""
+    from struphy.post_processing import frames
+
+    assert _time_format([0.0, 10.0, 20.0]) == (0, 0)
+    assert _time_format([0.0, 0.05, 0.1]) == (0, 2)
+    assert _time_format([0.0, 0.1, 0.25]) == (0, 2)  # all times, not only the smallest spacing
+    assert _time_format([1.0]) == (0, 0)
+    assert _time_format(np.arange(4) / 3.0) == (0, 2)  # not exact: one decimal more than the spacing needs
+    assert _time_format(np.arange(50) * 2.3e-7) == (-5, 3)  # physical times in seconds: shared power of ten
+    times = np.arange(0.0, 12001.0, 10.0)
+    monkeypatch.setattr(frames, "saved_times", lambda out: times)
+
+    class FakeOutput:
+        time_unit = ""
+
+    titles = _time_titles(FakeOutput(), [0.0, 20.0, 6490.0, 12000.0])
+    assert titles[1] == f"t = {frames.FIGURE_SPACE * 3}20/12000"
+    assert titles[3] == "t = 12000/12000"
+    assert len({len(title) for title in titles}) == 1
+    times = np.arange(50) * 2.3e-7
+    FakeOutput.time_unit = "s"
+    assert _time_titles(FakeOutput(), times[[1, -1]]) == ["t = 0.023e-5/1.127e-5 s", "t = 1.127e-5/1.127e-5 s"]
 
 
 @pytest.mark.parametrize(
@@ -234,4 +276,43 @@ def test_videos_on_other_domains(mpi_out_folder, domain):
         assert set(videos) == {"e1_xy", "e1_xz", "e1_yz", "e1_3d_cut", "e1_3d"}
         for files in videos.values():
             check_frames(files, 2)
-    MPI.COMM_WORLD.Barrier()
+
+
+# serial only: in an MPI run the frames are rendered in one process (workers > 1 is ignored), so there is nothing
+# to compare
+@pytest.mark.mpi_skip
+def test_frames_in_parallel(mpi_out_folder):
+    """Frames rendered by 2 processes are the same as those rendered in one process (the plane and both 3D views,
+    which share one evaluation of the field per frame), and write_3d_frames with one view gives the same frames as
+    write_videos."""
+    run = short_torus_run(mpi_out_folder)
+    kwargs = dict(component=0, label="E_1", options_3d={"window_size": (300, 300)})
+    serial = write_videos(run, "em_fields/e_field", run.path_out / "serial", workers=1, **kwargs)
+    parallel = write_videos(run, "em_fields/e_field", run.path_out / "parallel", workers=2, **kwargs)
+    single = write_3d_frames(
+        run, "em_fields/e_field", run.path_out / "single", component=0, label="E_1", window_size=(300, 300), workers=1
+    )
+    assert set(serial) == set(parallel) == {"e_field_rz", "e_field_3d_cut", "e_field_3d"}
+    for video, files in serial.items():
+        check_frames(files, N_SAVED)
+        for a, b in zip(files, parallel[video], strict=True):
+            assert a.name == b.name
+            assert_same_frame(a, b, (video, a.name))
+    for a, b in zip(single, serial["e_field_3d_cut"], strict=True):
+        assert_same_frame(a, b, a.name)
+
+
+@pytest.mark.mpi_skip
+def test_frames_without_cache(mpi_out_folder, monkeypatch):
+    """Without the cache of the first pass (the values of the frames evaluated again while rendering), the frames of
+    2 rendering processes are the same as those with the cache in one process."""
+    import struphy.post_processing.frames as frames_module
+
+    run = short_torus_run(mpi_out_folder)
+    kwargs = dict(component=0, label="E_1", window_size=(300, 300))
+    cached = write_3d_frames(run, "em_fields/e_field", run.path_out / "cached", workers=1, **kwargs)
+    monkeypatch.setattr(frames_module, "FIRST_PASS_CACHE", 0)
+    uncached = write_3d_frames(run, "em_fields/e_field", run.path_out / "uncached", workers=2, **kwargs)
+    check_frames(uncached, N_SAVED)
+    for a, b in zip(cached, uncached, strict=True):
+        assert_same_frame(a, b, a.name)

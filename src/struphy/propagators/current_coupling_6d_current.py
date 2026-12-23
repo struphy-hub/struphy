@@ -4,7 +4,6 @@ import logging
 from dataclasses import dataclass
 
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.io.options import LiteralOptions, OptionsBase
@@ -193,14 +192,7 @@ class CurrentCoupling6DCurrent(Propagator):
 
         particles = self.variables.ions.particles
         u = self.variables.u.spline.vector
-        self._b_eq = getattr(self.projected_equil, "b" + self._b_form)
-
-        self._info = self.options.solver_params.info
-
-        if self.derham.comm is None:
-            self._rank = 0
-        else:
-            self._rank = self.derham.comm.Get_rank()
+        self._b_eq = getattr(self.projected_equil.tp, "b" + self._b_form)
 
         Ah = self.variables.ions.species.mass_number
         Ab = self.variables.u.species.mass_number
@@ -365,12 +357,11 @@ class CurrentCoupling6DCurrent(Propagator):
         if particles.control_variate:
             particles.update_weights()
 
-        if self._info and self._rank == 0:
-            name = self.__class__.__name__
-            logger.info(f"Status     for {name}: {info['success']}")
-            logger.info(f"Iterations for {name}: {info['niter']}")
-            logger.info(f"Maxdiff up for {name}: {max_du}")
-            logger.info("")
+        name = self.__class__.__name__
+        logger.debug(f"Status     for {name}: {info['success']}")
+        logger.debug(f"Iterations for {name}: {info['niter']}")
+        logger.debug(f"Maxdiff up for {name}: {max_du}")
+        logger.debug("")
 
     def _sum_b_full(self):
         """Sum up the total magnetic field b_eq + E^T b_tilde in the tensor-product space (in ``self._b_full2``) and
