@@ -27,7 +27,7 @@ VARIANTS = {
         "gyrokinetic_poisson_hollow_torus_strong_scaling",
         "GyrokineticPoisson on hollow torus strong scaling test, no preconditioner",
         "Strong scaling of the GyrokineticPoisson model (adiabatic electrons, epsilon=1, Z=1) with manufactured solution on a full hollow torus in an ad hoc tokamak equilibrium (HollowTorus, a1=1e-2, a2=1, R0=3; AdhocTorus, a=1, R0=3), solved with unpreconditioned CG.",
-        [],
+        ["--precond", "None"],
     ),
     "multigrid": (
         "gyrokinetic_poisson_hollow_torus_strong_scaling_multigrid",

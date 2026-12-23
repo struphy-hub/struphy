@@ -1,5 +1,6 @@
 """Mode analysis (struphy.post_processing.mode_analysis) of analytic signals with known frequencies and profiles."""
 
+import os
 from types import SimpleNamespace
 
 import numpy as np
@@ -176,7 +177,7 @@ def test_mode_analysis_of_a_run(mpi_out_folder):
     sim = Simulation(
         model=model,
         params_path=__file__,
-        env=EnvironmentOptions(out_folders=mpi_out_folder, sim_folder="sim_mode_analysis"),
+        env=EnvironmentOptions(path_out=os.path.join(mpi_out_folder, "sim_mode_analysis")),
         time_opts=Time(dt=0.05, Tend=(n_saved - 1) * 0.05),
         domain=domains.HollowTorus(a1=0.2, a2=1.0, R0=3.0, tor_period=1),
         equil=equils.AdhocTorus(a=1.0, R0=3.0, B0=1.0, q0=1.25, q1=2.25, n1=0.0, n2=0.0, na=1.0),

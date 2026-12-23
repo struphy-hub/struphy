@@ -27,7 +27,7 @@ def test_poisson_1d(mpi_out_folder: str, do_plot=False):
     # environment options
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "Poisson")
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder="time_source_1d")
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, "time_source_1d"))
 
     # time stepping
     time_opts = Time(dt=0.1, Tend=2.0)

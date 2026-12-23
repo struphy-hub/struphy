@@ -7,6 +7,8 @@ Run it on several processes with::
     mpirun -n 4 pytest -p no:xdist --with-mpi src/struphy/models/tests/verification/test_verif_VlasovPauli.py
 """
 
+import os
+
 import numpy as np
 from maybempi import MPI
 
@@ -43,7 +45,7 @@ def _simulation(tmp_folder, sim_folder, model, background, dt, comm):
 
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=tmp_folder, sim_folder=sim_folder),
+        env=EnvironmentOptions(path_out=os.path.join(tmp_folder, sim_folder)),
         time_opts=Time(dt=dt, Tend=dt),
         domain=domains.HollowTorus(a1=0.1, a2=1.0, R0=R0, tor_period=1),
         equil=equils.AdhocTorus(a=1.0, R0=R0, B0=1.0),

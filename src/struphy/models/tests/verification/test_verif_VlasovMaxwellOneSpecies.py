@@ -54,7 +54,7 @@ def test_gauss_error(
     test_folder = mpi_out_folder
     out_folders = os.path.join(test_folder, "VlasovMaxwellOneSpecies")
     env = EnvironmentOptions(
-        out_folders=out_folders, sim_folder=f"gauss_error_{control_variate}_{Tend}", num_clones=nclones
+        path_out=os.path.join(out_folders, f"gauss_error_{control_variate}_{Tend}"), num_clones=nclones
     )
 
     time_opts = Time(dt=0.05, Tend=Tend)

@@ -49,9 +49,11 @@ There are four possibilities:
 
 .. math::
     
-    \hat v = v_\textnormal{c, bulk} := \hat x\, \Omega_\textnormal{c, bulk} = \hat x\, q_\textnormal{bulk} \hat B /m_\textnormal{bulk}\,,
+    \hat v = v_\textnormal{c, bulk} := \hat x\, |\Omega_\textnormal{c, bulk}| = \hat x\, |q_\textnormal{bulk}| \hat B /m_\textnormal{bulk}\,,
 
-so that :math:`\hat t = 1/\Omega_\textnormal{c, bulk}`.
+so that :math:`\hat t = 1/|\Omega_\textnormal{c, bulk}|`. The units are positive also for a negatively charged bulk
+species (e.g. electrons); the sign of the charge enters the :ref:`equation parameters <equation_params>`
+(:math:`\varepsilon_\textrm{bulk} = -1` for electrons).
 
 4. ``thermal`` velocity of the bulk species,
 
@@ -118,6 +120,8 @@ featuring the plasma- and cyclotron frequency of species :math:`\textrm{s}`, res
         \hat\Omega_\textnormal{ps} = \sqrt{\frac{\hat n (Z_\textrm{s}e)^2}{\epsilon_0 (A_\textrm{s} m_\textnormal{H})}} \,,\qquad \hat \Omega_{\textnormal{cs}} = \frac{(Z_\textrm{s}e) \hat B}{(A_\textrm{s} m_\textnormal{H})}\,,
 
 where :math:`Z_\textrm{s}` and :math:`A_\textrm{s}` stand for the species' charge and mass number, respectively.
+The cyclotron frequency is signed, while the units :math:`\hat x`, :math:`\hat t` are positive for every velocity scale,
+so :math:`\alpha_\textrm{s}`, :math:`\varepsilon_\textrm{s}` and :math:`\lambda_\textrm{s}` carry the sign of the charge.
 
 These equation parameters are defined in :class:`~struphy.models.species.Species.EquationParameters` and can be overridden
 in the model constructor.

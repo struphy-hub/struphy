@@ -6,7 +6,6 @@ import cunumpy as xp
 from feectools.linalg.block import BlockVector
 from feectools.linalg.solvers import inverse
 from line_profiler import profile
-from maybempi import MPI
 
 from struphy.feec import preconditioner
 from struphy.feec.basis_projection_ops import (
@@ -154,10 +153,10 @@ class ShearAlfvenCurrentCoupling5D(Propagator):
             :class:`~struphy.feec.preconditioner.ShearAlfvenSchurPreconditioner`, built from the equilibrium part
             :math:`\mathbb T` of the basis projection operator; with ``nonlinear=True`` it approximates the Schur
             operator with :math:`\mathbb T + \mathbb T^B`, since :math:`|\tilde{\mathbf B}| \ll |\mathbf B_0|`). The
-            Kronecker preconditioner needs ``algo="implicit"``, ``solver="pcg"`` or ``"pcg_sr"``, ``u_space="Hdiv"``, tensor-product
-            splines (no polar splines) and the global commuting projectors; otherwise it falls back (with a warning) to
-            ``"MassMatrixPreconditioner"`` (``"PolarMassMatrixPreconditioner"`` with polar splines). ``"MultiGrid"`` is
-            not available here.
+            Kronecker preconditioner needs ``algo="implicit"``, ``solver="pcg"`` or ``"pcg_sr"``, ``u_space="Hdiv"`` and the global
+            commuting projectors (with polar splines its 2D x 1D version is used); otherwise it falls back (with a
+            warning) to ``"MassMatrixPreconditioner"`` (``"PolarMassMatrixPreconditioner"`` with polar splines).
+            ``"MultiGrid"`` and ``"ToroidalFourierPreconditioner"`` are not available here.
         exb_correction : bool, default=True
             For ``precond="StiffnessPreconditioner"``: add the auxiliary space correction of the
             :math:`\mathbf E \times \mathbf B` flows, see
@@ -197,7 +196,9 @@ class ShearAlfvenCurrentCoupling5D(Propagator):
             check_option(self.algo, self.OptsAlgo)
             check_option(self.solver, LiteralOptions.OptsSymmSolver)
             check_option(self.precond, LiteralOptions.OptsShearAlfvenPrecond)
-            assert self.precond != "MultiGrid", 'precond="MultiGrid" is not available for ShearAlfvenCurrentCoupling5D.'
+            assert self.precond not in ("MultiGrid", "ToroidalFourierPreconditioner"), (
+                f'precond="{self.precond}" is not available for ShearAlfvenCurrentCoupling5D.'
+            )
             assert self.ep_scale is None or isinstance(self.ep_scale, float)
             assert isinstance(self.nonlinear, bool)
 
@@ -286,8 +287,6 @@ class ShearAlfvenCurrentCoupling5D(Propagator):
             _TT = _T.T
 
         if self.options.algo == "implicit":
-            self._info = self.options.solver_params.info
-
             # define block matrix [[A B], [C I]] (without time step size dt in the diagonals)
             self._B = -1 / 2 * _TT @ curl.T @ M2
             self._B2 = -1 / 2 * _TT @ curl.T @ PB.T
@@ -314,8 +313,6 @@ class ShearAlfvenCurrentCoupling5D(Propagator):
             self._tmp_acc = self._B2.codomain.zeros()
 
         else:
-            self._info = False
-
             # define vector field
             A_inv = inverse(
                 _A,
@@ -323,7 +320,6 @@ class ShearAlfvenCurrentCoupling5D(Propagator):
                 pc=pc,
                 tol=self.options.solver_params.tol,
                 maxiter=self.options.solver_params.maxiter,
-                verbose=self.options.solver_params.verbose,
             )
             _f1 = A_inv @ _TT @ curl.T @ M2
             _f1_acc = A_inv @ _TT @ curl.T @ PB.T
@@ -400,13 +396,12 @@ class ShearAlfvenCurrentCoupling5D(Propagator):
         if self.energetic_ions.species.weights_params.control_variate:
             self.energetic_ions.particles.update_weights()
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            if self.options.algo == "implicit":
-                logger.info(f"Status     for ShearAlfvenCurrentCoupling5D: {info['success']}")
-                logger.info(f"Iterations for ShearAlfvenCurrentCoupling5D: {info['niter']}")
-                logger.info(f"Maxdiff up for ShearAlfvenCurrentCoupling5D: {diffs['u']}")
-                logger.info(f"Maxdiff b2 for ShearAlfvenCurrentCoupling5D: {diffs['b']}")
-                logger.info("")
+        if self.options.algo == "implicit":
+            logger.debug(f"Status     for ShearAlfvenCurrentCoupling5D: {info['success']}")
+            logger.debug(f"Iterations for ShearAlfvenCurrentCoupling5D: {info['niter']}")
+            logger.debug(f"Maxdiff up for ShearAlfvenCurrentCoupling5D: {diffs['u']}")
+            logger.debug(f"Maxdiff b2 for ShearAlfvenCurrentCoupling5D: {diffs['b']}")
+            logger.debug("")
 
     def _initialize_projection_operator_Ttot(self):
         r"""Initialize the BasisProjectionOperator of the total magnetic field (time-varying weight), e.g. for

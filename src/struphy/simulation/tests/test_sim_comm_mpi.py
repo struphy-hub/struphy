@@ -30,7 +30,7 @@ def test_simulations_on_split_comm_use_only_their_comm():
     try:
         sim = Simulation(
             model=Maxwell(),
-            env=EnvironmentOptions(out_folders=out_folders, sim_folder=f"group_{color}"),
+            env=EnvironmentOptions(path_out=os.path.join(out_folders, f"group_{color}")),
             time_opts=Time(dt=0.05, Tend=0.05),
             grid=grids.TensorProductGrid(num_elements=(8, 4, 1)),
             comm=comm,

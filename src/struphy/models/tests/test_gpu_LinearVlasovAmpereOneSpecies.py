@@ -19,6 +19,7 @@ The shared parts (transfer budget, instrumentation, gathering the markers) are i
 """
 
 import logging
+import os
 
 import numpy as np
 import pytest
@@ -65,7 +66,7 @@ def make_simulation(out_folders: str, sim_folder: str) -> Simulation:
     """
     model = LinearVlasovAmpereOneSpecies(alpha=1.0, epsilon=-1.0)
 
-    env = EnvironmentOptions(out_folders=out_folders, sim_folder=sim_folder)
+    env = EnvironmentOptions(path_out=os.path.join(out_folders, sim_folder))
     time_opts = Time(dt=DT, Tend=round(N_STEPS * DT, 14))  # 3 * 0.1 > 0.3 would add a step
     domain = domains.Cuboid(r1=R1)
     grid = grids.TensorProductGrid(num_elements=NUM_ELEMENTS)

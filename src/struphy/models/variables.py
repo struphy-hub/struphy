@@ -617,6 +617,7 @@ class PICVariable(Variable):
         self._particles: Particles = kinetic_class(
             comm_world=comm_world,
             clone_config=clone_config,
+            n_cols_diagnostics=getattr(self.species, "n_cols_diagnostics", None),
             domain_decomp=domain_decomp,
             loading_params=self.species.loading_params,
             weights_params=self.species.weights_params,
@@ -920,6 +921,7 @@ class SPHVariable(Variable):
             weights_params=self.species.weights_params,
             boundary_params=self.species.boundary_params,
             sorting_params=self.species.sorting_params,
+            sph_params=self.species.sph_params,
             bufsize=self.species.bufsize,
             domain=domain,
             equil=equil,
@@ -997,6 +999,7 @@ class SPHVariable(Variable):
             weights_params=self.species.weights_params,
             boundary_params=self.species.boundary_params,
             sorting_params=self.species.sorting_params,
+            sph_params=self.species.sph_params,
             bufsize=self.species.bufsize,
             domain=domain,
             equil=equil,

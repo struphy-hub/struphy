@@ -22,7 +22,12 @@ from struphy.linear_algebra import linalg_kron
 from struphy.utils.cuda_arguments import check_mapping_on_device
 from struphy.utils.docstring_converter import rst_to_html, rst_to_latex, rst_to_markdown
 from struphy.utils.ipython_compat import HTML, display
-from struphy.utils.utils import __class_with_params_repr_no_defaults__, all_class_params_are_default, all_subclasses
+from struphy.utils.utils import (
+    __class_with_params_repr_no_defaults__,
+    all_class_params_are_default,
+    all_subclasses,
+    unit_basis,
+)
 
 logger = logging.getLogger("struphy")
 
@@ -209,16 +214,16 @@ class Domain(metaclass=DomainMeta):
             "3_to_0": 1,
             "1_to_2": 10,
             "2_to_1": 11,
-            "norm_to_v": 12,
-            "norm_to_1": 13,
-            "norm_to_2": 14,
+            "unit_to_v": 12,
+            "unit_to_1": 13,
+            "unit_to_2": 14,
             "v_to_1": 15,
             "v_to_2": 16,
             "1_to_v": 17,
             "2_to_v": 18,
-            "1_to_norm": 19,
-            "2_to_norm": 20,
-            "v_to_norm": 21,
+            "1_to_unit": 19,
+            "2_to_unit": 20,
+            "v_to_unit": 21,
         }
 
         self._dict_transformations = {
@@ -990,7 +995,7 @@ class Domain(metaclass=DomainMeta):
                 ``squeeze_out=True``. If every axis is singleton and ``squeeze_out=True``, ``out`` is a plain
                 ``float`` instead of an array. ``change_out_order`` has no effect for these kinds.
 
-            - All other ``kind`` values (e.g. ``'1_to_2'``, ``'2_to_1'``, ``'norm_to_v'``, ``'v_to_1'``, ...)
+            - All other ``kind`` values (e.g. ``'1_to_2'``, ``'2_to_1'``, ``'unit_to_v'``, ``'v_to_1'``, ...)
               produce a vector-valued result with 3 components: a leading/trailing axis of size 3 holds the
               components.
 
@@ -1002,7 +1007,8 @@ class Domain(metaclass=DomainMeta):
 
         Notes
         -----
-        Possible choices for kind are '0_to_3', '3_to_0', '1_to_2', '2_to_1', 'norm_to_v', 'norm_to_1', 'norm_to_2', 'v_to_1', 'v_to_2', '1_to_v', '2_to_v', '1_to_norm', '2_to_norm' and 'v_to_norm'.
+        Possible choices for kind are '0_to_3', '3_to_0', '1_to_2', '2_to_1', 'unit_to_v', 'unit_to_1', 'unit_to_2', 'v_to_1', 'v_to_2', '1_to_v', '2_to_v', '1_to_unit', '2_to_unit' and 'v_to_unit'
+        ("unit": components with respect to the unit tangent vectors; the former name "norm" is deprecated).
         """
 
         return self._pull_push_transform(
@@ -1194,7 +1200,7 @@ class Domain(metaclass=DomainMeta):
                 ``float`` instead of an array. ``change_out_order`` has no effect for these kinds.
 
             - ``kind_int >= 10`` (vector-valued result, 3 components, e.g. kinds ``'1'``, ``'2'``, ``'v'``,
-              ``'1_to_2'``, ``'norm_to_v'``, ...): a leading/trailing axis of size 3 holds the components.
+              ``'1_to_2'``, ``'unit_to_v'``, ...): a leading/trailing axis of size 3 holds the components.
 
               - Markers / flat eval: ``out`` has shape ``(3, n)`` by default, or ``(n, 3)`` if
                 ``change_out_order=True``.
@@ -1210,7 +1216,9 @@ class Domain(metaclass=DomainMeta):
         remove_outside = kwargs.get("remove_outside", False)
         a_kwargs = kwargs.get("a_kwargs", {})
 
-        # kind of transformation
+        # kind of transformation ("norm", the former name of the unit basis, is deprecated)
+        if which == "tran":
+            kind_fun = "_to_".join(unit_basis(basis) for basis in kind_fun.split("_to_"))
         kind_int = self.dict_transformations[which][kind_fun]
 
         # markers evaluation
