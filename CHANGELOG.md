@@ -1,6 +1,130 @@
 # Changelog
 
 
+## Struphy 3.6.3 - 2026-12-14
+
+* [PyPI](https://pypi.org/project/struphy/3.6.3)
+* [GitHub Pages](https://struphy-hub.github.io/struphy/index.html)
+* [GitHub release](https://github.com/struphy-hub/struphy/releases/tag/v3.6.3)
+* [Diff to previous release](https://github.com/struphy-hub/struphy/compare/v3.6.2...v3.6.3)
+
+
+### Headlines
+
+* **PIC documentation rewritten**: the page [Particle-in-cell methods](https://struphy-hub.github.io/struphy/sections/subsections/numerics-pic.html) starts with an entry-level overview and the PIC algorithm in Struphy, followed by the derivations: phase-space volume forms, Monte-Carlo integration, marker loading with all `LoadingParameters` options, three derivations of the marker equations, control variate, the delta-f method, accumulation and kernel density estimation. Errors of the previous page (weight equation, missing `1/N`, broken references) are corrected. https://github.com/struphy-hub/struphy/pull/956
+* **New SPH documentation page**: [numerics-sph](https://struphy-hub.github.io/struphy/sections/subsections/numerics-sph.html) replaces the stub with the variational derivation of SPH, the smoothing kernels, the pressure force and its closures, conservation properties, viscosity, boundary conditions, neighbour search with sorting boxes, incompressible flows and the SPH models of Struphy. https://github.com/struphy-hub/struphy/pull/957
+* **FEEC documentation restructured**: the geometric finite element page gets references, differential forms on mapped domains, mass matrices and weak derivatives with a Maxwell example (exact `div B = 0`, discrete Poynting theorem), boundary conditions and an overview of the linear solvers and preconditioners; the numerics landing page and the Tl;dr are updated. https://github.com/struphy-hub/struphy/pull/963
+* **Regularized quasi-neutral limit of `DriftKineticMaxwell`**: the new option `DriftKineticMaxwellCoupling.Options.alpha_par` adds a parallel polarization to Ampère's law. In the quasi-neutral limit `lam = 0`, `E_par` then evolves instead of being a constraint, the Schur system stays well conditioned as `dt -> 0`, and explicit Störmer-Verlet time stepping becomes possible (`algo="explicit"`). https://github.com/struphy-hub/struphy/pull/968
+* **Electromagnetic drift kinetics with `phi` and `A_par`**: new model `DriftKineticElectromagneticTwoSpecies` (ions and kinetic electrons, quasi-neutrality for `phi`, parallel Ampère law for `A_par`) with the mixed-variable pullback scheme `DriftKineticPullbackRK4` (Mishchenko et al. 2014, Kleiber et al. 2016), the standard gyrokinetic PIC formulation for comparisons with `DriftKineticMaxwellTwoSpecies`. Verified against the dispersion relation of the omega_H and inertial Alfvén waves. https://github.com/struphy-hub/struphy/pull/971
+* **SPH smoothing kernels in physical space**: the SPH kernels (`gaussian`, `wendland_c2`, `cubic_spline`) are radial and normalized in physical space and pulled back to the logical cube, so the SPH sums give the physical density on any mapping and the pressure force conserves momentum also on curved mappings. The kernel and its width are set per species with the new `SPHParameters`; the largest admissible width is computed from the sorting boxes at setup. https://github.com/struphy-hub/struphy/pull/960
+
+### API changes
+
+* New option `transport_projection` (`"commuting"` (default) or `"L2"`) of `VariationalLinearAlfvenEvolve.Options` and `VariationalLinearSoundEvolve.Options`: with `"L2"`, the interior products in the transport use L2 projections, and the force matrices are their exact adjoints, so the energy stays conserved. https://github.com/struphy-hub/struphy/pull/950
+* New option `VariationalLinearSoundEvolve.Options.schur_precond`: `"StiffnessPreconditioner"` preconditions the Schur system of `model="linear_p"` with the Kronecker preconditioner of the sound steps (also 2D x 1D with polar splines); the default `"MassMatrixPreconditioner"` is unchanged. https://github.com/struphy-hub/struphy/pull/951
+* New option `PushVinSPHpressure.Options.gamma` (adiabatic index, default `5/3`, was hard-coded in the kernels). The same PR divides the SPH viscous force by the density (it was correct only for `rho = 1`), fixes the pressure force on curved mappings and the stress sign in the docstrings of `ViscousEulerSPH` and `IncompressibleNavierStokesSPH`; the `ViscousEulerSPH` baselines change. https://github.com/struphy-hub/struphy/pull/958
+* SPH smoothing kernels are radial in physical space and set per species with the new `SPHParameters` (`kernel="gaussian" | "wendland_c2" | "cubic_spline"`, `kernel_width`, `min_width_spacings`) in `species.set_markers(..., sph_params=...)`. The options `kernel_type` and `kernel_width` of `PushVinSPHpressure.Options` and `PushVinViscousPotential.Options` are removed, and `ParticlesSPH.eval_density` and `eval_velocity` return physical quantities. Also fixes the marker velocities of SPH loading on non-identity mappings, double counting in the box-based evaluation under MPI and the component of velocity perturbations. https://github.com/struphy-hub/struphy/pull/960
+* New options `alpha_par` (parallel polarization, default `0.0`) and `algo` (`"implicit"` (default) or `"explicit"`) of `DriftKineticMaxwellCoupling.Options` (see Headlines). https://github.com/struphy-hub/struphy/pull/968
+* New option `GyrokineticPoissonSolve.Options.alpha_par`: regularization of the quasi-neutrality operator along `b0`, usable e.g. in `DriftKineticElectrostaticAdiabatic`. https://github.com/struphy-hub/struphy/pull/970
+* The option `model` of the variational propagators (`VariationalDensityEvolve`, `VariationalSoundEvolve`, `VariationalEntropyEvolve`, `VariationalMagFieldEvolve`, `VariationalPBEvolve`, `VariationalQBEvolve`, `VariationalAlfvenEvolve`, `VariationalLinearSoundEvolve`, `VariationalViscosity`, `VariationalResistivity`) is now a constructor argument set by the model, not a parameter-file option, so a parameter file can no longer select other equations than those of the model. https://github.com/struphy-hub/struphy/pull/973
+* New value `"ParallelCorrection"` of `DriftKineticMaxwellCoupling.Options.precond`: a preconditioner for the quasi-neutral DAE (`lam = 0`, `alpha_par = 0`) whose iteration count does not depend on `dt` or on the mesh in the slab. https://github.com/struphy-hub/struphy/pull/980
+* Nonlinear variational fluid models renamed: `VariationalPressurelessFluid` -> `ColdFluid`, `VariationalBarotropicFluid` -> `BarotropicFluid`, `VariationalCompressibleFluid` -> `CompressibleFluid`, `VariationalMHD` -> `ViscoResistiveMHD`, `VariationalMHD_with_p` -> `ViscoResistiveMHDWithP`, `VariationalMHD_with_q` -> `ViscoResistiveMHDWithQ`. The flags `with_viscosity` and `with_resistivity` are removed (use the new ideal models instead), the species `mhd` is now `fluid`, and the scalars are renamed (`en_mag` -> `en_B`, `kinetic_energy`/`thermo_energy`/`total_energy` -> `en_U`/`en_thermo`/`en_tot`). Old run metadata still loads. https://github.com/struphy-hub/struphy/pull/974
+* New options `parallel_inner_iters` and `parallel_inner_tol` of `DriftKineticMaxwellCoupling.Options`: the parallel correction solves its subproblem with inner iterations (flexible Krylov solvers `fcg`/`fgmres` of feectools), which keeps the iteration count independent of `dt` in curved and tokamak geometry. https://github.com/struphy-hub/struphy/pull/982
+* The default of `precond` in `PoissonSolve.Options`, `GyrokineticPoissonSolve.Options` and `AdiabaticPoissonSolve.Options` is now `"auto"` (was `None`): it chooses `"StiffnessPreconditioner"` when the solver takes a preconditioner and there is a diffusion term, and falls back to `None` otherwise (e.g. for nearly singular systems without compatibility projection, or on the CuPy backend). This speeds up the Poisson solves of 15 models, e.g. the ToyDrift diocotron step by 2x; results match the regression baselines. https://github.com/struphy-hub/struphy/pull/984
+
+### Physics models
+
+* New model `DriftKineticMaxwellTwoSpecies` (child of `DriftKineticMaxwell`): kinetic electrons in the drift-kinetic Maxwell model; `DriftKineticMaxwellCoupling` takes an optional second species. Example `inertial_alfven_wave`. https://github.com/struphy-hub/struphy/pull/969
+* New model `DriftKineticElectrostaticTwoSpecies` (child of `GuidingCenter`): ions and kinetic electrons with the quasi-neutrality equation for the polarization of both species and the optional regularization `alpha_par`. Example `omega_h_mode`. https://github.com/struphy-hub/struphy/pull/970
+* New model `DriftKineticElectromagneticTwoSpecies` and propagator `DriftKineticPullbackRK4` (see Headlines); `Pusher` gets the stages `start_push`/`push_stage`/`finish_push`. Also fixes `ImplicitDiffusion` with `sigma_2 != 0`, which scaled the ghost padding at every call and overflowed. https://github.com/struphy-hub/struphy/pull/971
+* New propagator `DriftKineticParallelImplicit`: an energy-conserving split scheme of `DriftKineticElectromagneticTwoSpecies` (now the default `time_stepping="split"`) with an implicit mid-point parallel step, stable for any `dt`, also for `alpha_par = 0`. It replaces the propagators `IdealOhmApar` and `ParallelAmperePullback` of #971. https://github.com/struphy-hub/struphy/pull/975
+* Variational Fluid Family: the nonlinear variational fluid models are a family of inherited models with root `ColdFluid` and the new ideal models `MHD`, `MHDWithP` and `MHDWithQ` (see API changes for the renames). Also fixes the diagnostics `div_u`, `u2` of `MHDWithQ`, which were always zero. https://github.com/struphy-hub/struphy/pull/974
+
+### Bug fixes
+
+* Fix the 200-550x slowdown of the projector solves under MPI, caused by threaded OpenBLAS starting one thread per core in every rank: `Simulation.run` limits BLAS to one thread per rank with the new `struphy.utils.threads.limit_blas_threads`. https://github.com/struphy-hub/struphy/pull/749
+
+### Internals
+
+* New unit tests for polar splines: regularity of all polar spaces at the pole (bounded, single-valued, C1 where expected) and commutation of curl and div with the polar extraction. https://github.com/struphy-hub/struphy/pull/943
+* The example `GuidingCenter/tokamak_equilibrium` gets the flag `--shift {Bmax,B0,none}` for the shift of `psi_c` in `CanonicalMaxwellian2D`, pictures of the binned distribution function and an optional video. https://github.com/struphy-hub/struphy/pull/949
+* PIC follow-ups of #956: `Tesselation.cell_averages` is renamed to `tile_integrals` (it returns the tile integrals), the docstrings of the accumulators state that the fillings include the weight, and the guiding-center velocity Jacobian is documented. https://github.com/struphy-hub/struphy/pull/965
+* The `create-study` skill is synced with struphy-studies, and the docs mention the template struphy-studies-template for private study collections. https://github.com/struphy-hub/struphy/pull/967
+* `DriftKineticMaxwellTwoSpecies`: the default parameter file runs 3 well-conditioned steps instead of 300 ill-conditioned ones, which fixes the flaky regression test. https://github.com/struphy-hub/struphy/pull/972
+* `DriftKineticParallelImplicit` gets a Schur preconditioner built from the FEEC analog of the system (new default `precond="schur"`, options `precond_inner_tol`, `precond_inner_maxiter`), with 10-15x fewer pcg iterations. https://github.com/struphy-hub/struphy/pull/981
+* All models annotate `propagators: Propagators`, so Pylance/pyright resolve `model.propagators.<name>.options` in parameter files. https://github.com/struphy-hub/struphy/pull/983
+
+
+## Struphy 3.6.2 - 2026-11-17
+
+* [PyPI](https://pypi.org/project/struphy/3.6.2)
+* [GitHub Pages](https://struphy-hub.github.io/struphy/index.html)
+* [GitHub release](https://github.com/struphy-hub/struphy/releases/tag/v3.6.2)
+* [Diff to previous release](https://github.com/struphy-hub/struphy/compare/v3.6.1...v3.6.2)
+
+
+### Headlines
+
+* **Videos of FEEC fields in pproc scripts**: the new module `struphy.post_processing.frames` writes video frames of FEEC fields in physical planes (`write_slice_frames`, planes `xy`, `xz`, `yz`, `rz`) and as 3D cutaway views with PyVista (`write_3d_frames`), for any domain; `write_videos` assembles them. The `ShearAlfven/lowmode_tae` example and the other TAE pproc scripts now produce videos of the radial velocity. https://github.com/struphy-hub/struphy/pull/913
+* **Energy-conserving guiding-center pushers in the drift-kinetic hybrids**: the two guiding-center pushers of `LinearMHDDriftkineticCC` (and the other drift-kinetic hybrids) now form a second-order Strang block, and the parallel pusher uses the second-order discrete gradient. This removes the O(dt) drift of the delta-f energy `en_fB`, which came from the pushers alone (f0 changing at the markers) and dominated the energy budget of the ITPA TAE example (#882). https://github.com/struphy-hub/struphy/pull/914
+* **Fast shear Alfvén step with polar splines**: a polar 2D x 1D Kronecker Schur preconditioner (`PolarKroneckerBlockPreconditioner`) is now the default of `ShearAlfvenPropagator` with polar splines, which does not assume axisymmetry and brings the PCG iterations of the low-mode TAE example from about 160 to 14 per step; an exact `ToroidalFourierPreconditioner` for axisymmetric operators is available as an option. The energy scalar `en_B_eq` no longer crashes with polar splines. https://github.com/struphy-hub/struphy/pull/918
+* **Agent skills for profiling cases and studies**: two Claude Code skills for developers in `.claude/skills/`: `profiling-case` (how to add a `submit_*.py` profiling case, test it locally and upload it to struphy-hub/profiling-data) and `create-study` (how to plan, run, post-process and publish a study on https://struphy-hub.github.io/struphy-studies/). https://github.com/struphy-hub/struphy/pull/933
+* **Variational MHD with polar splines**: `VariationalLinearMHD` and `VariationalPerturbativeMHD` (velocity in H1vec or H(div)) run with polar splines and conserve the energy in the ideal case; the assembled force matrices (`ProjectionAdjointMatrix`) support polar splines, and the Alfvén Schur and velocity mass preconditioners use their polar versions, so polar runs are about as fast as on a hollow torus. https://github.com/struphy-hub/struphy/pull/934
+
+### API changes
+
+* New option `VariationalMomentumAdvection.Options.bracket_momentum` for the bracket of the momentum advection with a velocity in H(div). https://github.com/struphy-hub/struphy/pull/891
+* `VariationalPBEvolve.Options` gets the option `weights` (midpoint weights of the second-order terms), and the default of `solver` is now `None` (chosen by the propagator) instead of `"pcg"`. https://github.com/struphy-hub/struphy/pull/898
+* New options `VariationalDensityEvolve.Options.jacobian_solver` (default `"pbicgstab"`) and `weights`, and `VariationalLinearSoundEvolve.Options.nonlin_solver`, for second-order, stable time stepping of the delta-f variational MHD model. https://github.com/struphy-hub/struphy/pull/906
+* `run_metadata.json` records the Struphy and feectools version and git state (commit, branch, dirty flag) and the command line of the run; new method `Output.code_info()`. https://github.com/struphy-hub/struphy/pull/929
+* New option `filter_params` of `PushGuidingCenterBxEstar.Options` and `PushGuidingCenterParallel.Options` (energy-conserving Fourier filter), and the discrete gradient scheme of `CurrentCoupling5DGradB` works in tokamak geometry, folding back markers that leave the domain during the iterations. https://github.com/struphy-hub/struphy/pull/901
+* `SoundWaveLinear.Options.precond` and `SoundWaveLinearWithQ.Options.precond` default to the new `"StiffnessPreconditioner"`, a Kronecker preconditioner of the whole Schur complement (was `"MassMatrixPreconditioner"`); new option `kernel_correction` (`"auto"` decides by trial). The sound step took 20-50 % of a time step in the ITPA TAE profiling runs. https://github.com/struphy-hub/struphy/pull/941
+
+### Physics models
+
+* New hybrid models `PerturbativeMHDWithQVlasovCC` and `PerturbativeMHDWithQVlasovPC` (children of `PerturbativeMHDWithQ`): nonlinear MHD for the perturbations of a static equilibrium (`q = sqrt(p)`) coupled to 6D Vlasov energetic ions, with the inertia of the total density in the coupling steps. https://github.com/struphy-hub/struphy/pull/893
+* New hybrid model `PerturbativeMHDWithQDriftkineticCC`: nonlinear MHD (`q = sqrt(p)`) coupled to drift-kinetic (5D guiding-center) energetic ions, with the coupling steps of `LinearMHDDriftkineticCC`. https://github.com/struphy-hub/struphy/pull/894
+* The nonlinear `VariationalPerturbativeMHD` runs with the velocity in H(div) (`u_space="Hdiv"`): H(div) versions of the nonlinear density, pressure/magnetic-field and viscosity steps. https://github.com/struphy-hub/struphy/pull/892
+* New model `VariationalLinearMHD` (before: `VariationalPerturbativeMHD` with `linear=True`), with one linear solve per Alfvén and sound step; `VariationalPerturbativeMHD` now inherits from it and adds the new propagator `VariationalNonlinearPBEvolve` for the nonlinear terms (implicit midpoint, Picard iteration). The old Picard path `crank_nicolson=False` is removed. https://github.com/struphy-hub/struphy/pull/900
+
+### Bug fixes
+
+* Fix `ProjectedFluidEquilibrium`, which returned tensor-product coefficients for all quantities, also with polar splines: energy scalars (`M2.dot(b2)`), `SplineFunction.vector` and sums with FEEC variables failed. The properties now return coefficients in the space of the Derham (`PolarVector`s with polar splines); the tensor-product coefficients for the kernels are available via `.tp`. https://github.com/struphy-hub/struphy/pull/922
+* Fix the O(dt) drift of the delta-f energy of the drift-kinetic hybrids, caused by the Lie splitting of the guiding-center pushers and the first-order parallel pusher (see Headlines). https://github.com/struphy-hub/struphy/pull/914
+* Fix `GVECequilibrium`, which evaluated GVEC at `zeta = 2 pi eta3` instead of `2 pi eta3 / nfp` as `GVECunit` maps it, so for `nfp > 1` all equilibrium quantities belonged to the wrong toroidal angle (errors of 20-37 % in `bv` on a test stellarator). https://github.com/struphy-hub/struphy/pull/940
+
+### Internals
+
+* `LinearMHDVlasovCC`, `LinearMHDVlasovPC` and `LinearMHDDriftkineticCC` document their conserved quantities, and the pressure coupling of `LinearMHDVlasovPC` with `use_perp_model` is now perpendicular to `B0` in general geometry (was: to the x-y plane). https://github.com/struphy-hub/struphy/pull/873
+* CI: a core set of verification tests (new marker `verif_pr`) runs on PRs in a parallel job; the full set runs on schedule and when a test file changes. https://github.com/struphy-hub/struphy/pull/902
+* CI: one list of unit test shards (`src/struphy/console/unit_test_shards.py`) with a check that every test file is covered, tests that never ran in CI now run, failed scheduled runs open issues, and pytest markers are strict. https://github.com/struphy-hub/struphy/pull/903
+* CI containers test the exact commit that triggered the run (merge with `devel` included), with a cheaper setup and one PIC MPI job for 1-4 ranks. https://github.com/struphy-hub/struphy/pull/904
+* Tests write output into per-test folders (`mpi_out_folder` fixture) instead of the working directory, NumPy's RNG is seeded before every test, and revived console tests fix `struphy --fluid` and `--short-help`. https://github.com/struphy-hub/struphy/pull/905
+* Tests that only ran code now check results, `mpi_skip` marks only serial tests, and `show_distribution_function` gathers over all ranks. https://github.com/struphy-hub/struphy/pull/907
+* New test that a restarted run equals the uninterrupted run (`Maxwell`, `VlasovAmpereOneSpecies`), down to the markers. https://github.com/struphy-hub/struphy/pull/909
+* The second-order forces of variational MHD are assembled as exact matrices, so the linear Alfvén and sound steps are again one linear solve each. https://github.com/struphy-hub/struphy/pull/899
+* CI: rebalanced unit test shards, a weekly coverage report (`coverage.yml`), and the cluster schedule turned off. https://github.com/struphy-hub/struphy/pull/908
+* `Simulation.run()` no longer does one extra time step when the sum of the time steps ends a round-off below `Tend` (also `run(one_time_step=True)`); the number of steps is now counted from the start time. https://github.com/struphy-hub/struphy/pull/911
+* New verification tests for the parent models `Vlasov`, `ColdPlasma` and `ColdEulerSPH` against exact solutions. https://github.com/struphy-hub/struphy/pull/912
+* The low-mode TAE examples use the initial width `sigma = 0.1` and the hole `a1 = 0.01` (new flag `--a1`), as the ITPA examples. https://github.com/struphy-hub/struphy/pull/915
+* New module `struphy.post_processing.mode_analysis`: frequencies, `(r, omega)` maps and mode structures filtered at a frequency, for waves and eigenmodes in tori and cylinders. https://github.com/struphy-hub/struphy/pull/919
+* CI: the Ubuntu install action no longer adds the deadsnakes PPA, whose Launchpad lookup broke the docs builds. https://github.com/struphy-hub/struphy/pull/930
+* Faster video frames: one evaluation pass for both 3D views and parallel rendering with workers (the videos took most of the post-processing time of the TAE examples). https://github.com/struphy-hub/struphy/pull/928
+* `plot_plane` (`struphy.post_processing.slices`) uses one color scale for all surfaces of a plane, so constant fields no longer show a jump. https://github.com/struphy-hub/struphy/pull/931
+* CI: the scheduled serial-only verification step passes when no test is selected. https://github.com/struphy-hub/struphy/pull/925
+* Single-node strong-scaling profiling cases of the `ShearAlfven` ITPA TAE example per space, preconditioner and grid (4-64 ranks on Raven). https://github.com/struphy-hub/struphy/pull/932
+* The profiling driver writes its output to the scratch file system of the cluster (Raven: `/ptmp/<user>`), or to `$STRUPHY_PROFILING_DIR`. https://github.com/struphy-hub/struphy/pull/935
+* `PolarMassMatrixPreconditioner` includes spline weights (e.g. the density of `WMMnew`, 40 -> 8 PCG iterations), and `PolarVector` gets an in-place axpy. https://github.com/struphy-hub/struphy/pull/937
+* New `profiling/write_scripts.py` writes the SLURM scripts of a profiling case or sweep without submitting them. https://github.com/struphy-hub/struphy/pull/938
+* Single-node strong-scaling profiling cases of the ITPA TAE examples of `LinearMHD` and `LinearMHDDriftkineticCC`, with `--setup profiling` and `--polar` flags. https://github.com/struphy-hub/struphy/pull/936
+* Tests no longer call `Barrier()` after rank-0-only checks, which hung the scheduled macOS CI when a check failed. https://github.com/struphy-hub/struphy/pull/942
+* Raven and Viper: new module environment, mpi4py built from source, `struphy compile -j 2` and memory limits. https://github.com/struphy-hub/struphy/pull/944
+* Profiling on Raven: 64000 MB for shared jobs, whole nodes for exclusive ones, and a `--mem` option. https://github.com/struphy-hub/struphy/pull/945
+* Profiling on MPCDF Viper CPU nodes: SLURM preset `viper_cpu`, shared-node rules and scratch folder. https://github.com/struphy-hub/struphy/pull/946
+* New `profiling/package_case.py` packages and uploads profiling runs after the driver stopped (e.g. a closed login session). https://github.com/struphy-hub/struphy/pull/947
+* CI: the dependency upper bounds in `pyproject.toml` are checked on every PR again (the nightly bot could never open its PR and is removed); `utils/update_dependency_bounds.py` keeps the comments of `pyproject.toml`. https://github.com/struphy-hub/struphy/pull/953
+
+
 ## Struphy 3.6.1 - 2026-11-05
 
 * [PyPI](https://pypi.org/project/struphy/3.6.1)

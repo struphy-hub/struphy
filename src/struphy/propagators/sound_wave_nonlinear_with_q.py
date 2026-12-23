@@ -197,7 +197,6 @@ class SoundWaveNonlinearWithQ(Propagator):
 
     @profile
     def allocate(self):
-        self._info = self.options.solver_params.info
 
         self._velocity_mass = VelocityMass(
             self.derham, self.domain, self.mass_ops, self.projected_equil, rho_field=self.rho_field
@@ -283,10 +282,9 @@ class SoundWaveNonlinearWithQ(Propagator):
 
         diffs = self.update_feec_variables(u=un1, q=qn1)
 
-        if self._info and MPI.COMM_WORLD.Get_rank() == 0:
-            logger.info(f"Status     for SoundWaveNonlinearWithQ: {info['success']}")
-            logger.info(f"Iterations for SoundWaveNonlinearWithQ: {info['niter']}")
-            logger.info(f"Picard iterations for SoundWaveNonlinearWithQ: {it}")
-            logger.info(f"Maxdiff u2 for SoundWaveNonlinearWithQ: {diffs['u']}")
-            logger.info(f"Maxdiff q3 for SoundWaveNonlinearWithQ: {diffs['q']}")
-            logger.info("")
+        logger.debug(f"Status     for SoundWaveNonlinearWithQ: {info['success']}")
+        logger.debug(f"Iterations for SoundWaveNonlinearWithQ: {info['niter']}")
+        logger.debug(f"Picard iterations for SoundWaveNonlinearWithQ: {it}")
+        logger.debug(f"Maxdiff u2 for SoundWaveNonlinearWithQ: {diffs['u']}")
+        logger.debug(f"Maxdiff q3 for SoundWaveNonlinearWithQ: {diffs['q']}")
+        logger.debug("")

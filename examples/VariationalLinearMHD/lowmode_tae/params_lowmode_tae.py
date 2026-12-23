@@ -71,18 +71,18 @@ import logging
 from pathlib import Path
 
 # Command line options
-# `--out-folder` and `--sim-folder` set the output folder; `--num-elements` the grid.
+# `--path-out` sets the output folder; `--num-elements` the grid.
 # `--a1` the radius of the hole around the magnetic axis (default 0.01).
 # `--test-run` selects a small grid and a short run (three saved time steps) for the tests (test_examples.py).
 # Unknown flags are ignored so that a driver can forward other parameters as well.
 # no -h here when imported by another script, which has its own help
 parser = argparse.ArgumentParser(add_help=__name__ == "__main__")
 parser.add_argument(
-    "--out-folder",
-    default=str(Path(__file__).resolve().parent),
-    help="Folder in which the output folder is created (default: beside this file).",
+    "--path-out",
+    default=str(Path(__file__).resolve().parent / "sim_data"),
+    help="Output folder of the run (default: sim_data beside this file; a relative path is "
+    "relative to the current directory).",
 )
-parser.add_argument("--sim-folder", default="sim_data", help="Name of the output folder.")
 parser.add_argument("--num-elements", type=int, nargs=3, default=[16, 16, 8], help="Number of elements per direction.")
 parser.add_argument(
     "--no-div-free",
@@ -193,9 +193,7 @@ model.mhd.pressure.save_data = True
 # --------------------------
 
 # Environment options
-env = EnvironmentOptions(
-    out_folders=args.out_folder, save_step=max(1, round(2.0 / args.dt)), sim_folder=args.sim_folder
-)
+env = EnvironmentOptions(path_out=args.path_out, save_step=max(1, round(2.0 / args.dt)))
 
 # Time stepping
 dt = args.dt
@@ -239,9 +237,9 @@ sim = Simulation(
 # ------------------
 # Propagator options
 # ------------------
-# the linear model needs the "linear" variants of the variational propagators (checked by the model)
+# the model sets the "linear" variants of the variational propagators
 
-model.propagators.variat_dens.options = model.propagators.variat_dens.Options(model="linear", gamma=gamma)
+model.propagators.variat_dens.options = model.propagators.variat_dens.Options(gamma=gamma)
 # one linear solve per substep, energy conserving (midpoint or frozen weights of the second-order terms)
 solver_params = SolverParameters(tol=args.tol)
 model.propagators.variat_lin_alfven.options = model.propagators.variat_lin_alfven.Options(
@@ -251,7 +249,7 @@ model.propagators.variat_lin_alfven.options = model.propagators.variat_lin_alfve
     relative_tol=not args.abs_tol,
 )
 model.propagators.variat_lin_sound.options = model.propagators.variat_lin_sound.Options(
-    model="linear_p", gamma=gamma, weights=args.weights, solver_params=solver_params, relative_tol=not args.abs_tol
+    gamma=gamma, weights=args.weights, solver_params=solver_params, relative_tol=not args.abs_tol
 )
 
 # ------------------

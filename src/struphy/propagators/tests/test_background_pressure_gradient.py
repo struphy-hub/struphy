@@ -1,3 +1,5 @@
+import os
+
 import cunumpy as xp
 import pytest
 
@@ -28,7 +30,7 @@ def _projection_error(tmp_path, num_elements):
     )
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder=f"sim_{num_elements[0]}"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), f"sim_{num_elements[0]}")),
         time_opts=Time(dt=0.1, Tend=0.1),
         equil=equil,
         grid=grids.TensorProductGrid(num_elements=num_elements),
@@ -74,7 +76,7 @@ def test_homogeneous_vanishes(tmp_path):
         )
     sim = Simulation(
         model=model,
-        env=EnvironmentOptions(out_folders=str(tmp_path), sim_folder="homogen"),
+        env=EnvironmentOptions(path_out=os.path.join(str(tmp_path), "homogen")),
         time_opts=Time(dt=0.1, Tend=0.1),
         equil=equils.HomogenSlab(beta=2.0),
         grid=grids.TensorProductGrid(num_elements=(8, 6, 4)),

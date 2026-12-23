@@ -43,8 +43,8 @@ python pproc_two_stream.py                   # figures of the run
 ```
 
 The output folder (`sim_1/` or `sim_data/`) is created beside the scripts, and the post-processing script finds it
-there. Both scripts accept `--help`; the parameter files take `--out-folder` and `--sim-folder` to change the output
-location, and most of them `--test-run` for a short, cheap run.
+there. Both scripts accept `--help`; the parameter files take `--path-out` to change the output
+folder (a relative path is relative to the current directory, not to the script), and most of them `--test-run` for a short, cheap run.
 The physics and the expected results are described in the docstring at the top of each parameter file.
 
 For plots and diagnostics of the output, install [plasma-plots](https://struphy-hub.github.io/plasma-plots)
@@ -55,16 +55,16 @@ with `pip install "struphy[pproc]"`.
 | Model | Cases |
 | --- | --- |
 | `CurlCurl` | `gaussian_cube`, `gaussian_hollow_cylinder`, `gaussian_hollow_torus`, `gaussian_on_axis_cylinder`, `gaussian_on_axis_torus` |
-| `DriftKineticElectrostaticAdiabatic` | `cyclone` (Cyclone base case ITG), `itg_cylindre` (ITG in a cylinder), `slab_drift_wave` |
+| `DriftKineticElectrostaticAdiabatic` | `cyclone` (Cyclone base case ITG), `itg_cylindre` (ITG in a cylinder), `slab_drift_wave`, `slab_itg` (slab ITG into saturation, against the linear eigenvalue problem) |
 | `GuidingCenter` | `screw_pinch_equilibrium`, `tokamak_equilibrium` |
 | `GyrokineticPoisson` | `gaussian_hollow_cylinder`, `gaussian_hollow_torus`, `gaussian_on_axis_cylinder`, `gaussian_on_axis_torus` |
 | `LinearEuler` | `standing_wave_colella` (standing sound wave in the curvilinear Colella domain) |
 | `LinearMHD` | `itpa_tae_benchmark`, `lowmode_tae` (toroidal Alfvén eigenmodes), `slab_pulse_2d` |
 | `LinearMHDDriftkineticCC` | `itpa_tae_benchmark` (ITPA TAE driven by 400 keV deuterons, with the `B0` or `Bmax` canonical Maxwellian), `lowmode_tae` (toroidal Alfvén eigenmode driven by energetic ions) |
+| `MHD` | `orszag_tang` (Orszag-Tang vortex), `slab_dispersion` (Alfvén, slow and fast waves) |
 | `Poisson` | `gaussian_cube`, `gaussian_hollow_cylinder`, `gaussian_hollow_torus`, `gaussian_on_axis_cylinder`, `gaussian_on_axis_torus` |
 | `ShearAlfven` | `itpa_tae_benchmark`, `lowmode_tae` (toroidal Alfvén eigenmodes) |
 | `ToyDrift` | `diocotron_instability` |
-| `VariationalMHD` | `orszag_tang` (Orszag-Tang vortex), `slab_dispersion` (Alfvén, slow and fast waves) |
 | `VariationalLinearMHD` | `lowmode_tae` (the `LinearMHD` low-mode TAE with the linear variational model) |
 | `VariationalPerturbativeLinearMHD` | `with_q/lowmode_tae` (the `LinearMHD` low-mode TAE with `VariationalPerturbativeMHD_with_q`, `linear=True`) |
 | `VariationalPerturbativeMHD_with_q` | `slab_dispersion` (Alfvén, slow and fast waves), `slab_dispersion_linear` (the same with `linear=True`) |

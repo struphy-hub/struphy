@@ -48,6 +48,9 @@ class Poisson(StruphyModel):
                 self.source = TimeDependentSource()
             self.poisson = PoissonSolve(rho=rho)
 
+    # attribute type for IDEs and type checkers (otherwise inferred from StruphyModel._setup)
+    propagators: Propagators
+
     ## abstract methods
 
     def __init__(self, base_units: BaseUnits = BaseUnits(), with_t_dep_source=False):

@@ -1,8 +1,8 @@
 """Post-process and plot the GyrokineticPoisson gaussian_hollow_torus example.
 
-Run as ``python pproc_gaussian_hollow_torus.py [sim_folder] [variant flags of params_gaussian_hollow_torus.py]``.
+Run as ``python pproc_gaussian_hollow_torus.py [path_out] [variant flags of params_gaussian_hollow_torus.py]``.
 The variant flags must be those of the run; the exact solution and the run parameters are taken from
-``params_gaussian_hollow_torus.py``, which reads them. Figures and errors are written into ``<sim_folder>/results``,
+``params_gaussian_hollow_torus.py``, which reads them. Figures and errors are written into ``<path_out>/results``,
 where the profiling packaging picks them up and uploads them with the run
 (``submit_gaussian_hollow_torus.py`` calls this script after each simulation).
 """
