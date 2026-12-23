@@ -25,6 +25,22 @@ __device__ inline long long flatten_index(long long n1, long long n2, long long 
 }
 
 /**
+ * Indices of a box in the three directions from its global index, as in sorting_kernels.unflatten_index with the
+ * default ordering ("fortran_ordering"; the only one the kernels use). Inverse of flatten_index.
+ *
+ * @param n_glob Global index of the box (not negative).
+ * @param nx, ny, nz Number of boxes in each direction, without the ghost boxes (nz is not used in this ordering).
+ * @param n1, n2, n3 Output box index in each direction (0 and nx + 1 are ghost boxes).
+ */
+__device__ inline void unflatten_index(long long n_glob, long long nx, long long ny, long long /* nz */, long long& n1,
+                                       long long& n2, long long& n3) {
+    n3 = n_glob / ((nx + 2) * (ny + 2));
+    long long rest = n_glob - n3 * (nx + 2) * (ny + 2);
+    n2 = rest / (nx + 2);
+    n1 = rest - n2 * (nx + 2);
+}
+
+/**
  * The box in which the point (eta1, eta2, eta3) is located, or -1 if the point is not on the process, as in
  * sorting_kernels.find_box.
  *

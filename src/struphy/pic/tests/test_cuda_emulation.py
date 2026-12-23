@@ -114,6 +114,40 @@ def test_emulated_v1_symm_filler():
 
 
 @requires_compiler
+def test_emulated_all_fillers():
+    """test_device_helpers.test_all_fillers by CPU emulation: every device filler agrees with pyccel."""
+    from struphy.pic.tests.test_device_helpers import check_filler, filler_cases, filler_signatures
+
+    kernel, (eta, fills), args_derham, make_data, reference = filler_cases()
+    for number, name in enumerate(filler_signatures()):
+        data = make_data()
+        emulate_struct_kernel(kernel, number, eta, fills, args_derham, *data, len(eta), n_threads=len(eta))
+        check_filler(name, data, reference(name))
+
+
+@requires_compiler
+def test_emulated_matrix4_helpers():
+    """test_device_helpers.test_matrix4_helpers by CPU emulation."""
+    from struphy.pic.tests.test_device_helpers import matrix4_case
+
+    kernel, inputs, expected = matrix4_case()
+    out = np.empty(expected.shape)
+    emulate_struct_kernel(kernel, *inputs, out, len(expected), n_threads=len(expected))
+    np.testing.assert_allclose(out, expected, rtol=1e-12, atol=1e-13)
+
+
+@requires_compiler
+def test_emulated_unflatten_index():
+    """test_device_helpers.test_unflatten_index by CPU emulation."""
+    from struphy.pic.tests.test_device_helpers import unflatten_index_case
+
+    kernel, boxes, expected = unflatten_index_case()
+    out = np.empty(expected.shape, dtype=np.int64)
+    emulate_struct_kernel(kernel, *boxes, out, len(expected), n_threads=len(expected))
+    np.testing.assert_array_equal(out, expected)
+
+
+@requires_compiler
 @pytest.mark.parametrize("n_markers", [96, 129])
 def test_emulated_prepare_push(n_markers):
     """The fused preamble of Pusher._push (prepare_push_cuda.cu) writes the marker buffer (one column per marker) like
