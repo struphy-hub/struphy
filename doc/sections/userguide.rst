@@ -86,6 +86,40 @@ The level of the ``feectools`` logger can be set separately, e.g.
 ``set_logging_level(logging.DEBUG, feectools_level=logging.WARNING)`` keeps only the per-step statistics.
 A linear solve that does not converge logs a warning at any level.
 
+Progress of the time loop: in a terminal or a notebook, ``sim.run()`` shows a progress bar. If stdout is a file,
+e.g. the ``.out`` file of a batch job on a cluster, it writes instead a header (Struphy version and commit, host, job,
+time limit) and compact lines that can be followed with ``tail -f`` while the job runs:
+
+.. code-block:: text
+
+    step  400/2000  20% t=4.000e+00 | en_U=2.014e-08 ... en_tot=6.305e-08 d(en_tot)=-2.3e-06 | 0.25 s/step, elapsed 00:01:40, ETA 00:06:40, rss0 0.3 GB
+    DONE: 2000/2000 steps in 00:08:20 (0.25 s/step), peak rss0 0.3 GB
+
+A line is written at least every 5 minutes and at every 2% of the steps; the scalars are those of the last saved
+time step, ``d(en_tot)`` is the relative change of the total energy since the start of the run. Warnings report values that are not finite and
+an estimated end of the run after the time limit of the SLURM job; the last line is ``DONE``, ``NAN`` or
+``STOPPED (max_runtime ...)``, so ``grep -h "^DONE\|^NAN\|^STOPPED\|^WARNING" logs/*.out`` summarizes a job array.
+Lines are also written in any SLURM job. The environment variable ``STRUPHY_PROGRESS`` (``bar``, ``lines`` or ``none``)
+overrides the choice, e.g. ``STRUPHY_PROGRESS=lines`` for ``mpirun ... > run.out`` outside SLURM (``mpirun`` gives the
+ranks a terminal, so a bar would be chosen). Scripts with their
+own time loop can write the same lines with ``struphy.utils.progress.ProgressLogger``, with their own values
+(e.g. a mode amplitude and its growth rate):
+
+.. code-block:: python
+
+    from struphy.utils.progress import ProgressLogger
+
+    log = ProgressLogger(n_steps, comm=comm, growth=["amp"], drift=["en_tot"])
+    log.header(title="case 9", grid=[16, 12, 32], dt=dt)
+    log.reference(t=0.0, amp=amp, en_tot=en_tot)  # initial values
+    for step in range(1, n_steps + 1):
+        ...  # time step; amp and en_tot computed on all ranks
+        log.step(step, t=step * dt, amp=amp, en_tot=en_tot, its=iterations)
+    log.finish(w_fit=w_fit)
+
+Print other output with ``print(..., flush=True)`` or set ``PYTHONUNBUFFERED=1`` in the job script: Python buffers
+stdout when it is a file, and unflushed output appears only at the end of the job.
+
 Environment configuration is done with :class:`~struphy.EnvironmentOptions`.
 This affects runtime behavior and output organization, not the physics:
 
