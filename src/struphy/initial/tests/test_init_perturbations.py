@@ -404,6 +404,84 @@ def test_given_in_basis_norm_is_deprecated():
         assert CoaxialWaveguideElectric_r().given_in_basis == "unit"
 
 
+@pytest.mark.mpi_skip
+def test_resolve_basis_default_and_checks():
+    """given_in_basis=None resolves to "0" for scalar and "v" for vector targets, without changing the perturbation;
+    bases that don't fit the target raise."""
+    from struphy.initial.base import DEFAULT_GIVEN_IN_BASIS, Perturbation, resolve_given_in_basis
+    from struphy.initial.perturbations import ModesSin
+
+    assert DEFAULT_GIVEN_IN_BASIS == {"0": "0", "3": "0", "1": "v", "2": "v", "v": "v"}
+
+    pert = ModesSin(ls=(1,), amps=(0.1,))
+    assert pert.given_in_basis is None
+    for out_form, expected in DEFAULT_GIVEN_IN_BASIS.items():
+        assert pert.resolve_basis(out_form) == expected
+    assert pert.given_in_basis is None
+    assert pert.params["given_in_basis"] is None
+
+    # explicit bases are returned unchanged when they fit the target
+    for out_form in ("0", "3"):
+        for basis in ("0", "3", "physical", "physical_at_eta"):
+            assert resolve_given_in_basis(basis, out_form) == basis
+    for out_form in ("1", "2", "v"):
+        for basis in ("1", "2", "v", "unit", "physical", "physical_at_eta"):
+            assert resolve_given_in_basis(basis, out_form) == basis
+
+    # bases that don't fit the target
+    for basis in ("1", "2", "v", "unit"):
+        with pytest.raises(ValueError, match="does not fit the scalar target"):
+            resolve_given_in_basis(basis, "3")
+    for basis in ("0", "3"):
+        with pytest.raises(ValueError, match="does not fit the vector target"):
+            resolve_given_in_basis(basis, "1")
+    with pytest.raises(ValueError, match="unknown target form"):
+        resolve_given_in_basis(None, "physical")
+
+    # the deprecated name of the unit basis
+    with pytest.warns(FutureWarning, match='"norm" is deprecated'):
+        assert resolve_given_in_basis("norm", "2") == "unit"
+
+    # a subclass that never sets given_in_basis gets the default
+    class Bare(Perturbation):
+        def __call__(self, eta1, eta2, eta3):
+            return eta1
+
+    assert Bare().given_in_basis is None
+    assert Bare().resolve_basis("1") == "v"
+
+
+@pytest.mark.parametrize("space_id, explicit", [("L2", "0"), ("Hdiv", "v")])
+def test_given_in_basis_none_is_default(space_id, explicit):
+    """Initializing with given_in_basis=None gives the same coefficients as the explicit default ("0" on L2, "v" on
+    Hdiv), on a curved mapping where the bases differ; the perturbation is left unchanged."""
+    import cunumpy as xp
+    from maybempi import MPI
+
+    from struphy import domains
+    from struphy.feec.psydac_derham import Derham
+    from struphy.initial.perturbations import ModesCos
+    from struphy.io.options import DerhamOptions
+    from struphy.topology.grids import TensorProductGrid
+
+    comm = MPI.COMM_WORLD
+    domain = domains.Colella(Lx=4.0, Ly=5.0, alpha=0.07, Lz=6.0)
+    derham = Derham(grid=TensorProductGrid(num_elements=[8, 8, 4]), options=DerhamOptions(degree=[2, 2, 1]), comm=comm)
+
+    def coeffs(given_in_basis):
+        pert = ModesCos(ls=(1,), ms=(1,), amps=(0.1,), given_in_basis=given_in_basis, comp=1)
+        field = derham.create_spline_function("f", space_id, perturbations=pert, domain=domain)
+        assert pert.given_in_basis == given_in_basis
+        return field.vector.toarray()
+
+    default = coeffs(None)
+    assert xp.max(xp.abs(default)) > 1e-3
+    assert xp.allclose(default, coeffs(explicit), rtol=1e-14, atol=1e-14)
+    # the default differs from the other scalar/vector basis
+    other = {"L2": "3", "Hdiv": "2"}[space_id]
+    assert not xp.allclose(default, coeffs(other))
+
+
 if __name__ == "__main__":
     # mapping = ['Colella', {'Lx': 4., 'Ly': 5., 'alpha': .07, 'Lz': 6.}]
     mapping = ["HollowCylinder", {"a1": 0.1}]

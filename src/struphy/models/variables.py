@@ -395,40 +395,33 @@ class FEECVariable(Variable):
             # project lifting function to spline space
             ptb = self.lifting_function
 
-            if self.space in {
-                "H1",
-                "L2",
-            }:  # TODO: this is a copy-paste from SplineFunction.initialize_coeffs(), to be unified
-                if ptb.given_in_basis is None:
-                    ptb.given_in_basis = "0"
-
+            out_form = derham.space_to_form[self.space]
+            if self.space in {"H1", "L2"}:
                 fun = TransformedPformComponent(
                     ptb,
-                    ptb.given_in_basis,
-                    derham.space_to_form[self.space],
+                    ptb.resolve_basis(out_form),
+                    out_form,
                     domain=domain,
                 )
             elif self.space in {"Hcurl", "Hdiv", "H1vec"}:
                 fun_vec = [None] * 3
                 fun_vec[ptb.comp] = ptb
 
-                if ptb.given_in_basis is None:
-                    ptb.given_in_basis = "v"
                 # pullback callable for each component
                 fun = []
                 for comp in range(3):
                     fun += [
                         TransformedPformComponent(
                             fun_vec,
-                            ptb.given_in_basis,
-                            derham.space_to_form[self.space],
+                            ptb.resolve_basis(out_form),
+                            out_form,
                             comp=comp,
                             domain=domain,
                         ),
                     ]
 
             # peform projection
-            self.spline_lift.vector += self.derham_lift.projectors[derham.space_to_form[self.space]](fun)
+            self.spline_lift.vector += self.derham_lift.projectors[out_form](fun)
 
             # other helper objects for the lifting of boundary conditions
             self._spline_0 = self.spline_lift.copy()

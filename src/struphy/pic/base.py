@@ -2818,23 +2818,18 @@ class Particles(metaclass=ABCMeta):
                     assert isinstance(pert, Perturbation)
 
                     if moment == "n":
-                        if pert.given_in_basis is None:
-                            pert.given_in_basis = "0"
-
                         _density = TransformedPformComponent(
                             pert,
-                            pert.given_in_basis,
+                            pert.resolve_basis("0"),
                             "0",
                             comp=pert.comp,
                             domain=self.domain,
                         )
                     elif moment == "u1":
-                        if pert.given_in_basis is None:
-                            pert.given_in_basis = "v"
                         _u1_comp = pert.comp
                         _u1 = TransformedPformComponent(
                             pert,
-                            pert.given_in_basis,
+                            pert.resolve_basis("v"),
                             "v",
                             comp=pert.comp,
                             domain=self.domain,
